@@ -169,7 +169,7 @@
             }
             QuizOnFinal=false;
             const auto& Item=CherryQuiz::At(Quiz.Index());
-            Label(QuizTopic,FString::Printf(TEXT("%d/%d  %s"),Quiz.Round(),CherryQuiz::FGame::Rounds,Item.Category),4.24f,27.f);
+            Label(QuizTopic,FString::Printf(TEXT("%d/%d  %s"),Quiz.Round(),CherryQuiz::FGame::Rounds,Item.Category),4.24f,24.5f);
             const FString Prompt(Item.Prompt);
             int32 Split=INDEX_NONE;
             if(Prompt.Len()>23)
@@ -200,5 +200,5 @@
                     Label(QuizMarks[I],Mine ? (Right ? TEXT("You got it!") : TEXT("Your pick")) :
                         TEXT("Correct"),4.68f,33.f);
             }
-            Label(QuizFooter,Reveal ? Item.Reveal : TEXT("Choose your answer"),4.6f,88.f);
+            Label(QuizFooter,Reveal ? Item.Reveal : TEXT("Choose your answer"),4.6f,82.f);
         }

@@ -1022,8 +1022,8 @@ namespace Vectra
             for(int I=0;I<64;++I)
             {
                 const double A=I*2.4,R=FMath::Sqrt(I/64.)*9.2;
-                Put(Meal,Bowl+FVector(R*FMath::Cos(A),R*FMath::Sin(A),4.0-R*.11),
-                    {Seed.FRandRange(2.2f,3.1f),Seed.FRandRange(2.1f,2.9f),Seed.FRandRange(1.8f,2.8f)});
+                Put(Meal,Bowl+FVector(R*FMath::Cos(A),R*FMath::Sin(A),5.4-R*.10),
+                    {Seed.FRandRange(2.6f,3.4f),Seed.FRandRange(2.5f,3.3f),Seed.FRandRange(2.2f,3.1f)});
             }
             for(auto* B:{Edge,Meal}) {B->RegisterComponent(); B->SetVisibility(true);}
             Cat.Setup(Art);
@@ -1658,8 +1658,8 @@ namespace Vectra
                 S.Refresh();
             }
         }
-        else Status=S.bEating ? TEXT("A hungry visitor") : S.bFed ? TEXT("Food left for the stray") :
-            TEXT("Empty bowl    /    Cat food in the fridge");
+        else Status=S.bEating ? TEXT("Tabby eating happily") : S.bFed ? TEXT("Bowl full — waiting for the tabby") :
+            TEXT("Empty bowl    /    Grab cat food from the fridge");
         return true;
     }
 }

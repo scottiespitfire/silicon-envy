@@ -47,6 +47,21 @@ namespace Vectra
             return true;
         }
         constexpr void Lift() { Order>>=4; }
+        constexpr bool Remove(int Socket)
+        {
+            std::uint32_t Out=0;
+            int Shift=0;
+            bool Found=false;
+            for (auto Bits=Order;Bits;Bits>>=4)
+            {
+                const int S=int(Bits&15u)-1;
+                if (S==Socket) { Found=true; continue; }
+                Out|=(Bits&15u)<<Shift;
+                Shift+=4;
+            }
+            Order=Out;
+            return Found;
+        }
         static constexpr FPadRun Sequential(int N)
         {
             FPadRun Run;

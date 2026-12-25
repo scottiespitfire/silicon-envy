@@ -797,6 +797,7 @@ void AVectraLab::TestCompanySaves()
         return SaveCompany(0,Other) && !SaveProgress(true) && bSaveFailed;
     });
     Escape(25.7f);
+    Escape(25.95f);
     Escape(26.3f);
     Hit(26.75f,568,738);
     Hit(27.25f,928,518);
@@ -846,6 +847,7 @@ void AVectraLab::TestCompanySaves()
     };
     Check(36.f,TEXT("Mail applies draft once without checkout"),[this,Accepted](){return bSupplierTab && Accepted();});
     Escape(36.35f);
+    Escape(36.60f);
     Escape(36.85f);
     Hit(37.3f,568,737);
     Hit(37.8f,922,524);

@@ -1236,17 +1236,17 @@ struct FCompanyVisit
             if(H.ActiveSlot!=0) return Finish(false,TEXT("host slot"));
             if(Repeat)
             {
-                if(Sim.JobIndex()!=1 || Sim.Cash()!=584 || Sim.Kit()!=Kit::Empty || !Sim.BuyKit(Sim.Revision()))
+                if(Sim.JobIndex()!=1 || Sim.Cash()!=624 || Sim.Kit()!=Kit::Empty || !Sim.BuyKit(Sim.Revision()))
                     return Finish(false,TEXT("repeat checkout"));
                 Sim.Advance(FCompanySimulation::DeliverySeconds);
                 H.bCartonOpen=false;
-                if(Sim.ChipsRequired()!=4 || Sim.Cash()!=449 || !H.SaveProgress(true))
+                if(Sim.ChipsRequired()!=4 || Sim.Cash()!=489 || !H.SaveProgress(true))
                     return Finish(false,TEXT("repeat kit"));
                 Phase=50;
             }
             else if(Reload || Watch)
             {
-                if(Sim.Cash()!=584 || Sim.JobIndex()!=1 || Sim.Kit()!=Kit::Empty ||
+                if(Sim.Cash()!=624 || Sim.JobIndex()!=1 || Sim.Kit()!=Kit::Empty ||
                    !Sim.Equipment().Complete() || Holding(Sim) || H.bRemoteHands)
                     return Finish(false,TEXT("host restore"));
                 if(Watch)
@@ -1296,7 +1296,7 @@ struct FCompanyVisit
                 Phase=54;
             }
             if(Phase==54 && Sim.Dispatch()==Ship::Collected && !Live && Leaves==1)
-                Finish(Sim.Cash()==648 && Sim.JobIndex()==1 && H.SaveProgress(true),TEXT("REPEAT_HOST"));
+                Finish(Sim.Cash()==738 && Sim.JobIndex()==1 && H.SaveProgress(true),TEXT("REPEAT_HOST"));
             return;
         }
         if(Watch)
@@ -1411,20 +1411,20 @@ struct FCompanyVisit
         }
         if(Phase==10 && Live && Joins==3 && Sim.Dispatch()==Ship::Collected)
         {
-            if(Sim.Cash()!=584 || Sim.SchedulePickup(Sim.Revision())) return Finish(false,TEXT("payout"));
+            if(Sim.Cash()!=624 || Sim.SchedulePickup(Sim.Revision())) return Finish(false,TEXT("payout"));
             Phase=11;Delay=Now+1.3;
         }
         if(Phase==11 && Now>=Delay)
         {
             Sim.Advance(float(Sim.EffectiveTransitDuration()+1.));
-            if(!Sim.CanBeginNextOrder() || !Sim.BeginNextOrder(Sim.Revision()) || Sim.Cash()!=584 ||
+            if(!Sim.CanBeginNextOrder() || !Sim.BeginNextOrder(Sim.Revision()) || Sim.Cash()!=624 ||
                 !H.SaveProgress(true)) return Finish(false,TEXT("next customer"));
             Phase=12;
         }
         if(Phase==12 && Leaves==3 && !Live)
         {
             UE_LOG(LogTemp,Display,TEXT("VISIT_TRAVEL frames=%d"),WalkFrames);
-            Finish(Sim.Cash()==584 && H.SaveProgress(true) && Joins==3 && !H.bSaveFailed &&
+            Finish(Sim.Cash()==624 && H.SaveProgress(true) && Joins==3 && !H.bSaveFailed &&
                 Probed && WalkFrames>25,TEXT("HOST"));
         }
     }
@@ -1553,7 +1553,7 @@ struct FCompanyVisit
             {
                 const bool Lost=FParse::Param(FCommandLine::Get(),TEXT("VisitLoss"));
                 Finish((Lost || SawFounder) && Ended!=Lost && H.ActiveSlot==INDEX_NONE && H.Mode->bCompanyPaused &&
-                    !H.bRemoteHands && Pending==Idle && Sim.JobIndex()==1 && Sim.Cash()==584,
+                    !H.bRemoteHands && Pending==Idle && Sim.JobIndex()==1 && Sim.Cash()==624,
                     Lost ? TEXT("LOST_HOST") : TEXT("CLOSED_HOST"));
             }
             return;
@@ -1572,7 +1572,7 @@ struct FCompanyVisit
             if(Sim.Dispatch()==Ship::Collected)
             {
                 Command(Leave);
-                Finish(Phase==55 && Sim.Cash()==648 && H.ActiveSlot==INDEX_NONE,TEXT("REPEAT_GUEST"));
+                Finish(Phase==55 && Sim.Cash()==738 && H.ActiveSlot==INDEX_NONE,TEXT("REPEAT_GUEST"));
                 return;
             }
             if(HostBusy) return;
@@ -1588,11 +1588,11 @@ struct FCompanyVisit
         if(FParse::Param(FCommandLine::Get(),TEXT("VisitAgain")))
         {
             if(Sim.Dispatch()==Ship::Scheduled && Sim.Cash()==435) Phase=1;
-            if(Phase==1 && Sim.Dispatch()==Ship::Collected && Sim.Cash()==584) Phase=2;
+            if(Phase==1 && Sim.Dispatch()==Ship::Collected && Sim.Cash()==624) Phase=2;
             if(Sim.JobIndex()==1)
             {
                 Command(Leave);
-                Finish(Phase==2 && Sim.Cash()==584 && H.ActiveSlot==INDEX_NONE,TEXT("REJOIN"));
+                Finish(Phase==2 && Sim.Cash()==624 && H.ActiveSlot==INDEX_NONE,TEXT("REJOIN"));
             }
             return;
         }

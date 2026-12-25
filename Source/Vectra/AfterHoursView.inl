@@ -92,7 +92,7 @@
             TEXT("A / D    Choose column"),TEXT("Space    Play     S    Draw"),TEXT("W    Change opening deal"),0x93EB93},
         {TEXT("Lighthouse Jigsaw"),TEXT("PUZZLE"),TEXT("Rebuild the lighthouse"),TEXT("to match the picture."),
             TEXT("WASD     Choose piece"),TEXT("Space    Pick up / swap"),TEXT("Select again to cancel"),0xF499C3},
-        {TEXT("High Wire"),TEXT("CARDS"),TEXT("Five calls. Free chips."),TEXT("No cash or prizes."),
+        {TEXT("High Wire"),TEXT("CARDS"),TEXT("Start with 15. Ace high."),TEXT("Win/lose Risk; ties push."),
             TEXT("W / S    Higher / lower"),TEXT("A / D    Risk 1 to 3 chips"),TEXT("Space    Reveal / continue"),0xFFCE78},
         {TEXT("Tide Pool"),TEXT("REEF"),TEXT("Build your aquarium."),TEXT("Watch the school feed."),
             TEXT("Space    Edit / apply"),TEXT("WASD     Move / pick tool"),TEXT("Watch    S feed, W light"),0x4BD5CC},
@@ -114,11 +114,16 @@
         return Click && Hot;
     };
     const auto CartKey=[&](const FKey& Key){return PlayerOwner->IsInputKeyDown(Key);};
-    const bool BackButton=Pressed(EKeys::BackSpace) || Pressed(EKeys::B);
+    const bool BackButton=Pressed(EKeys::BackSpace) || Pressed(EKeys::B) || Pressed(EKeys::Escape);
     CabinetUI.Rect(80,109,1440,685,StudioInk);
+    const bool bReturnedToShelf=Arcade.Active>=0 && (BackButton || (Click && Over(1126,727,362,46)));
+    if (bReturnedToShelf)
+    {
+        Arcade.Back(); AllowClickAt=Clock+.16; Cue(Vectra::UiBack);
+    }
     if (Arcade.Active<0)
     {
-        if(BackButton || CartButton(1326,120,166,TEXT("B   Close"),false))
+        if(!bReturnedToShelf && (BackButton || CartButton(1326,120,166,TEXT("B   Close"),false)))
         {
             Arcade.Close(); if(!bOnSofa) CloseArcade(); AllowClickAt=Clock+.16; Cue(Vectra::UiBack); return;
         }
@@ -131,7 +136,7 @@
         const int HX=(Pressed(EKeys::D)||Pressed(EKeys::Right))-(Pressed(EKeys::A)||Pressed(EKeys::Left));
         const int HY=(Pressed(EKeys::S)||Pressed(EKeys::Down))-(Pressed(EKeys::W)||Pressed(EKeys::Up));
         if (HX || HY) { Arcade.Move(HX,HY); Cue(Vectra::UiNavigate); }
-        int LaunchIndex=(Pressed(EKeys::Enter)||Pressed(EKeys::SpaceBar)) ? Arcade.Selected : -1;
+        int LaunchIndex=(!bReturnedToShelf && (Pressed(EKeys::Enter)||Pressed(EKeys::SpaceBar))) ? Arcade.Selected : -1;
         CabinetUI.Type(TEXT("AFTER HOURS"),112,145,31,StudioWhite,700);
         CabinetUI.Body(Bank==2?TEXT("Choose a hobby"):Bank==1?TEXT("Choose a table game"):TEXT("Choose a cartridge"),385,146,22,StudioMuted);
         CartArt.Geometry.Reserve(8800);
@@ -141,7 +146,7 @@
             const float X=112.f+(TileIndex%3)*465.f,Y=184.f+(TileIndex/3)*274.f;
             const auto& Info=Carts[I];
             const bool Hot=Over(X,Y,446,258), Picked=Arcade.Selected==I;
-            if(Click && Hot) LaunchIndex=I;
+            if(!bReturnedToShelf && Click && Hot) LaunchIndex=I;
             const auto Badge=Swatch(Info.Color);
             CabinetUI.Chip(X,Y,446,258,Picked?StudioLime:Hot?StudioWhite:StudioRule,12.f);
             CabinetUI.Chip(X+3,Y+3,440,252,Hot?Swatch(0x233539):StudioPanel,10.f);
@@ -156,10 +161,12 @@
                 Picked?StudioLime:StudioWhite,700,.5f,70);
             CabinetUI.Type(Info.Name,X+16,Y+229,22,StudioWhite,700,0,239);
             CabinetUI.Type(I==13?FString(TEXT("AQUARIUM")):I==14?FString(TEXT("16 STEPS")):
-                I==12?FString(TEXT("FREE PLAY")):FString::Printf(TEXT("BEST %d"),Arcade.Best[I]),X+428,Y+229,17,StudioMuted,600,1,167);
+                I==12?(Arcade.Best[12]>0?FString::Printf(TEXT("BEST %d"),Arcade.Best[12]):FString(TEXT("FREE PLAY"))):
+                FString::Printf(TEXT("BEST %d"),Arcade.Best[I]),X+428,Y+229,17,StudioMuted,600,1,167);
         }
         PresentArt();
-        CabinetUI.Type(TEXT("WASD   Select       Enter   Play       B   Close"),112,758,18,StudioMuted);
+        CabinetUI.Type(bOnSofa ? TEXT("WASD  Select    Enter  Play    B / Esc  Close    More games on Desktop")
+            : TEXT("WASD  Select    Enter  Play    B / Esc  Close    Desktop: 6 Power Path / 7 Cloud Courier"),112,758,18,StudioMuted);
         CabinetUI.Body(Bank==2?TEXT("Hobbies last this session."):Bank==1?TEXT("Table scores last this session."):TEXT("Best scores stay with your company."),1485,758,19,StudioBody,1,510);
         if (LaunchIndex>=0)
         {
@@ -171,10 +178,7 @@
     const int PlayingIndex=Arcade.Active;
     const auto& Info=Carts[PlayingIndex];
     const auto InkColor=Swatch(Info.Color);
-    if(BackButton || CartButton(1126,727,362,TEXT("B   All games"),false))
-    {
-        Arcade.Back(); AllowClickAt=Clock+.16; Cue(Vectra::UiBack); return;
-    }
+    CartButton(1126,727,362,TEXT("B   All games"),false);
     const bool Finished=Arcade.Finished(PlayingIndex);
     const bool Stopped=Arcade.Paused || Finished;
     const bool Restart=Stopped && (Pressed(EKeys::R) ||

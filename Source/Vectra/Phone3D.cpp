@@ -4,6 +4,7 @@
 #include "MoveInProps.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/World.h"
@@ -119,15 +120,23 @@ namespace Vectra
                     Text(FString::Printf(TEXT("HOME %d/7"), Current.UnpackedCount), 220.f, 76.f, 12.f, Body, true);
                     Text(FString::Printf(TEXT("GOALS %d/6"), Current.GoalsDone), 220.f, 104.f, 12.f, Gold, true);
 
-                    // 2 x 3 App Grid with crisp vector glyph badges & notification dots!
-                    struct FAppTile { const TCHAR* Name; FLinearColor Tint; const TCHAR* Glyph; bool Badge; };
+                    // 2 x 3 App Grid with crisp custom vector icons & notification dots.
+                    const auto Line = [&](const TArray<FVector2D>& Pts, FLinearColor Color, float Thickness = 2.5f, int32 L = 3)
+                    {
+                        FSlateDrawElement::MakeLines(Out, Layer + L, Geometry.ToPaintGeometry(), Pts, ESlateDrawEffect::None, Color, true, Thickness);
+                    };
+                    const auto StrokeRect = [&](float RX, float RY, float RW, float RH, FLinearColor Color, float Thickness = 2.4f)
+                    {
+                        Line({{RX, RY}, {RX + RW, RY}, {RX + RW, RY + RH}, {RX, RY + RH}, {RX, RY}}, Color, Thickness);
+                    };
+                    struct FAppTile { const TCHAR* Name; FLinearColor Tint; bool Badge; };
                     const FAppTile Apps[6] = {
-                        {TEXT("Mail"),    Blue,    TEXT("@"),  Current.HasAlert},
-                        {TEXT("Orders"),  Amber,   TEXT("#"),  Current.HasDelivery},
-                        {TEXT("Slice"),   Tomato,  TEXT("P"),  Current.PizzaState == 2},
-                        {TEXT("Move-In"), Lime,    TEXT("+"),  Current.UnpackedCount < 7},
-                        {TEXT("Shop"),    Emerald, TEXT("$"),  Current.RailOwned < 3},
-                        {TEXT("Goals"),   Gold,    TEXT("*"),  Current.GoalsDone < 6},
+                        {TEXT("Mail"),    Blue,    Current.HasAlert},
+                        {TEXT("Orders"),  Amber,   Current.HasDelivery},
+                        {TEXT("Slice"),   Tomato,  Current.PizzaState == 2},
+                        {TEXT("Move-In"), Lime,    Current.UnpackedCount < 7},
+                        {TEXT("Shop"),    Emerald, Current.RailOwned < 3},
+                        {TEXT("Goals"),   Gold,    Current.GoalsDone < 6},
                     };
 
                     for (int32 I = 0; I < 6; ++I)
@@ -135,18 +144,60 @@ namespace Vectra
                         const int32 Col = I % 3, Row = I / 3;
                         const float AX = 32.f + Col * 106.f;
                         const float AY = 192.f + Row * 136.f;
+                        const float CX = AX + 42.f, CY = AY + 42.f;
                         const bool Sel = Current.HomeCursor == I;
+                        const FLinearColor FG = (I == 3 || I == 5) ? Ink : White;
 
                         if (Sel)
                         {
-                            Box(AX - 6.f, AY - 6.f, 96.f, 96.f, Lime.CopyWithNewOpacity(.92f), 1);
-                            Box(AX - 3.f, AY - 3.f, 90.f, 90.f, Ink, 1);
+                            Box(AX - 7.f, AY - 7.f, 98.f, 98.f, Lime.CopyWithNewOpacity(.32f), 1);
+                            Box(AX - 5.f, AY - 5.f, 94.f, 94.f, Lime.CopyWithNewOpacity(.96f), 1);
+                            Box(AX - 2.f, AY - 2.f, 88.f, 88.f, Ink, 1);
                         }
                         Box(AX, AY, 84.f, 84.f, Apps[I].Tint, 2);
-                        Box(AX, AY, 84.f, 14.f, White.CopyWithNewOpacity(.18f), 2);
-                        // Inner rounded glyph plate.
-                        Box(AX + 14.f, AY + 14.f, 56.f, 56.f, Ink.CopyWithNewOpacity(.22f), 2);
-                        Text(Apps[I].Glyph, AX + 42.f, AY + 24.f, 30.f, I == 3 || I == 5 ? Ink : White, true, true);
+                        Box(AX, AY, 84.f, Sel ? 18.f : 13.f, White.CopyWithNewOpacity(Sel ? .28f : .16f), 2);
+                        // Inner icon plate (brighter tint when selected).
+                        Box(AX + 12.f, AY + 12.f, 60.f, 60.f, Sel ? White.CopyWithNewOpacity(.14f) : Ink.CopyWithNewOpacity(.20f), 2);
+
+                        switch (I)
+                        {
+                        case 0: // Mail: envelope with V-flap.
+                            StrokeRect(CX - 17.f, CY - 12.f, 34.f, 24.f, FG, 2.6f);
+                            Line({{CX - 16.f, CY - 11.f}, {CX, CY + 2.f}, {CX + 16.f, CY - 11.f}}, FG, 2.5f);
+                            break;
+                        case 1: // Orders: parcel box with lid seam & tape strip.
+                            StrokeRect(CX - 15.f, CY - 13.f, 30.f, 26.f, FG, 2.6f);
+                            Line({{CX - 15.f, CY - 5.f}, {CX + 15.f, CY - 5.f}}, FG, 2.2f);
+                            Box(CX - 3.f, CY - 13.f, 6.f, 15.f, FG, 3);
+                            Box(CX + 5.f, CY + 4.f, 7.f, 4.f, FG.CopyWithNewOpacity(.75f), 3);
+                            break;
+                        case 2: // Slice: pizza wedge with crust & pepperoni.
+                            Box(CX - 16.f, CY - 13.f, 32.f, 5.f, FG, 3);
+                            Line({{CX - 15.f, CY - 8.f}, {CX, CY + 16.f}, {CX + 15.f, CY - 8.f}}, FG, 2.7f);
+                            Box(CX - 7.f, CY - 4.f, 5.f, 5.f, FG, 3);
+                            Box(CX + 2.f, CY - 2.f, 5.f, 5.f, FG, 3);
+                            Box(CX - 2.f, CY + 5.f, 4.f, 4.f, FG, 3);
+                            break;
+                        case 3: // Move-In: apartment house silhouette.
+                            Line({{CX - 18.f, CY - 1.f}, {CX, CY - 16.f}, {CX + 18.f, CY - 1.f}}, FG, 2.8f);
+                            Line({{CX - 13.f, CY - 3.f}, {CX - 13.f, CY + 14.f}, {CX + 13.f, CY + 14.f}, {CX + 13.f, CY - 3.f}}, FG, 2.6f);
+                            Box(CX - 4.f, CY + 3.f, 8.f, 11.f, FG, 3);
+                            break;
+                        case 4: // Shop: tote bag with top handle.
+                            StrokeRect(CX - 14.f, CY - 4.f, 28.f, 19.f, FG, 2.6f);
+                            Line({{CX - 7.f, CY - 4.f}, {CX - 7.f, CY - 12.f}, {CX + 7.f, CY - 12.f}, {CX + 7.f, CY - 4.f}}, FG, 2.6f);
+                            Box(CX - 4.f, CY + 2.f, 8.f, 3.f, FG, 3);
+                            break;
+                        case 5: // Goals: trophy cup.
+                            Line({{CX - 10.f, CY - 13.f}, {CX + 10.f, CY - 13.f}, {CX + 8.f, CY + 1.f}, {CX, CY + 5.f}, {CX - 8.f, CY + 1.f}, {CX - 10.f, CY - 13.f}}, FG, 2.4f);
+                            Box(CX - 7.f, CY - 11.f, 14.f, 9.f, FG, 3);
+                            Line({{CX - 10.f, CY - 10.f}, {CX - 16.f, CY - 8.f}, {CX - 15.f, CY - 1.f}, {CX - 8.f, CY}}, FG, 2.1f);
+                            Line({{CX + 10.f, CY - 10.f}, {CX + 16.f, CY - 8.f}, {CX + 15.f, CY - 1.f}, {CX + 8.f, CY}}, FG, 2.1f);
+                            Box(CX - 2.f, CY + 5.f, 4.f, 6.f, FG, 3);
+                            Box(CX - 9.f, CY + 11.f, 18.f, 4.f, FG, 3);
+                            break;
+                        }
+
                         Text(Apps[I].Name, AX + 42.f, AY + 94.f, 14.f, Sel ? Lime : White, true, true);
                         if (Apps[I].Badge)
                         {
@@ -362,7 +413,7 @@ namespace Vectra
         void BuildHandGrip(AActor* Owner, UMaterialInterface* Paint)
         {
             struct FSection { FVector At; double W, H; };
-            KitchenGeometry::FShape Skin, Nail, Sleeve;
+            KitchenGeometry::FShape Skin, Joints, Nail, Sleeve;
             auto Sweep = [](KitchenGeometry::FShape& Shape, std::initializer_list<FSection> Rows)
             {
                 constexpr int32 Sides = 22;
@@ -439,30 +490,50 @@ namespace Vectra
                     {{2.04, 1.15, Z - 0.28}, R * 1.08, R * .98},
                     {{1.92, 3.05, Z - 0.65}, .22, .22}
                 });
+                // Subtle knuckle/joint crease bands for anatomical depth.
+                Sweep(Joints, {
+                    {{0.35, -4.13, Z}, R * .93, R * .83},
+                    {{0.49, -4.12, Z}, R * .94, R * .84}
+                });
+                Sweep(Joints, {
+                    {{1.38, -3.60, Z}, R * .99, R * .89},
+                    {{1.54, -3.45, Z}, R * 1.00, R * .90}
+                });
             }
+            // Subtle thumb IP joint crease band.
+            Sweep(Joints, {
+                {{0.28, 4.58, -3.94}, .74, .66},
+                {{0.42, 4.66, -4.16}, .75, .67}
+            });
 
             // Guarantee zero skin/sleeve vertices cross into the OLED screen footprint.
             for (FVector& P : Skin.Points)
+                if (FMath::Abs(P.Y) < 3.60 && FMath::Abs(P.Z) < 7.30 && P.X < 0.20) P.X = 0.20;
+            for (FVector& P : Joints.Points)
                 if (FMath::Abs(P.Y) < 3.60 && FMath::Abs(P.Z) < 7.30 && P.X < 0.20) P.X = 0.20;
             for (FVector& P : Nail.Points)
                 if (FMath::Abs(P.Y) < 3.60 && FMath::Abs(P.Z) < 7.30 && P.X < 0.20) P.X = 0.20;
 
             KitchenGeometry::FBuilder Maker{Owner, Paint, nullptr};
-            auto Add = [&](const KitchenGeometry::FShape& Shape, FLinearColor Tone, float Rough, float Slot, float Detail = .08f, float Emit = 0.f)
+            auto Add = [&](const KitchenGeometry::FShape& Shape, FLinearColor Tone, float Rough, float Slot, float Detail = .08f, float Emit = 0.f, float MinRough = -1.f, float Metal = 0.f)
             {
                 auto* M = UMaterialInstanceDynamic::Create(Paint, Owner);
                 M->SetVectorParameterValue(TEXT("Color"), Tone);
                 M->SetScalarParameterValue(TEXT("Roughness"), Rough);
                 M->SetScalarParameterValue(TEXT("Detail"), Detail);
                 M->SetScalarParameterValue(TEXT("SurfaceSlot"), Slot);
-                M->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+                M->SetScalarParameterValue(TEXT("Metallic"), Metal);
                 M->SetScalarParameterValue(TEXT("Emission"), Emit);
+                if (MinRough >= 0.f) M->SetScalarParameterValue(TEXT("MinRoughness"), MinRough);
+                M->SetScalarParameterValue(TEXT("DetailTier"), 1.f);
                 auto* Mesh = Maker.Skin(Owner->GetRootComponent(), M, Shape);
                 Mesh->SetCastShadow(false);
                 Mesh->SetLightingChannels(true, true, true);
             };
-            Add(Skin, {.68f, .40f, .27f}, .58f, 11.f, .06f, .04f);
-            Add(Nail, {.78f, .52f, .40f}, .32f, 0.f, .04f, .02f);
+            // Warm skin with soft sheen/subsurface feel & shaded joint creases.
+            Add(Skin, {.72f, .42f, .29f}, .48f, 11.f, .22f, .065f, .32f);
+            Add(Joints, {.56f, .30f, .20f}, .62f, 11.f, .16f, .02f, .46f);
+            Add(Nail, {.82f, .58f, .46f}, .24f, 0.f, .06f, .02f, .15f, .04f);
             Add(Sleeve, {.09f, .12f, .13f}, .88f, 0.f, .45f, 0.f);
         }
     }
@@ -488,23 +559,41 @@ namespace Vectra
         for (double Z : {5.8, 4.4}) Trim.Ring({.68, -2.0, Z}, .58, .08, 16);
 
         KitchenGeometry::FBuilder Maker{Actor, Paint, nullptr};
-        auto AddPart = [&](InteriorJoinery::FSurface& Surf, FLinearColor Color, float Rough, float Metal)
+        auto AddPart = [&](InteriorJoinery::FSurface& Surf, FLinearColor Color, float Rough, float Metal, float Detail = .10f, float MinRough = -1.f)
         {
             auto* M = UMaterialInstanceDynamic::Create(Paint, Actor);
             M->SetVectorParameterValue(TEXT("Color"), Color);
             M->SetScalarParameterValue(TEXT("Roughness"), Rough);
             M->SetScalarParameterValue(TEXT("Metallic"), Metal);
-            M->SetScalarParameterValue(TEXT("Detail"), .10f);
+            M->SetScalarParameterValue(TEXT("Detail"), Detail);
+            if (MinRough >= 0.f) M->SetScalarParameterValue(TEXT("MinRoughness"), MinRough);
+            M->SetScalarParameterValue(TEXT("DetailTier"), 1.f);
             M->SetScalarParameterValue(TEXT("Emission"), 0.f);
             auto* Mesh = Maker.Skin(Root, M, Surf);
             Mesh->SetCastShadow(false);
             Mesh->SetLightingChannels(true, true, true);
         };
-        AddPart(Body, {.14f, .16f, .18f}, .28f, .90f);
-        AddPart(Glass, {.012f, .016f, .020f}, .08f, .15f);
-        AddPart(Trim, {.26f, .29f, .31f}, .22f, .92f);
+        AddPart(Body, {.16f, .19f, .22f}, .24f, .94f, .28f, .14f);
+        AddPart(Glass, {.014f, .018f, .024f}, .05f, .12f, .04f, .02f);
+        AddPart(Trim, {.28f, .31f, .34f}, .18f, .95f, .22f, .10f);
 
         PhoneUI::BuildHandGrip(Actor, Paint);
+
+        // Soft OLED screen glow gently illuminating thumb and fingertips when raised.
+        ScreenGlow = NewObject<UPointLightComponent>(Actor);
+        ScreenGlow->SetupAttachment(Root);
+        ScreenGlow->SetMobility(EComponentMobility::Movable);
+        ScreenGlow->SetRelativeLocation(FVector(-4.5, 0., 0.));
+        ScreenGlow->SetCastShadows(false);
+        ScreenGlow->bUseInverseSquaredFalloff = false;
+        ScreenGlow->SetLightFalloffExponent(2.f);
+        ScreenGlow->SetSourceRadius(4.5f);
+        ScreenGlow->SetAttenuationRadius(26.f);
+        ScreenGlow->SetIndirectLightingIntensity(0.f);
+        ScreenGlow->SetLightColor(FLinearColor(.74f, .94f, .88f));
+        ScreenGlow->SetIntensity(0.f);
+        ScreenGlow->SetLightingChannels(true, true, true);
+        ScreenGlow->RegisterComponent();
 
         auto* Wgt = NewObject<UWidgetComponent>(Actor);
         Wgt->SetupAttachment(Root);
@@ -536,6 +625,7 @@ namespace Vectra
         Raise = bReducedMotion ? Target : FMath::FInterpConstantTo(Raise, Target, FMath::Max(Delta, 0.f), 4.8f);
         if (Raise <= 0.005f)
         {
+            if (ScreenGlow) ScreenGlow->SetIntensity(0.f);
             if (!Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
             return;
         }
@@ -552,6 +642,7 @@ namespace Vectra
         Actor->SetActorRelativeLocation(FMath::Lerp(Lowered, Held, Smooth));
         const FRotator Angle(FMath::Lerp(-18.f, 6.0f, Smooth), FMath::Lerp(-28.f, -12.5f, Smooth), FMath::Lerp(-8.f, -1.8f, Smooth));
         Actor->SetActorRelativeRotation(Angle);
+        if (ScreenGlow) ScreenGlow->SetIntensity(Smooth * ScreenGlowIntensity);
         if (Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
 
         if (Screen)

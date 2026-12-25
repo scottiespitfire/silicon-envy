@@ -913,7 +913,9 @@ namespace
             Sun->SetLightingChannels(true,true,true);
             Sun->SetAtmosphereSunLight(true);
             Sun->SetCastShadows(true);
-            Sun->SetLightSourceAngle(1.42f);
+            Sun->SetLightSourceAngle(2.65f);
+            Sun->ContactShadowLength = 0.085f;
+            Sun->ComponentTags.Add(TEXT("ApartmentSun"));
             Sun->SetLightColor({1.f,.884f,.746f});
             Sun->SetIntensity(3.45f);
             Sun->SetIndirectLightingIntensity(1.02f);

@@ -53,6 +53,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Fonts/FontMeasure.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -127,7 +128,7 @@ class FVectraDrag final : public IInputProcessor
         if (Scale<=0.) return false;
         const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
         const FVector2D P = (Local-Size*0.5)/Scale + FVector2D(800,450);
-        if (Down && H->Mode && !H->NeedsStencil() && InPartBay(H->Mode->Simulation,P) && !H->Mode->Simulation.Assembled() && !H->PreparingBoard())
+        if (Down && H->Mode && !H->NeedsStencil() && InPartBay(H->Mode->Simulation,P) && !H->Mode->Simulation.Assembled() && !H->PreparingBoard() && !H->CoolerFilmBlocksDrag())
         {
             H->bHoldingPart=true;
             H->bDragging=H->bDropPart=false;
@@ -211,6 +212,15 @@ void AVectraLab::RefreshVisualStage()
         }
     }
     YardLife.SetFidelity(Stage,Graphics.Atmosphere,Graphics.Shadows);
+    if (!bAutomated)
+    {
+        if (auto* ScaleCVar=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+        {
+            const int32 TargetPct=Graphics.bEvolution && !bTitle ?
+                (Stage==0 ? 50 : Stage==1 ? 67 : Stage==2 ? 83 : Graphics.Percent()) : Graphics.Percent();
+            ScaleCVar->Set(float(TargetPct),ECVF_SetByGameSetting);
+        }
+    }
     UE_LOG(LogTemp,Display,TEXT("ENVY_SURFACES evolution=%d tier=%d finishes=%d meshes=%d"),int32(Graphics.bEvolution),Stage,Changed.Num(),MeshCount);
 }
 
@@ -404,15 +414,22 @@ void AVectraLab::SetView(EView Next)
     AllowClickAt=StationReadyAt;
     if (Next==EView::Desk)
     {
+        // Live players keep their open desktop app/tab seamlessly when stepping away and back.
+        if (bAutomated || !bDeskVisited)
+        {
+            Entertainment.Site=0;
+            bWorkshopApp=false;
+            bDesktop=true;
+            bCalendar=false;
+            bMarketTab=bSupplierTab=bOrdersTab=bMailOpen=false;
+        }
         bDeskVisited=true;
-        Entertainment.Site=0;
-        bWorkshopApp=false;
-        bDesktop=true;
-        bCalendar=false;
-        bMarketTab=bSupplierTab=bOrdersTab=bMailOpen=false;
     }
     if (Next==EView::Test)
     {
+        auto& PP=ViewCamera->GetCameraComponent()->PostProcessSettings;
+        PP.bOverride_DepthOfFieldFocalDistance=false;
+        PP.bOverride_DepthOfFieldFstop=false;
         // 43.2 cm glass / 90% of the horizontal field. Same frame as the office.
         constexpr double Distance=51.;
         ViewCamera->SetActorLocationAndRotation(Office->GetActorLocation()+Home.ComputerPoint({17.5-Distance,391,109}),FRotator(0.,Home.BayYaw(),0.));
@@ -430,12 +447,20 @@ void AVectraLab::SetView(EView Next)
         const FVector Eye=LabCenter+Aim.RotateVector(FVector(-87.5,9.722,-1.65));
         ViewCamera->SetActorLocationAndRotation(Eye,Aim);
         ViewCamera->GetCameraComponent()->SetFieldOfView(44.0f);
+        auto& PP=ViewCamera->GetCameraComponent()->PostProcessSettings;
+        PP.bOverride_DepthOfFieldFocalDistance=true;
+        PP.DepthOfFieldFocalDistance=88.f;
+        PP.bOverride_DepthOfFieldFstop=true;
+        PP.DepthOfFieldFstop=4.2f;
         Pivot->SetWorldLocation(LabCenter);
         UpdateCard();
     }
     else
     {
         FitAt=-10.;
+        auto& PP=ViewCamera->GetCameraComponent()->PostProcessSettings;
+        PP.bOverride_DepthOfFieldFocalDistance=false;
+        PP.bOverride_DepthOfFieldFstop=false;
         if (!EnterWalk) OfficeCamera();
         Pivot->SetWorldLocationAndRotation(LabCenter-FVector(0,0,10.77), Home.BayTurn());
         Pivot->SetWorldScale3D(FVector::OneVector);
@@ -447,6 +472,12 @@ void AVectraLab::SetView(EView Next)
     if (Delay>0.f) PlayerOwner->SetViewTargetWithBlend(Destination,Delay,VTBlend_EaseInOut,2.5f,true);
     else PlayerOwner->SetViewTarget(Destination);
     SyncWorkshop();
+    if (Old == EView::Desk || Next == EView::Desk)
+    {
+        bMonitorPaintedOnce = false;
+        NextMonitorPaintAt = 0.;
+        RefreshMonitorScreen(true);
+    }
 }
 
 FVector AVectraLab::ScrewPosition(int32 Index)
@@ -574,9 +605,24 @@ void AVectraLab::StartTest()
 {
     auto& Company=Mode->Simulation;
     if (!IsSecured() || View!=EView::Lab || !bRigConnected || bRiserSeated || bExploded || !Company.Assembled()) return;
+    const int32 Design=Company.GetOrder().Lab.Selection();
+    if (Design>=0 && Design<Vectra::BoardCount && bVrmScorched[Design])
+    {
+        ShowToast(TEXT("Scorched VRM! Open Relay to reset tuning & clear fault, or rework at the bench."), 3.6f);
+        ViewTest();
+        return;
+    }
+    // In interactive play, open Relay Pre-Test so the player sees and can adjust Tuning sliders
+    // BEFORE pressing Space: Run benchmark. Keep automated playback tests starting immediately.
+    if (!bAutomated && !Company.IsRunning())
+    {
+        ViewTest();
+        return;
+    }
     if (!Company.IsRunning())
     {
         if (!Company.StartBenchmark(Company.Revision())) return;
+        ResetBenchFailure();
         LastTestedTuning=ActiveTuning;
         bEvalPendingAfterRun=true;
         CoopBot.bBuiltWithBot=CoopBot.bActive;
@@ -588,7 +634,11 @@ void AVectraLab::StartTest()
 void AVectraLab::ViewTest()
 {
     const auto& Company=Mode->Simulation;
-    if (View==EView::Lab && (Company.IsRunning() || Company.HasResult())) SetView(EView::Test);
+    if (View==EView::Lab && (Company.IsRunning() || Company.HasResult() || (Company.Assembled() && bRigConnected) || BenchFailState!=Vectra::EBenchFailReason::None))
+    {
+        bTestLog=false;
+        SetView(EView::Test);
+    }
 }
 
 bool AVectraLab::BuySpinLamp(int32 Price)
@@ -723,7 +773,7 @@ void AVectraLab::SyncWorkshop()
         Cue(Unlock ? Vectra::UiResearch : Vectra::UiMail);
     }
     bBuyerReplied=Company.AtDestination();
-    Vectra::ShowCustomerMail(Office.Get(), !bTitle && View==EView::Walk && !(ReadMail & (bBuyerReplied ? 8 : 1)));
+    Vectra::ShowCustomerMail(Office.Get(), false);
     const bool PairDone=Company.Pairs().Ready(Company.ElapsedSeconds());
     if (PairDone && !bPairReady && !bMuted) Cue(Vectra::UiReady);
     bPairReady=PairDone;
@@ -1227,12 +1277,14 @@ void AVectraLab::UpdateApartment()
             BreakStarted=-1.;
         const bool Held=BreakStarted>=0. && CigaretteUsed<1.f && (PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton) ||
             PlayerOwner->IsInputKeyDown(Walker->Bindings.Key(EKeys::SpaceBar)));
-        // Only the draw consumes paper. Holding at full breath adds nothing.
+        // Draws and gentle passive smolder consume paper. Holding at full breath adds nothing.
         if (Held)
         {
             CigaretteUsed+=.2f*FMath::Min(1.f-Breath,Delta/1.4f);
             if (CigaretteUsed>.9999f) CigaretteUsed=1.f;
         }
+        else if (BreakStarted>=0. && CigaretteUsed>0.f && CigaretteUsed<1.f)
+            CigaretteUsed=FMath::Min(1.f,CigaretteUsed+.004f*Delta);
         if (bInhaling && !Held && Breath>.04f)
         {
             ExhaleAt=GetWorld()->GetTimeSeconds();
@@ -1381,8 +1433,10 @@ void AVectraLab::DrawWalk()
     const FVector GlassHit=Beside+BenchAim*MonitorRay;
     const bool UseMonitor=!WaitingEquipment.Has(Vectra::EquipComputer) && Sim.Equipment().Has(Vectra::EquipComputer) && Inside && EmptyHands && !Court.Held() && AtBenchRoom && (!AtPC || NearerBench) && MonitorRay>0. && MonitorRay<262. && FMath::Abs(GlassHit.Y+69.-Home.Seats.ToolY[1])<29. && FMath::Abs(GlassHit.Z-109.)<22.;
     const bool UseBench=Station==EStation::Lab && AtBench && !UseMonitor;
-    const bool TuningStable=Sim.JobIndex()<1 ||
-        Vectra::ReadBenchmarkTuned(Sim.BoardAt(Sim.GetOrder().Lab.Selection()),1.f,ActiveTuning).PassedSpec;
+    const int32 ActiveSel=Sim.GetOrder().Lab.Selection();
+    const bool VrmOk=ActiveSel<0 || ActiveSel>=Vectra::BoardCount || !bVrmScorched[ActiveSel];
+    const bool TuningStable=BenchFailState==Vectra::EBenchFailReason::None && VrmOk &&
+        Vectra::ReadBenchmarkTuned(Sim.BoardAt(ActiveSel),1.f,LastTestedTuning,CurrentSiliconQuality(ActiveSel),GetBenchTuningConfig(),CurrentAssemblyDefects(ActiveSel)).PassedSpec;
     const bool Lift=UseBench && Sim.MeetsSpec() && TuningStable && Sim.HasResult() && IsSecured();
     const bool ReturnToMat=Station==EStation::Lab && Dispatch==EDispatch::Carrying;
     const bool UsePC=Station==EStation::Office && EmptyHands && !Court.Held();
@@ -1436,13 +1490,9 @@ void AVectraLab::DrawWalk()
                     {
                         // Frame the captioned shows once aligned. For a moved TV leave room for the
                         // full panel even on wide displays or when the sofa is close to it.
-                        FocusFOV=30.f;
-                        if(Home.TVChannel()!=4)
-                        {
-                            const double Distance=FMath::Max(1.,FVector::Distance(SeatPoint,Home.TVLocation()));
-                            const double HalfWidth=FMath::Max(72.,42.*Canvas->SizeX/FMath::Max(1,Canvas->SizeY));
-                            FocusFOV=FMath::Clamp(float(2.*FMath::RadiansToDegrees(FMath::Atan(HalfWidth/Distance))),30.f,78.f);
-                        }
+                        const double Distance=FMath::Max(1.,FVector::Distance(SeatPoint,Home.TVLocation()));
+                        const double HalfWidth=FMath::Max(72.,42.*Canvas->SizeX/FMath::Max(1,Canvas->SizeY));
+                        FocusFOV=FMath::Clamp(float(2.*FMath::RadiansToDegrees(FMath::Atan(HalfWidth/Distance))),30.f,78.f);
                     }
                 }
             }
@@ -1503,7 +1553,8 @@ void AVectraLab::DrawWalk()
                 if (Home.QuizRevealed() || Home.QuizFinished())
                 {
                     if ((PlayerOwner->WasInputKeyJustPressed(EKeys::Enter) && (!SharedEnter || QuizChord(*PlayerOwner,EKeys::Enter))) ||
-                        (SharedEnter && PlayerOwner->WasInputKeyJustPressed(EKeys::NumPadZero)))
+                        (SharedEnter && PlayerOwner->WasInputKeyJustPressed(EKeys::NumPadZero)) ||
+                        (!MealReady && (PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton) || ApartmentPressed(EKeys::SpaceBar))))
                         Accepted=Home.QuizAdvance();
                 }
                 else
@@ -1953,14 +2004,13 @@ void AVectraLab::DrawWalk()
             if (Court.ModeIndex()!=0)
             {
                 Status=Court.ChallengeHint();
-                if (Court.Held() && !Court.RoundComplete()) Status+=TEXT("    /    Wheel up   Next    /    ")+WalkKeys.Label(EKeys::R)+TEXT("   Free play");
             }
             else if (Court.Held())
             {
-                Status=FString::Printf(TEXT("Click or %s   Shoot    /    RMB   Dribble    /    %s   Free throws    /    Wheel up   Games    /    Wheel down   Ball"),
+                Status=FString::Printf(TEXT("LMB / %s   Shoot    /    RMB   Dribble    /    %s   Free throws"),
                     *WalkKeys.Label(EKeys::SpaceBar),*WalkKeys.Label(EKeys::R));
             }
-            else if (Court.Attempts()) Status=FString::Printf(TEXT("%s%d of %d    /    Streak %d    /    Best %d"),
+            else if (Court.Attempts()) Status=FString::Printf(TEXT("%sMade %d / %d shots    /    Streak %d    /    Best %d"),
                 Court.LastBasketBanked() ? TEXT("Bank shot    /    ") : TEXT(""),Court.Score(),Court.Attempts(),Court.Streak(),Court.BestStreak());
             DrawStudioWalk(false);
             return;
@@ -2109,7 +2159,9 @@ void AVectraLab::DrawWalk()
     }
     else if (PickingUp) Prompt=TEXT("Take parts organizer");
     else if (UseMonitor) Prompt = Sim.IsRunning() ? TEXT("Watch benchmark") :
-        Sim.HasResult() && AtBench ? TEXT("Inspect test results") : TEXT("Open benchmark history");
+        Sim.HasResult() && AtBench ? TEXT("Inspect test results") :
+        (AtBench && Sim.Assembled() && bRigConnected) ? TEXT("Open Relay (tune & run benchmark)") :
+        TEXT("Open benchmark history");
     else if (UsePC) Prompt=TEXT("Use computer");
     else if (ReturnToMat) Prompt=TEXT("Set card back on the mat");
     else if (Lift)
@@ -2191,7 +2243,8 @@ void AVectraLab::DrawWalk()
         }
         else if (UseMonitor)
         {
-            bTestLog=!Sim.IsRunning() && !(AtBench && Sim.HasResult());
+            const bool PreTestReady=AtBench && Sim.Assembled() && bRigConnected;
+            bTestLog=!Sim.IsRunning() && !(AtBench && Sim.HasResult()) && !PreTestReady && BenchFailState==Vectra::EBenchFailReason::None;
             LogLayout=Sim.WasTested(Sim.Tier()) ? Sim.Tier() : FMath::Max(0,Sim.Tier()-1);
             SetView(EView::Test); Cue(Vectra::UiInstrument);
         }
@@ -2281,8 +2334,12 @@ void AVectraLab::DrawWalk()
     else if (Shipped && Sim.AtDestination() && !(ReadMail&8) && (Sim.TransitSeconds()<Sim.EffectiveTransitDuration()+12. || bWalkHints))
         Status=TEXT("New mail    /    Your buyer tested the card");
     else if (AtBench && Sim.HasResult() && (!Sim.MeetsSpec() || !TuningStable) && (UseBench || bWalkHints))
-        Status=!TuningStable ? TEXT("Unstable overclock    /    Open Relay & press R to roll back") :
-                               TEXT("Order requires ")+GB(Sim.BoardAt(Sim.Tier()).MemoryGB)+TEXT("   /   Select the requested layout at the bench");
+    {
+        const bool VramShort=Sim.GetOrder().Lab.InstalledMemoryGB()<Sim.BoardAt(Sim.Tier()).MemoryGB;
+        Status=VramShort ? TEXT("Order requires ")+GB(Sim.BoardAt(Sim.Tier()).MemoryGB)+TEXT("   /   Select the requested layout at the bench") :
+            !Sim.MeetsSpec() ? FString::Printf(TEXT("Below target (%s / %s pts)   /   Open Relay to tune & re-test"),*Digits(Sim.GetOrder().Lab.LastScore()),*Digits(Sim.RequiredScore())) :
+            TEXT("Unstable overclock    /    Open Relay & press R to roll back");
+    }
     else if (AtBench && Sim.HasResult() && !IsSecured() && (UseBench || bWalkHints || Now<ShowResultUntil))
         Status=TEXT("Test saved    /    Fasten the cooler at the workbench");
     else if (Lift) Status=WalkKeys.Label(EKeys::R)+TEXT("    Open workbench to revise or reconnect");
@@ -2709,6 +2766,7 @@ void AVectraLab::DrawHUD()
         Phone3D.Raise=0.f;
     }
     RefreshVisualStage();
+    TickLiveBenchmarkSafety();
     UpdateFans();
     if(bTitle) Environment.Stop();
     else if(bSettings) Environment.Suspend();
@@ -2967,6 +3025,19 @@ void AVectraLab::DrawHUD()
     if (!bTitle && (SettingsKey || (!bBotChatEscConsumed && PlayerOwner->WasInputKeyJustPressed(EKeys::Escape))))
     {
         if (bSettings || SettingsKey || View==EView::Walk) ToggleSettings();
+        else if (View==EView::Desk && !bSettings)
+        {
+            if (bMailOpen) { bMailOpen=false; Cue(Vectra::UiBack); }
+            else if (!bDesktop)
+            {
+                bDesktop=true;
+                bMarketTab=bSupplierTab=bOrdersTab=bMailOpen=bHouseholdShop=bSpinApp=bWorkshopApp=false;
+                Entertainment.Site=0;
+                Entertainment.bPlaying=false;
+                Cue(Vectra::UiBack);
+            }
+            else SetView(EView::Walk);
+        }
         else SetView(EView::Walk);
         return;
     }
@@ -2978,7 +3049,11 @@ void AVectraLab::DrawHUD()
         bHoldingPart=bDropPart=bPartLatched=bDragging=bToolHeld=false;
         ToolCharge=0.f;
     }
-    if (!bTitle && !Home.Decorating() && (View==EView::Walk || Clock<StationReadyAt)) DrawRigDisplay();
+    if (!bTitle && !Home.Decorating() && (View==EView::Walk || Clock<StationReadyAt))
+    {
+        DrawRigDisplay();
+        RefreshMonitorScreen(false);
+    }
     // Wall time measures the real renderer, independent of the simulated card.
     const double FrameClock=FPlatformTime::Seconds();
     if(Graphics.AppliedReflex && FrameClock>=NextReflexCheck)
@@ -3066,6 +3141,85 @@ const auto Readout = [&](const FString& Value,float X,float Y,float H,FLinearCol
         FMath::RoundToDouble(Top+(Y+.5f*H)*Scale-Size.Y*.5));
     FCanvasTextItem Item(Origin,FText::FromString(Value),Font,Tint);
     Canvas->DrawItem(Item);
+};
+const auto HeroNum = [&](const FString& Value,float X,float Y,float H,FLinearColor Tint,float Anchor=0.f)
+{
+    const FSlateFontInfo Font=VectraUI::HeroFace(Scale,H);
+    const FVector2D Size=Measure->Measure(Value,Font);
+    const FVector2D Origin(FMath::RoundToDouble(Left+X*Scale-Anchor*Size.X),
+        FMath::RoundToDouble(Top+(Y+.5f*H)*Scale-Size.Y*.5));
+    FCanvasTextItem Item(Origin,FText::FromString(Value),Font,Tint);
+    Canvas->DrawItem(Item);
+};
+const auto MicroLabel = [&](const FString& Value,float X,float Y,FLinearColor Tint,float Anchor=0.f,float H=12.5f)
+{
+    const FSlateFontInfo Font=VectraUI::MicroFace(Scale,H);
+    const FVector2D Size=Measure->Measure(Value,Font);
+    const FVector2D Origin(FMath::RoundToDouble(Left+X*Scale-Anchor*Size.X),
+        FMath::RoundToDouble(Top+(Y+.5f*H)*Scale-Size.Y*.5));
+    FCanvasTextItem Item(Origin,FText::FromString(Value),Font,Tint);
+    Canvas->DrawItem(Item);
+};
+const auto GlassPanel = [&](float X,float Y,float W,float H,FLinearColor Accent=Signal,bool bAccentTop=false,bool bBrackets=true,float Opacity=0.95f)
+{
+    Round(X-1.f,Y-1.f,W+2.f,H+2.f,9.f,GlassEdge.CopyWithNewOpacity(Opacity));
+    Round(X,Y,W,H,8.f,GlassCard.CopyWithNewOpacity(Opacity));
+    // 1px top-edge specular border
+    Box(X+8.f,Y,W-16.f,1.f,GlassSpec.CopyWithNewOpacity(0.9f));
+    if (bAccentTop) Box(X+8.f,Y,W-16.f,2.f,Accent);
+    if (bBrackets)
+    {
+        const float BL=9.f;
+        const FLinearColor BC=bAccentTop ? Accent.CopyWithNewOpacity(0.65f) : GlassSpec.CopyWithNewOpacity(0.75f);
+        Box(X+3.f,Y+3.f,BL,1.2f,BC); Box(X+3.f,Y+3.f,1.2f,BL,BC);
+        Box(X+W-3.f-BL,Y+3.f,BL,1.2f,BC); Box(X+W-4.2f,Y+3.f,1.2f,BL,BC);
+        Box(X+3.f,Y+H-4.2f,BL,1.2f,BC); Box(X+3.f,Y+H-3.f-BL,1.2f,BL,BC);
+        Box(X+W-3.f-BL,Y+H-4.2f,BL,1.2f,BC); Box(X+W-4.2f,Y+H-3.f-BL,1.2f,BL,BC);
+    }
+};
+const auto MetricWell = [&](float X,float Y,float W,float H,float Radius=6.f)
+{
+    Round(X-1.f,Y-1.f,W+2.f,H+2.f,Radius+1.f,GlassBase.CopyWithNewOpacity(0.85f));
+    Round(X,Y,W,H,Radius,GlassWell);
+    Box(X+Radius,Y,FMath::Max(0.f,W-2.f*Radius),1.f,GlassSpec.CopyWithNewOpacity(0.42f));
+};
+const auto KeyPillWidth = [&](const FString& KeyStr,float H=24.f) -> float
+{
+    const FSlateFontInfo Font=VectraUI::KeycapFace(Scale,H*0.56f);
+    const FVector2D Size=Measure->Measure(KeyStr.ToUpper(),Font);
+    return FMath::Max(H+2.f, float(Size.X/FMath::Max(0.001f,Scale))+14.f);
+};
+const auto KeyPill = [&](const FString& KeyStr,float X,float Y,float H=24.f,bool bPrimary=false,bool bHover=false) -> float
+{
+    const FString Up=KeyStr.ToUpper();
+    const float KW=KeyPillWidth(Up,H);
+    // 2px bottom bevel (#0E1115) + low-profile top face (#222830) + top specular highlight
+    Round(X,Y+2.f,KW,H,4.f,KeycapBevel);
+    const FLinearColor Face=bPrimary ? GlassBase : (bHover ? Swatch(0x2B333D) : KeycapTop);
+    Round(X,Y,KW,H-1.f,4.f,Face);
+    Box(X+3.f,Y,KW-6.f,1.f,bPrimary ? Signal.CopyWithNewOpacity(0.45f) : (bHover ? Signal.CopyWithNewOpacity(0.75f) : KeycapEdge));
+    const FSlateFontInfo Font=VectraUI::KeycapFace(Scale,H*0.56f);
+    const FVector2D Size=Measure->Measure(Up,Font);
+    const FVector2D Origin(FMath::RoundToDouble(Left+(X+KW*0.5f)*Scale-Size.X*0.5),
+        FMath::RoundToDouble(Top+(Y+(H-1.f)*0.5f)*Scale-Size.Y*0.5));
+    FCanvasTextItem Item(Origin,FText::FromString(Up),Font,bPrimary ? Signal : ReadoutWhite);
+    Canvas->DrawItem(Item);
+    return KW;
+};
+const auto SegBar = [&](float X,float Y,float W,float H,int32 Segments,float Frac,FLinearColor FillCol=Signal)
+{
+    const int32 N=FMath::Max(1,Segments);
+    const float GapPx=N>1 ? 3.f : 0.f;
+    const float SegW=(W-GapPx*(N-1))/float(N);
+    const float Clamped=FMath::Clamp(Frac,0.f,1.f);
+    for (int32 I=0; I<N; ++I)
+    {
+        const float SX=X+I*(SegW+GapPx);
+        const float SegFill=FMath::Clamp(Clamped*float(N)-float(I),0.f,1.f);
+        Round(SX,Y,SegW,H,2.f,GlassBase);
+        if (SegFill>0.01f)
+            Round(SX,Y,FMath::Max(2.f,SegW*SegFill),H,2.f,FillCol);
+    }
 };
 #include "TitleView.inl"
 #include "SettingsView.inl"
@@ -3158,9 +3312,123 @@ const auto Readout = [&](const FString& Value,float X,float Y,float H,FLinearCol
         DrawAssembly();
         return;
     }
-    const auto DrawDesktop=[&]()
+    RenderDesktopCanvas(Canvas, Left, Top, Scale, Dt, true, Mouse, MX, MY, Click);
+}
+
+void AVectraLab::RenderDesktopCanvas(UCanvas* TargetCanvas, float Left, float Top, float Scale, float Dt, bool bInteractive,
+                                     bool bInMouse, float InMX, float InMY, bool bInClick)
+{
+    if (!TargetCanvas || !Mode || !FSlateApplication::IsInitialized()) return;
+    TGuardValue<TObjectPtr<UCanvas>> CanvasGuard(Canvas, TargetCanvas);
+    const uint8 SavedReadMail = ReadMail;
+    const double Clock = GetWorld()->GetTimeSeconds();
+    using namespace VectraUI;
+    const FLinearColor Lime = Signal, White = ReadoutWhite, Ink = Graphite;
+    bool bAcceptKeys = bInteractive && !WaitingForMat();
+    const auto Pressed = [this, &bAcceptKeys](const FKey& K)
+    {
+        return bAcceptKeys && PlayerOwner && PlayerOwner->WasInputKeyJustPressed(K);
+    };
+    const float MX = bInteractive ? InMX : -1000.f;
+    const float MY = bInteractive ? InMY : -1000.f;
+    const bool Mouse = bInteractive && bInMouse;
+    bool Click = bInteractive && bInClick;
+    const auto Over = [&](float X, float Y, float W, float H)
+    {
+        return Mouse && MX >= X && MX < X + W && MY >= Y && MY < Y + H;
+    };
+    const auto Box = [&](float X, float Y, float W, float H, FLinearColor C)
+    {
+        DrawRect(C, Left + X * Scale, Top + Y * Scale, W * Scale, H * Scale);
+    };
+    const auto Round = [&](float X, float Y, float W, float H, float Radius, FLinearColor C)
+    {
+        const float Clamped = FMath::Min3(Radius, W * .5f, H * .5f) * Scale;
+        if (Clamped < 1.f) { Box(X, Y, W, H, C); return; }
+        VectraUI::FCanvasFill Shape(160);
+        Shape.SoftRect(Left + X * Scale, Top + Y * Scale, W * Scale, H * Scale, Clamped, C);
+        Shape.Flush(Canvas);
+    };
+    const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+    const auto Text = [&](const FString& S, float X, float Y, float H, FLinearColor C, float Align = 0.f, bool Bold = false, float MaxW = 0.f)
+    {
+        FSlateFontInfo Font = VectraUI::TextFace(Scale, H, Bold);
+        FVector2D Size = Measure->Measure(S, Font);
+        if (MaxW > 0 && Size.X > MaxW * Scale)
+        {
+            Font.Size = FMath::Max(7.f, FMath::FloorToFloat(Font.Size * MaxW * Scale / float(Size.X)));
+            Size = Measure->Measure(S, Font);
+        }
+        const FVector2D Origin(FMath::RoundToDouble(Left + X * Scale - Align * Size.X), FMath::RoundToDouble(Top + (Y + 0.5f * H) * Scale - Size.Y * 0.5));
+        FCanvasTextItem Item(Origin, FText::FromString(S), Font, C);
+        Canvas->DrawItem(Item);
+    };
+    const auto Readout = [&](const FString& Value, float X, float Y, float H, FLinearColor Tint, float Anchor = 0.f)
+    {
+        const FSlateFontInfo Font = VectraUI::NumberFace(Scale, H);
+        const FVector2D Size = Measure->Measure(Value, Font);
+        const FVector2D Origin(FMath::RoundToDouble(Left + X * Scale - Anchor * Size.X),
+            FMath::RoundToDouble(Top + (Y + .5f * H) * Scale - Size.Y * .5));
+        FCanvasTextItem Item(Origin, FText::FromString(Value), Font, Tint);
+        Canvas->DrawItem(Item);
+    };
+    auto& Sim = Mode->Simulation;
+    const unsigned Revision = Sim.Revision();
+    const auto& Order = Sim.GetOrder();
+    const auto& Lab = Order.Lab;
+    const auto DrawDesktop = [&]()
     {
 #include "DeskView.inl"
     };
     DrawDesktop();
+    if (!bInteractive) ReadMail = SavedReadMail;
+}
+
+void AVectraLab::RefreshMonitorScreen(bool bForce)
+{
+    if (!Office || !Mode || !Walker || bTitle || !FApp::CanEverRender() || !FSlateApplication::IsInitialized()) return;
+    UPrimitiveComponent* ScreenMesh = Vectra::MonitorScreenMesh(Office.Get());
+    if (!ScreenMesh) return;
+    if (!bForce && bMonitorPaintedOnce && !ScreenMesh->WasRecentlyRendered(0.35f)) return;
+
+    const auto& Company = Mode->Simulation;
+    const auto TimeNow = Vectra::WorldTime(Company.ElapsedSeconds());
+    const int32 Minute = FMath::FloorToInt(TimeNow.Hour * 60.0);
+    const int32 KitEta = Company.Kit() == Vectra::EKit::Ordered ? FMath::CeilToInt32(Company.DeliverySecondsLeft()) : 0;
+    const int32 GrocEta = (Company.GroceriesOrdered() && !Company.GroceriesAtDoor()) ? FMath::CeilToInt32(Company.GrocerySecondsLeft()) : 0;
+    const int32 PickupEta = Company.Dispatch() == Vectra::EDispatch::Scheduled ? FMath::CeilToInt32(Company.PickupSecondsLeft()) : 0;
+    const int32 TransitEta = (Company.Dispatch() == Vectra::EDispatch::Collected && !Company.AtDestination())
+        ? FMath::CeilToInt32(Company.CourierSeconds() - Company.TransitSeconds()) : 0;
+    const int32 PrintPct = Company.Dispatch() == Vectra::EDispatch::Printed ? FMath::FloorToInt(PrintProgress() * 10.f) : 0;
+    const int32 PairEta = Company.Pairs().Active >= 0 && !Company.Pairs().Ready(Company.ElapsedSeconds())
+        ? FMath::CeilToInt32(Company.Pairs().Remaining(Company.ElapsedSeconds())) : 0;
+    const uint32 Flags =
+        (bDesktop ? 1u : 0u) | (bBrandView ? 2u : 0u) | (bSupplierTab ? 4u : 0u) |
+        (bHouseholdShop ? 8u : 0u) | (bOrdersTab ? 16u : 0u) | (bMarketTab ? 32u : 0u) |
+        (bSpinApp ? 64u : 0u) | (bWorkshopApp ? 128u : 0u) | (bMailOpen ? 256u : 0u) |
+        (bCalendar ? 512u : 0u) | (bCashStatement ? 1024u : 0u) |
+        (Entertainment.Console.IsOpen() ? 2048u : 0u);
+    const FString Signature = FString::Printf(TEXT("%u|%u|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d"),
+        Company.Revision(), Flags, int32(ReadMail), InboxRow, ShopRow, HouseholdRow, GearRow,
+        MarketRange, VisualStudy, Entertainment.Site, Entertainment.Game, WaitingEquipment.Mask,
+        TimeNow.Day, Minute, TimeNow.TemperatureF(), KitEta, GrocEta, PickupEta, TransitEta, PrintPct ^ (PairEta << 5));
+    if (!bForce && bMonitorPaintedOnce && Signature == LastMonitorSignature) return;
+
+    const FVector MonitorWorld = Office->GetActorLocation() + Home.ComputerPoint({20., -14., 111.});
+    const double Dist = FVector::Dist(Walker->EyeLocation(), MonitorWorld);
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (!bForce && bMonitorPaintedOnce && Now < NextMonitorPaintAt) return;
+
+    UCanvas* TargetCanvas = nullptr;
+    FDrawToRenderTargetContext Context;
+    if (!Vectra::BeginMonitorCanvas(Office.Get(), TargetCanvas, Context)) return;
+
+    // Logical desktop frame (80,45)..(1520,855) is 1440x810 (exact 16:9); scale 4/3 fills 1920x1080 edge-to-edge.
+    constexpr float MonitorScale = 1920.f / 1440.f;
+    RenderDesktopCanvas(TargetCanvas, -80.f * MonitorScale, -45.f * MonitorScale, MonitorScale, 0.f, false);
+    Vectra::EndMonitorCanvas(Office.Get(), Context);
+
+    LastMonitorSignature = Signature;
+    bMonitorPaintedOnce = true;
+    NextMonitorPaintAt = Now + (Dist < 260. ? 0.25 : 1.0);
 }

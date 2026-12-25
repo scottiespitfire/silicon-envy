@@ -634,13 +634,24 @@ struct Vectra::FPatioCourt::FCourtScene
             Bounce({1,0,0},335.+BallRadius-Position.X,.54);
         if (Position.Z<10. && Position.Y<410. && Position.Y>-425.)
         {
-            const double Edge=Position.Y>=-311. && Position.Y<=-159. ? 482. : 418.;
-            if (Before.X>=Edge) Bounce({1,0,0},Edge+BallRadius-Position.X,.44);
-            else if (Before.Y>=410.) Bounce({0,1,0},410.+BallRadius-Position.Y,.44);
-            else if (Before.Y<=-425.) Bounce({0,-1,0},-425.+BallRadius-Position.Y,.44);
+            const bool InPocket=Position.Y>=-311. && Position.Y<=-159.;
+            const double Edge=InPocket ? 482. : 418.;
+            if (Before.X>=Edge && Before.Y<410. && Before.Y>-425. &&
+                (!InPocket || (Before.Y>=-311. && Before.Y<=-159.)))
+                Bounce({1,0,0},Edge+BallRadius-Position.X,.44);
+            else if (InPocket && Position.X<418. && Before.X>=418. && (Before.Y>-159. || Before.Y<-311.))
+                Bounce({1,0,0},418.+BallRadius-Position.X,.44);
+            else if (Before.Y>=410. && Position.X<418.) Bounce({0,1,0},410.+BallRadius-Position.Y,.44);
+            else if (Before.Y<=-425. && Position.X<418.) Bounce({0,-1,0},Position.Y+BallRadius+425.,.44);
+            else if (InPocket && Position.X>=418. && Position.X<482.)
+            {
+                if (Before.Y>-159.) Bounce({0,1,0},-159.+BallRadius-Position.Y,.44);
+                else if (Before.Y<-311.) Bounce({0,-1,0},Position.Y+BallRadius+311.,.44);
+            }
         }
 
         const double Floor=GroundContact(Position);
+        if (Position.Z<Floor-18.) { ReturnBall(); return; }
         if (Position.Z<=Floor)
         {
             Miss();
@@ -669,7 +680,8 @@ struct Vectra::FPatioCourt::FCourtScene
                 return;
             }
             if (Position.X<327. || Position.X>1179. || FMath::Abs(Position.Y)>=810. ||
-                (Position.X<418. && Position.Y<410. && Position.Y>-425.))
+                (Position.X<418. && Position.Y<410. && Position.Y>-425.) ||
+                (Position.X<482. && Position.Y<-159. && Position.Y>-311.))
             {
                 ReturnBall();
                 return;
@@ -757,7 +769,6 @@ void Vectra::FPatioCourt::Tick(float Delta,AWorkshopPawn* Walker,bool bReducedMo
     Walker->bCourtAccess=S.bOpen && S.Slide>=.98;
     Walker->bHoldingBall=S.bHeld;
     const FVector Eye=Walker->EyeLocation()-S.Office->GetActorLocation();
-    const double Travel=(Eye-S.LastEye).SizeSquared2D();
     S.LastEye=Eye;
     S.CatchDelay=FMath::Max(0.,S.CatchDelay-Dt);
     S.SoundDelay=FMath::Max(0.,S.SoundDelay-Dt);
@@ -772,9 +783,7 @@ void Vectra::FPatioCourt::Tick(float Delta,AWorkshopPawn* Walker,bool bReducedMo
         S.Position=FCourtScene::Hand(Eye,View.Vector());
         S.Rotation=View.Quaternion()*FRotator(4.,-15.,26.).Quaternion();
         const auto* PC=Cast<APlayerController>(Walker->GetController());
-        // A quarter-second sprint covers 82.5 cm. Ignore larger relocations.
-        const bool Moving=Dt>0. && Travel>FMath::Square(18.*Dt) && Travel<90.*90.;
-        const bool Active=Moving && Eye.X>=360. && PC && PC->IsInputKeyDown(EKeys::RightMouseButton);
+        const bool Active=Eye.X>=360. && PC && PC->IsInputKeyDown(EKeys::RightMouseButton);
         S.Dribble(Dt,Active,bReducedMotion,bMuted,Walker->GetWorld());
         S.PlaceBall();
     }

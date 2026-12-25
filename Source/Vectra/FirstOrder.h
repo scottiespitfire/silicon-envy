@@ -16,8 +16,8 @@ namespace Vectra
 
         static constexpr int UnitPrice(int Score)
         {
-            if (Score == StarterBoards[0].Score) return 149;
-            if (Score == StarterBoards[1].Score) return 199;
+            if (Score < 10500) return 189;
+            if (Score < 15000) return 249;
             return 660 + (Score >= 20000 ? 80 : 0) + (Score >= 21000 ? 30 : 0);
         }
 

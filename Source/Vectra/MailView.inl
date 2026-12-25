@@ -97,7 +97,7 @@ for (int I=0; I<RowCount; ++I)
 {
     const float Y=213+I*RowPitch;
     const bool Hover=Over(98,Y,Split-116,RowH), Chosen=I==InboxRow;
-    const bool Fresh=(ReadMail&MailBit(I))==0 || I==3;
+    const bool Fresh=(ReadMail&MailBit(I))==0 || (I==3 && !(bMailOpen && InboxRow==3));
     if (Hover || Chosen) Round(98,Y,Split-116,RowH,5,Hover?Raised:Paper);
     if (Chosen) Box(98,Y+10,3,RowH-20,Mint);
     if (Fresh) Round(112,Y+RowH*.30f,7,7,3.5,Mint);

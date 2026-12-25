@@ -208,6 +208,14 @@ if (Page==0)
     Text(TEXT("After Hours"),538.6f,362.3f,22,Graphite.CopyWithNewOpacity(.78f),.5f,true,150);
     Text(TEXT("After Hours"),538,361,22,White,.5f,true,150);
     if ((Click && AfterHoursHot) || Pressed(EKeys::A)) { OpenPage(6); Entertainment.Console.Open(); return; }
+    const bool PantryHot=Over(633,101,154,136);
+    Round(633,101,154,136,6,Graphite.CopyWithNewOpacity(PantryHot ? .44f : .18f));
+    Icon(11,674,115,72);
+    Text(TEXT("Cecil Pantry"),711.2f,201.5f,21,Graphite.CopyWithNewOpacity(.88f),.5f,true,150);
+    Text(TEXT("Cecil Pantry"),710,200,21,White,.5f,true,150);
+    if (Sim.GroceriesAtDoor() || Sim.GroceriesOrdered())
+        Round(735,109,16,16,8,Sim.GroceriesAtDoor() ? Amber : Signal);
+    if ((Click && PantryHot) || Pressed(EKeys::G)) { OpenPage(2); bHouseholdShop=true; return; }
     const bool SpinHot=Over(461,423,154,136);
     if(SpinHot) Round(461,423,154,136,6,Graphite.CopyWithNewOpacity(.44f));
     Icon(10,502,437,72);
@@ -309,8 +317,9 @@ else
 {
     Box(80,45,1440,749,Panel);
     Box(80,45,1440,64,Graphite);
-    Icon(AfterHoursOpen ? 9 : Page==9 ? 10 : Page,107,60,34);
-    Text(AfterHoursOpen ? TEXT("After Hours") : AppNames[Page],156,65,23,White,0,true,165);
+    const bool PantryPage=Page==2 && bHouseholdShop;
+    Icon(AfterHoursOpen ? 9 : PantryPage ? 11 : Page==9 ? 10 : Page,107,60,34);
+    Text(AfterHoursOpen ? TEXT("After Hours") : PantryPage ? TEXT("Cecil Pantry") : AppNames[Page],156,65,23,White,0,true,165);
     if (Page==2)
     {
 #include "BrowserTabs.inl"

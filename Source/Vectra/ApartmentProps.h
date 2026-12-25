@@ -175,8 +175,8 @@ namespace HomeInterior
             TEXT("MARYLAND"),TEXT("LAYOUT"),TEXT("WIRING"),TEXT("NOISE"),TEXT("CLOCKS")
         };
         static const TCHAR* RailTitles[10]={
-            TEXT("ALMANAC"),TEXT("BIRDS"),TEXT("PLANTS"),TEXT("DESIGN"),TEXT("COAST"),
-            TEXT("MODULAR"),TEXT("LIGHT"),TEXT("TIMBER"),TEXT("MAPS"),TEXT("NOTES")
+            TEXT("MANUAL"),TEXT("CUDA"),TEXT("PCB LAB"),TEXT("CIRCUITS"),TEXT("ELKTON"),
+            TEXT("RASTER"),TEXT("VECTORS"),TEXT("THERMAL"),TEXT("ATLAS"),TEXT("SIGNALS")
         };
         FReading ConsoleBooks;
         const double Widths[]={4.16,3.25,3.9,2.85,4.99,3.81,3.35,2.5,4.06,3.11};

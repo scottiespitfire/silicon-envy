@@ -41,6 +41,7 @@ namespace Vectra
         constexpr int Fitted() const { return Samples[Selected].Stage; }
         constexpr int ChipsFitted() const { return Samples[Selected].Chips; }
         constexpr int ChipsRequired() const { return Board().ChipsRequired(); }
+        constexpr int InstalledMemoryGB() const { return ChipsFitted() * Board().PackageGB; }
         static constexpr int CompleteStage = 4;
         constexpr bool Assembled() const { return Fitted() == CompleteStage; }
         constexpr int LastScore() const { return (Assembled() && Samples[Selected].ResultValid) ? Samples[Selected].Score : 0; }
@@ -84,13 +85,18 @@ namespace Vectra
             return true;
         }
 
-        constexpr void Benchmark()
+        constexpr void Benchmark(int RecordedScore = -1)
         {
             if (Assembled())
             {
-                Samples[Selected].Score = Board().Score;
+                Samples[Selected].Score = RecordedScore > 0 ? RecordedScore : Board().Score;
                 Samples[Selected].ResultValid = true;
             }
+        }
+
+        constexpr void InvalidateResult()
+        {
+            Samples[Selected].ResultValid = false;
         }
 
     private:

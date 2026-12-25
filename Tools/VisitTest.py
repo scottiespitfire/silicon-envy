@@ -257,7 +257,7 @@ try:
     repeat=report("RepeatHost")
     assert not list((run/"RepeatGuest").rglob("*.sav*"))
     assert "VISIT_RISER_ONLY_PASS" in repeat and "VISIT_AUX_PASS" in repeat
-    assert "VISIT_REPEAT_HOST_PASS cash=648 job=1" in repeat
+    assert "VISIT_REPEAT_HOST_PASS cash=738 job=1" in repeat
     assert "VISIT_CAMERA_PASS" in report("RepeatGuest")
     for tool,count in [(1,1),(2,7),(3,1),(4,5),(5,1),(6,5),(7,2),(8,1),(10,2)]:
         assert repeat.count(f"VISIT_TOOL tool={tool} ")==count,(tool,count)

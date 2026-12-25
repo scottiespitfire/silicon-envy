@@ -438,8 +438,8 @@ namespace HomeInterior
                     Place(Walnut,{X,445.+Side*88.,10.5},{5.,5.,21.});
                 }
                 Sea.Pad({-391,66.*Side,37.},{72.,12.,49.},4.);
-                Sea.Pad({-381.5,29.8*Side,37.},{51.,59.,14.},4.);
-                Sea.Pad({-413,29.8*Side,59.},{17.,59.,51.},6.,{9.,0,0},1.4);
+                Sea.Pad({-381.5,29.8*Side,37.8},{51.,59.,14.},4.);
+                Sea.Pad({-413.8,29.8*Side,59.},{17.,59.,51.},6.,{9.,0,0},1.4);
                 // Welt around the front of each seat.
                 for(double SeatZ:{33.6,40.4})
                     Piping.Tube({{-365.,29.8*Side-29.,SeatZ},{-359.,29.8*Side-29.,SeatZ},
@@ -449,10 +449,10 @@ namespace HomeInterior
                 for(double X:{-415.,-364.})
                     Place(Rod,{X,445.+Side*88.,1.},{5.9,5.9,1.74});
             }
-            Place(SeatBase,{-391,0,15},{69,141,5});
-            Sea.Pad({-391.,0.,23.},{72.,133.,15.},4.);
-            SeatPillow.Pad({-390.,-40.,60.},{12.,37.,36.},5.,{20.,-20.,8.},3.4);
-            ThrowCloth.Pad({-389.,39.,60.},{13.,40.,34.},5.8,{26.,18.,-7.},3.5);
+            Place(SeatBase,{-391,0,14.2},{69,141,4.8});
+            Sea.Pad({-391.,0.,23.},{72.,133.,14.4},4.);
+            SeatPillow.Pad({-386.5,-40.,60.},{12.,37.,36.},5.,{20.,-20.,8.},3.4);
+            ThrowCloth.Pad({-385.5,39.,60.},{13.,40.,34.},5.8,{26.,18.,-7.},3.5);
             ThrowCloth.Throw(Fringe);
 
             // The second room is still a bedroom. Space for one single bed,

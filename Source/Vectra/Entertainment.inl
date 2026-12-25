@@ -408,7 +408,7 @@ if (Leisure.Game==0)
     Text(TEXT("Gold target"),1126,526,21,MutedUI);
     Readout(Digits(Leisure.GoldTarget)+TEXT(" turns"),1481,525,22,WarnAmber,1);
     Text(TEXT("Turns used"),1126,576,21,MutedUI);
-    Readout(Digits(Leisure.Moves),1481,575,22,White,1);
+    Readout(Digits(Leisure.Moves),1481,575,22,Leisure.Moves>Leisure.GoldTarget ? WarnAmber : LiveWire,1);
     Text(TEXT("Click to rotate    /    WASD to select    /    Space to rotate"),599,745,20,MutedUI,.5f);
     return;
 }
@@ -553,7 +553,8 @@ else
     Text(Rushing ? TEXT("Double points") : RushAction,1304,492,21,Rushing ? Ice : MutedUI,.5f,true);
 }
 Text(TEXT("Lives"),1126,555,21,MutedUI);
-for (int I=0;I<3;++I) Round(1384+I*35,558,27,14,4,I<Leisure.Hearts ? Signal : Raised);
+Readout(Digits(Leisure.Hearts)+TEXT(" / 3"),1366,555,19,Leisure.Hearts==1 ? FaultRed : White,1);
+for (int I=0;I<3;++I) Round(1384+I*35,558,27,14,4,I<Leisure.Hearts ? (Leisure.Hearts==1 ? FaultRed : Signal) : Raised);
 Text(TEXT("Next ring"),1126,601,21,MutedUI);
 Readout(TEXT("+")+Digits(Leisure.NextPoints()),1481,600,22,Rushing?Ice:WarnAmber,1);
 Text(TEXT("Best score"),1126,646,21,MutedUI);

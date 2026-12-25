@@ -1413,7 +1413,7 @@ namespace KitchenDetail
             if(Busy || PanFilling()) Status=TEXT("Wait for the water to finish");
             else
             {
-                Prompt=CanStoredFull ? TEXT("Take full watering can") : TEXT("Take watering can");
+                Prompt=CanStoredFull ? TEXT("Take full watering can (plants)") : TEXT("Take watering can (for plants)");
                 if(Pressed) MoveCan(CanStoredFull ? ECan::Full : ECan::Empty);
             }
             return true;

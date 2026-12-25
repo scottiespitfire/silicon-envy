@@ -6,13 +6,19 @@ namespace BenchProps
     {
         if (Kind==2)
         {
-            VectraHardware::FMetalwork Sheet, Film, Tab;
-            Sheet.Housing({}, {1.62,2.22,.13},.105);
-            Film.Housing({0.,0.,.072},{1.56,2.16,.025},.09);
-            Tab.Housing({0.,1.17,.097},{.57,.39,.04},.05);
-            Hardware.Finish(Root,Sheet,{.04f,.32f,.36f},.75f,0.f);
-            Hardware.Finish(Root,Film,{.16f,.68f,.66f},.54f,0.f);
-            Hardware.Finish(Root,Tab,{.64f,.91f,.90f},.4f,0.f);
+            // Precision ESD angled stainless tweezers gripping a matte sky-blue silicone thermal pad.
+            VectraHardware::FMetalwork Pad, Liner, Tweezer, Grip;
+            Pad.Housing({}, {1.82,1.82,.14},.06);
+            Liner.Housing({0.,0.,.082},{1.74,1.74,.014},.04);
+            // Twin angled stainless tweezer arms converging onto the pad edge
+            Tweezer.Tube({{0.25,0.22,0.06},{0.55,0.28,1.8},{1.05,0.34,5.4},{1.35,0.12,8.6}},0.12,FVector::RightVector,12);
+            Tweezer.Tube({{0.25,-0.22,0.06},{0.55,-0.28,1.8},{1.05,-0.34,5.4},{1.35,-0.12,8.6}},0.12,FVector::RightVector,12);
+            Tweezer.Housing({1.35,0.,8.75},{.26,.46,.55},.08);
+            Grip.Housing({1.12,0.,5.6},{.36,.82,2.4},.08);
+            Hardware.Finish(Root,Pad,{.28f,.56f,.84f},.88f,0.f);
+            Hardware.Finish(Root,Liner,{.78f,.88f,.95f},.48f,0.f);
+            Hardware.Finish(Root,Tweezer,Hardware.Aluminium,.22f,.86f);
+            Hardware.Finish(Root,Grip,Hardware.Carbon,.58f,.05f);
             return;
         }
         if (Kind==4)
@@ -24,9 +30,11 @@ namespace BenchProps
         const bool Heat=Kind==1;
         if (Heat)
         {
-            // Recessed hot-air nozzle, shielding collar and ribbed intake.
-            Steel.Revolve({},{{.72,1.75},{.72,0.},{.84,0.},{.89,.12},{.89,2.54},
+            // Refined tapered hot-air rework wand nozzle, air-concentrator collar, orange body & ribbed intake.
+            Steel.Revolve({},{{.38,0.},{.52,0.},{.68,1.15},{.74,1.95},{.89,2.54},
                 {1.24,2.71},{1.24,3.42},{1.45,3.54}},32);
+            // Glowing inner heating element ring inside the nozzle tip
+            Trim.Revolve({},{{0.,.22},{.36,.22},{.36,.65},{0.,.65}},24);
             Rubber.Revolve({},{{0.,1.74},{.73,1.74},{.73,2.2}},28);
             Rubber.Revolve({},{{1.19,3.04},{1.55,3.36},{1.72,3.79},{1.78,4.1},
                 {1.78,10.31},{1.67,11.61},{1.44,12.05},{0.,12.05}},32);
@@ -46,9 +54,11 @@ namespace BenchProps
         }
         else if (Kind==3)
         {
-            // Same tip, lime band and black label as the dispensing stroke.
-            Steel.Revolve({},{{.058,0.},{.12,1.04},{.25,1.12},{.25,1.49},
+            // Calibrated thermal paste / liquid-metal syringe + precision cotton/foam applicator swab tip.
+            Steel.Revolve({},{{.045,0.},{.085,0.},{.12,1.04},{.25,1.12},{.25,1.49},
                 {.61,1.6},{.66,1.7},{.66,5.86},{1.09,5.86},{1.11,6.1},{0.,6.1}},32);
+            // Precision applicator swab bud at the working tip
+            Shell.Revolve({},{{0.,0.},{.22,.08},{.26,.34},{.14,.62},{0.,.62}},20);
             Rubber.Revolve({},{{.16,.98},{.31,1.06},{.31,1.49},{.25,1.55}},24);
             Rubber.Revolve({},{{.66,2.24},{.68,2.26},{.68,5.06},{.66,5.08}},32);
             Trim.Revolve({},{{.69,2.29},{.69,2.54}},32);
@@ -80,8 +90,8 @@ namespace BenchProps
         Hardware.Finish(Root,Rubber,Hardware.Carbon,.54f,.03f);
         Hardware.Finish(Root,Steel,Hardware.Aluminium,.31f,.71f);
         if (!Shell.Points.IsEmpty())
-            Hardware.Finish(Root,Shell,Heat ? FLinearColor(.73f,.092f,.018f) : Hardware.Graphite,.43f,.06f);
-        Hardware.Finish(Root,Trim,{.47f,.875f,.036f},.46f,.04f);
+            Hardware.Finish(Root,Shell,Heat ? FLinearColor(.88f,.24f,.03f) : (Kind==3 ? FLinearColor(.88f,.91f,.95f) : Hardware.Graphite),Heat ? .40f : (Kind==3 ? .20f : .43f),Kind==3 ? .75f : .06f);
+        Hardware.Finish(Root,Trim,Heat ? FLinearColor(1.f,.42f,.05f) : FLinearColor(.47f,.875f,.036f),.42f,.08f);
     }
 }
 
@@ -146,14 +156,70 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
 
         const bool Held=Id==Kind && (Id==4 ? bDriverPicked : bToolHeld);
         const auto& Dock=ToolDocks[Id];
-        const FVector2D Pixel=Held ? At : FVector2D(Dock.X,Dock.Y);
+        FVector2D Pixel=Held ? At : FVector2D(Dock.X,Dock.Y);
+        FRotator VelTilt=FRotator::ZeroRotator;
+        if (Held && !Plug)
+        {
+            const float ToolDt=GetWorld() ? FMath::Clamp(GetWorld()->GetDeltaSeconds(),0.001f,0.05f) : 0.016f;
+            if (LastHeldToolId!=Id || bReducedMotion)
+            {
+                ToolSmoothedPixel=At;
+                ToolVel=FVector2D::ZeroVector;
+                LastHeldToolId=Id;
+            }
+            else
+            {
+                const FVector2D Prev=ToolSmoothedPixel;
+                ToolSmoothedPixel=FMath::Vector2DInterpTo(ToolSmoothedPixel,At,ToolDt,18.f);
+                const FVector2D RawVel=(ToolSmoothedPixel-Prev)/ToolDt;
+                ToolVel=FMath::Vector2DInterpTo(ToolVel,RawVel,ToolDt,12.f);
+            }
+            Pixel=ToolSmoothedPixel;
+            VelTilt=FRotator(
+                FMath::Clamp(-float(ToolVel.Y)*0.014f,-14.f,14.f),
+                0.f,
+                FMath::Clamp(float(ToolVel.X)*0.016f,-16.f,16.f));
+        }
+        else if (!Held && LastHeldToolId==Id)
+        {
+            LastHeldToolId=0;
+            ToolVel=FVector2D::ZeroVector;
+        }
+        // Tint the swab tip crisp icy-blue when Alcohol Q-Tip Eraser mode is active.
+        if (Id==3 && Tool)
+        {
+            const auto& ToolParts=Tool->GetAttachChildren();
+            if (ToolParts.Num()>=3)
+            {
+                if (auto* BudMesh=Cast<UMeshComponent>(ToolParts[2]))
+                    if (auto* BudMat=Cast<UMaterialInstanceDynamic>(BudMesh->GetMaterial(0)))
+                    {
+                        BudMat->SetVectorParameterValue(TEXT("Color"), bAlcoholEraser ? FLinearColor(.52f,.94f,1.f) : FLinearColor(.88f,.91f,.95f));
+                        BudMat->SetScalarParameterValue(TEXT("Emission"), bAlcoholEraser ? 1.8f : 0.f);
+                    }
+            }
+        }
+        // Pulse warm orange-red heating coil glow inside the hot-air nozzle while actively heating.
+        if (Id==1 && Tool)
+        {
+            const float HeatGlow=(bReflowHeatActive && ReflowLiveTempC>75.f)
+                ? FMath::Clamp((ReflowLiveTempC-75.f)/160.f,0.f,1.f)*9.0f : 0.f;
+            const auto& ToolParts=Tool->GetAttachChildren();
+            if (ToolParts.Num()>0)
+            {
+                if (auto* CoilMesh=Cast<UMeshComponent>(ToolParts.Last()))
+                    if (auto* CoilMat=Cast<UMaterialInstanceDynamic>(CoilMesh->GetMaterial(0)))
+                        CoilMat->SetScalarParameterValue(TEXT("Emission"),HeatGlow);
+            }
+        }
         const double Factor=Id==4 ? .705 : Id==1 ? .77 : Id==5 && !Held ? .74 : 1.;
         const double Radius=Id==2 ? .067 : Id==1 ? 1.86 : Id==3 ? 1.11 : Id==4 ? 1.28 : .72;
         const double Height=Held ? LabCenter.Z+10. : BenchMatZ+Radius*Factor+.045;
         const FVector Ray=Lens.RotateVector({Focal,Pixel.X-800.,450.-Pixel.Y});
         if (Ray.Z>=-.001) continue;
         const FVector Aim=Eye+Ray*((Height-Eye.Z)/Ray.Z);
-        const FQuat Facing=Plug || Id==2 ? Bay : Bay*FRotator(0.,Held ? 0. : 90.,Held ? 52. : 90.).Quaternion();
+        const FQuat BaseFacing=Plug || Id==2 ? Bay : Bay*FRotator(0.,Held ? 0. : 90.,Held ? 52. : 90.).Quaternion();
+        const FQuat Facing=Held && !Plug ? BaseFacing*VelTilt.Quaternion() : BaseFacing;
         const FVector Centre=Plug ? FVector(Id==5 ? -1.64 : 1.64,0.,0.) :
             FVector(Id==1 ? -1.33 : 0.,0.,Id==4 ? 8.85 : Id==3 ? 4.4 : 6.);
         const FVector Tip=Held || Id==2 ? Aim : Aim-Facing.RotateVector(Centre*Factor);

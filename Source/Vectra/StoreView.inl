@@ -193,7 +193,9 @@ Text(PreviewLine==2 ? MemoryLine+TEXT("  =  ")+GB(Target.MemoryGB) :
     PreviewLine==3 ? FString(TEXT("Sits above the chip")) : FString(TEXT("Fits over the heatsink")),
     113,743,19,Guide,0,true,249);
 
-Text(DeskPlatform+TEXT("   /   ")+GB(Target.MemoryGB)+TEXT("   /   ")+DeskAccount,420,132,32,White,0,true,Sim.JobIndex()>=1 ? 540 : 717);
+const bool CustomModelName=!CurrentModel.IsEmpty() && !CurrentModel.Equals(TEXT("VX 90"));
+const FString BrowserModel=CustomModelName ? CurrentModel : DeskPlatform;
+Text(BrowserModel+TEXT("   /   ")+GB(Target.MemoryGB)+TEXT("   /   ")+DeskAccount,420,132,32,White,0,true,Sim.JobIndex()>=1 ? 540 : 717);
 Text(MemoryLine+TEXT(" modules    /    ")+Money(Sim.PartsCost())+(Purchased ? TEXT(" paid") : TEXT(" kit total")),
     420,173,21,ProductDetail,0,false,746);
 Text(Purchased ? TEXT("Paid in full") : TEXT("Free delivery"),1446,136,22,Guide,1,true);

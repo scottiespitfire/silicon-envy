@@ -216,10 +216,10 @@ namespace VectraHardware
                 }
             }
             Print.PadFace({-2.51,-2.51,.331},.109,12);
-            Finish(Parent,Carrier,{.011f,.044f,.045f},.46f,.085f);
-            Finish(Parent,Nickel,Aluminium,.28f,.78f);
-            Finish(Parent,Die,{.052f,.109f,.165f},.155f,.54f,false,nullptr,true);
-            Finish(Parent,Print,{.36f,.55f,.58f},.30f,.51f);
+            Finish(Parent,Carrier,{.011f,.044f,.045f},.44f,.10f);
+            Finish(Parent,Nickel,Aluminium,.24f,.86f);
+            Finish(Parent,Die,{.025f,.052f,.078f},.085f,.68f,false,nullptr,true);
+            Finish(Parent,Print,{.36f,.55f,.58f},.28f,.55f);
         }
 
         void Memory(USceneComponent* Parent,bool Turn) const
@@ -426,11 +426,11 @@ namespace VectraHardware
             }
             Strip(Left,6.015,.20,.82);
             Silk.Stamp({.10,11.56,.122},.497);
-            Finish(Parent,Substrate,{.008f,.040f,.035f},.41f,.04f,true,nullptr,true);
-            Finish(Parent,Mask,{.019f,.084f,.066f},.28f,.14f);
-            Finish(Parent,Gold,{.94f,.63f,.214f},.24f,.91f);
+            Finish(Parent,Substrate,{.008f,.040f,.035f},.38f,.05f,true,nullptr,true);
+            Finish(Parent,Mask,{.019f,.088f,.068f},.24f,.18f);
+            Finish(Parent,Gold,{.98f,.69f,.22f},.16f,.96f);
             Finish(Parent,Socket,Carbon,.529f,.04f);
-            Finish(Parent,Solder,Aluminium,.35f,.85f,false,nullptr,true);
+            Finish(Parent,Solder,Aluminium,.28f,.90f,false,nullptr,true);
             Finish(Parent,Ferrite,{.076f,.082f,.091f},.58f,.082f);
             Finish(Parent,Silk,{.56f,.59f,.54f},.55f,.03f);
             Finish(Parent,Porcelain,{.275f,.143f,.066f},.36f,.1f);
@@ -519,10 +519,10 @@ namespace VectraHardware
             }
             // Deeper channels receive little bounce light. Retain a lighter
             // satin return on each fin, including in the exploded view.
-            Finish(Parent,Foil,{.13f,.155f,.17f},.49f,.77f,false,nullptr,true);
-            Finish(Parent,Fold,{.295f,.326f,.348f},.44f,.76f);
-            Finish(Parent,Nickel,{.42f,.45f,.48f},.32f,.87f,false,nullptr,true);
-            Finish(Parent,Copper,{.83f,.361f,.163f},.27f,.93f,false,nullptr,true);
+            Finish(Parent,Foil,{.18f,.21f,.23f},.34f,.88f,false,nullptr,true);
+            Finish(Parent,Fold,{.34f,.38f,.41f},.32f,.86f);
+            Finish(Parent,Nickel,{.46f,.50f,.54f},.24f,.92f,false,nullptr,true);
+            Finish(Parent,Copper,{.88f,.40f,.17f},.20f,.95f,false,nullptr,true);
             Finish(Parent,Insulator,{.093f,.130f,.139f},.6f,.01f);
         }
 

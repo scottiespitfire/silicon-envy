@@ -26,4 +26,32 @@ namespace VectraUI
         return FSlateFontInfo(Large ? GEngine->GetLargeFont() : GEngine->GetMonospaceFont(),
             FMath::Max(8.f,FMath::RoundToFloat(Size)), Large ? Display : Mono);
     }
+
+    // Oversized Bold tabular numerals (36-44px hero metrics) and crisp wide-tracked micro-labels.
+    inline FSlateFontInfo HeroFace(float Scale, float Height)
+    {
+        static const FName Bold(TEXT("Bold"));
+        const float Size=Scale*Height*0.65f;
+        FSlateFontInfo Info(GEngine->GetLargeFont(),FMath::Max(12.f,FMath::RoundToFloat(Size)),Bold);
+        Info.LetterSpacing=15;
+        return Info;
+    }
+
+    inline FSlateFontInfo MicroFace(float Scale, float Height=12.5f)
+    {
+        static const FName Medium(TEXT("Medium"));
+        const float Size=Scale*Height*0.66f;
+        FSlateFontInfo Info(GEngine->GetLargeFont(),FMath::Max(8.f,FMath::RoundToFloat(Size)),Medium);
+        Info.LetterSpacing=110;
+        return Info;
+    }
+
+    inline FSlateFontInfo KeycapFace(float Scale, float Height=13.5f)
+    {
+        static const FName Mono(TEXT("Mono"));
+        const float Size=Scale*Height*0.66f;
+        FSlateFontInfo Info(GEngine->GetMonospaceFont(),FMath::Max(8.f,FMath::RoundToFloat(Size)),Mono);
+        Info.LetterSpacing=35;
+        return Info;
+    }
 }

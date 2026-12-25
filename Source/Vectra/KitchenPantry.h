@@ -24,15 +24,20 @@ namespace KitchenDetail
         {
             using namespace KitchenGeometry;
             auto* Root=B.Owner->GetRootComponent();
-            auto* Wood=B.Finish({.328f,.163f,.083f},.54f);
-            Wood->SetScalarParameterValue(TEXT("Detail"),.37f);
+            auto* Wood=B.Finish({.328f,.163f,.083f},.49f);
+            Wood->SetScalarParameterValue(TEXT("Detail"),.48f);
             Wood->SetScalarParameterValue(TEXT("Grain"),.67f);
+            Wood->SetScalarParameterValue(TEXT("MinRoughness"),.30f);
+            Wood->SetScalarParameterValue(TEXT("DetailTier"),1.f);
             auto* DarkWood=B.Finish({.14f,.068f,.025f},.63f);
             auto* Amber=B.Finish({.87f,.34f,.039f},.33f);
             auto* Navy=B.Finish({.018f,.051f,.091f},.46f);
             auto* Red=B.Finish({.73f,.046f,.021f},.39f);
             auto* Roast=B.Finish({.081f,.024f,.008f},.29f);
-            auto* WarmSteel=B.Finish({.52f,.46f,.403f},.24f,.71f);
+            auto* WarmSteel=B.Finish({.52f,.46f,.403f},.22f,.71f);
+            WarmSteel->SetScalarParameterValue(TEXT("Detail"),.32f);
+            WarmSteel->SetScalarParameterValue(TEXT("MinRoughness"),.14f);
+            WarmSteel->SetScalarParameterValue(TEXT("DetailTier"),1.f);
             auto* Ready=B.Finish({.54f,.91f,.119f},.23f,.08f,.8f);
 
             // Vertical sliding fronts keep the aisle clear at head height.
@@ -40,8 +45,11 @@ namespace KitchenDetail
             Frame.Housing({-47.,198.,204.},{135.,32.,36.},.48);
             Frame.Housing({-47.,198.,150.9},{135.,32.,1.8},.4);
             for (double X:{-113.65,-69.5,-24.5,19.65})
-                Frame.Housing({X,198.,169.},{1.7,32.,34.5},.4);
-            Inside.Housing({-47.,212.7,169.},{134.,2.2,34.7},.35);
+                Frame.Housing({X,198.,169.},{1.8,32.6,35.6},.4);
+            // Full-width back panel and end caps seal the rear side seams completely.
+            Inside.Housing({-47.,213.2,169.},{135.8,2.6,36.2},.35);
+            for (double X:{-114.2,20.2})
+                Frame.Housing({X,198.2,169.},{1.6,32.6,36.2},.35);
             for (double X:{-92.,-47.,-2.}) Frame.Housing({X,181.6,203.9},{44.3,1.6,35.6},.38);
             Frame.Housing({-47.,179.63,168.},{44.3,1.8,35.46},.4);
             // End caps and recessed runners flank each lift panel. The

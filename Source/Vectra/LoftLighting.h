@@ -43,6 +43,11 @@ namespace VectraLoft
         P.bOverride_ColorSaturation=true; P.ColorSaturation=FVector4(1.,1.,1.,.956);
         P.bOverride_ColorContrast=true; P.ColorContrast=FVector4(1.,1.,1.,1.036);
         P.bOverride_ColorGain=true; P.ColorGain=FVector4(.99,1.,1.02,1.);
+        // Grounded contact AO for desk props, cabinets, boxes, and corners.
+        P.bOverride_AmbientOcclusionIntensity=true; P.AmbientOcclusionIntensity=.52f;
+        P.bOverride_AmbientOcclusionRadius=true; P.AmbientOcclusionRadius=26.f;
+        P.bOverride_AmbientOcclusionPower=true; P.AmbientOcclusionPower=1.65f;
+        P.bOverride_AmbientOcclusionStaticFraction=true; P.AmbientOcclusionStaticFraction=0.f;
         ApplyLightingBudget(Post,Graphics);
         Post->RegisterComponent();
     }

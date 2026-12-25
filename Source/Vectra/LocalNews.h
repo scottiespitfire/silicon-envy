@@ -97,7 +97,7 @@ namespace Vectra::LocalNews
         };
         static constexpr FBulletin Woods[]={
             {TEXT("FAIR HILL"),TEXT("Bird count adds a red-tailed hawk"),TEXT("A kid spotted it from the trail"),1},
-            {TEXT("CECIL COUNTY"),TEXT("A walnut tree gets a new home"),TEXT("Neighbors moved it by tractor"),1},
+            {TEXT("ELKTON, MD"),TEXT("Creek footbridge gets new planks"),TEXT("Local volunteers finished by noon"),1},
             {TEXT("FAIR HILL"),TEXT("Trail crew repairs footbridge"),TEXT("Old fence posts did the trick"),1},
             {TEXT("CHERRY HILL"),TEXT("Lost parrot lands in an oak"),TEXT("Its owner heard the doorbell"),1}
         };

@@ -41,7 +41,7 @@ const auto ReleasePart = [&]()
 // Slate records the actual release point. Synthetic pointer tests bypass
 // Slate and supply the same coordinates and release flags.
 #if !UE_BUILD_SHIPPING
-if (bTestPointer && !NeedsStencil() && !Preparing && !Complete && !bPartLatched)
+if (bTestPointer && !NeedsStencil() && !Preparing && !Complete && !bPartLatched && !CoolerFilmBlocksDrag())
 {
     if (Click && OverTray(TestPointer)) bHoldingPart=true;
     if (bHoldingPart) { PartPointer=TestPointer; bDropPart=!bTestHeld; }
@@ -56,7 +56,7 @@ const FString SocketID = NeedsChip ? FString::Printf(TEXT("M%02d"),PadIndex+1) :
 const FVector PadOrigin = NeedsChip ? MemoryPad(PadIndex) : FVector::ZeroVector;
 const double SeatHeight[] = {-1.74,-1.73,-1.41,1.28,0.};
 const FVector Seat = PadOrigin + FVector(0.,0.,SeatHeight[Fitted]);
-const bool PickByKey=BenchEnter && !bPartLatched && !NeedsStencil() && !Preparing && !Complete;
+const bool PickByKey=BenchEnter && !bPartLatched && !NeedsStencil() && !Preparing && !Complete && !CoolerFilmBlocksDrag();
 if (PickByKey) bBenchKeyPart=bPartLatched=true;
 if (bBenchKeyPart && !Click) PartPointer=OnGlass(Seat);
 const FVector2D Extents[] = {{3.,3.},{.905,1.135},{5.65,14.85},{6.,15.},{0.,0.}};

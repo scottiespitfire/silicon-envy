@@ -703,6 +703,11 @@ namespace Vectra
                 Put(Dark,Switches[I]-FVector(0.,.87,0.),{6.7,.5,9.7});
                 for(double S:{-1.,1.})
                     Put(Dark,Switches[I]+FVector(0.,-.92,5.84*S),{.89,.19,.19},{0.,0.,0.});
+                // Subtle glowing locator dot so players can always spot the light switch in the dark.
+                auto* GlowDot=B.Finish({.74f,.95f,.42f},false);
+                Dye(GlowDot)->SetScalarParameterValue(TEXT("Emission"),1.85f);
+                Dye(GlowDot)->SetScalarParameterValue(TEXT("Detail"),0.f);
+                Put(GlowDot,Switches[I]+FVector(0.,-.96,6.85),{1.6,.18,.65});
                 Rocker[I]=B.Finish({.694f,.64f,.49f});
                 Put(Rocker[I],{0,0,0},{6.,1.6,9.});
                 // The tactile ridges rotate with the existing rocker.
@@ -1241,7 +1246,7 @@ namespace Vectra
         const TCHAR* Name=PlantName(Desk);
         auto* Office=Scene && Scene->Plant ? Scene->Plant->GetOwner() : nullptr;
         Prompt.Reset();
-        if(Desk && !Seats.OnDesk[1] && !Seats.CustomDesk && !Seats.CustomChair && Chair!=WorkshopMovement::EChair::Aside)
+        if(Desk && Sim.PlantState(Desk)!=EPlant::Dead && !Seats.OnDesk[1] && !Seats.CustomDesk && !Seats.CustomChair && Chair!=WorkshopMovement::EChair::Aside)
         {
             Status=TEXT("Left sill    /    Move the desk chair aside");
             return;
@@ -1275,7 +1280,7 @@ namespace Vectra
         if(!Kitchen.CarryingWater())
         {
             if(DampSoil && !Kitchen.CarryingCan()) return;
-            Status+=Kitchen.CarryingCan() ? TEXT("    /    Fill the can at the tap") : TEXT("    /    Get the can beside the sink");
+            Status+=Kitchen.CarryingCan() ? TEXT("    /    Fill the watering can at the tap") : TEXT("    /    Get the watering can next to the sink");
             return;
         }
         Prompt=FString::Printf(TEXT("Water plant on %s"),Name);
@@ -1934,7 +1939,7 @@ namespace Vectra
                 return OfficeChair ? TEXT("Face the chair into the open knee space") : TEXT("The sofa overlaps the desk");
             if(Bench && Bench->Overlaps(Item)) return TEXT("The seat overlaps the workbench");
             if(Item.Hits(-295.,-32.)) return TEXT("Keep your starting spot clear");
-            if(Person && Item.Hits(Person->X,Person->Y)) return TEXT("Step away from the seat first");
+            if(Person && Item.Hits(Person->X,Person->Y)) return TEXT("Move clear of where you're standing");
         }
         if(Seat.Overlaps(Couch) ||
             (!P.CustomChair && Couch.Hits(Rail-80.5,-66.,33.5,98.))) return TEXT("Leave room for the desk chair");

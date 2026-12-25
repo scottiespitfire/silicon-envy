@@ -1,9 +1,16 @@
 #include "WorkshopMonitor.h"
 
 #include "CoreMinimal.h"
+#include "Engine/Canvas.h"
+#include "CanvasItem.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "ProceduralMeshComponent.h"
 #include "MonitorGeometry.inl"
 
@@ -101,35 +108,39 @@ namespace VectraMonitor
             Plane.Commit(Mesh,Slot++,Paint,Tint,1.f,0.f,0.f,1.f);
             Z-=.018;
         };
-        // Lake at sunrise. Reproduce the wallpaper, dock and four desktop
-        // shortcuts on the actual glass during the walk and the camera blend.
+        // Match the live dark-studio Silicon Envy desktop wallpaper (midnight
+        // slate/teal gradient, soft pale moon, distant ridges, crisp dock).
         for (int32 I=0;I<6;++I)
         {
             const float T=I/5.f;
-            Panel(FLinearColor(.039f+.96f*T,.13f+.44f*T,.24f+.07f*T),[&](FScreenLayer& P)
-            { P.Rect(0,60.*I,1600,60.15); });
+            Panel(FLinearColor(.010f+.018f*T,.022f+.036f*T,.032f+.042f*T),[&](FScreenLayer& P)
+            { P.Rect(0,90.*I,1600,90.5); });
         }
-        Panel({1.f,.86f,.56f},[](FScreenLayer& P){
-            for (int32 I=-21;I<22;++I)
+        Panel({.82f,.89f,.86f},[](FScreenLayer& P){
+            for (int32 I=-14;I<15;++I)
             {
-                const double W=FMath::Sqrt(86.*86.-16.*I*I);
-                P.Rect(1056-W,295+4*I,2.*W,4.);
+                const double W=FMath::Sqrt(56.*56.-16.*I*I);
+                P.Rect(1080-W,210+4*I,2.*W,4.2);
             }
         });
         for(int32 Row=0;Row<3;++Row)
         {
-            const FLinearColor Mountain[]={ {.23f,.16f,.27f},{.085f,.108f,.18f},{.019f,.062f,.105f} };
-            Panel(Mountain[Row],[&](FScreenLayer& P){
+            const FLinearColor Ridge[]={ {.018f,.038f,.049f},{.012f,.027f,.035f},{.007f,.016f,.022f} };
+            Panel(Ridge[Row],[&](FScreenLayer& P){
                 for(int32 I=0;I<100;++I)
                 {
-                    const double Top=349.+56.*Row-1.24*FMath::Abs(I-66)
-                        +18.*FMath::Sin(I*.22+Row*3.)+8.*FMath::Sin(I*.65+Row);
+                    const double Top=380.+52.*Row-0.95*FMath::Abs(I-62)
+                        +16.*FMath::Sin(I*.20+Row*2.7)+6.*FMath::Sin(I*.58+Row);
                     P.Rect(16.*I,Top,16.2,540.-Top);
                 }
             });
         }
-        Panel({.022f,.157f,.18f},[](FScreenLayer& P){ P.Rect(0,531,1600,303); });
-        Panel({.012f,.022f,.039f},[](FScreenLayer& P){ P.Rect(0,832,1600,68); });
+        Panel({.008f,.024f,.031f},[](FScreenLayer& P){ P.Rect(0,531,1600,303); });
+        Panel({.005f,.010f,.014f},[](FScreenLayer& P){ P.Rect(0,832,1600,68); });
+        // Subtle Silicon Envy lime brand bars on the taskbar left.
+        Panel({.54f,.92f,.10f},[](FScreenLayer& P){
+            for(int32 I=0;I<3;++I) P.Line(34.+I*14.,882.,48.+I*14.,850.,7.);
+        });
         const FLinearColor Icon[]={ {.18f,.62f,1.f},{.16f,.82f,.60f},{.99f,.58f,.2f},{.68f,.54f,1.f} };
         for(int32 I=0;I<4;++I)
             Panel(Icon[I],[&](FScreenLayer& P){ P.Rect(86.,78.+I*180.,77,77); P.Rect(720.+I*53,848,33,33); });
@@ -137,7 +148,7 @@ namespace VectraMonitor
             P.Envelope(99,99,52);
             for(int32 I=0;I<4;++I) P.Rect(85.,168.+I*180.,80,8);
             P.Rect(1426,860,118,8);
-            for(int32 I=0;I<9;++I) P.Rect(1000.+54.*FMath::Sin(I*2.),545.+I*15,108.-I*9,3);
+            for(int32 I=0;I<9;++I) P.Rect(1028.+44.*FMath::Sin(I*2.),545.+I*15,96.-I*8,2.5);
         });
     }
 
@@ -162,6 +173,12 @@ namespace VectraMonitor
         }
         Badge.Commit(Mesh,2,Paint,{.54f,.92f,.10f},1.f,0.f,0.f,1.f);
     }
+
+    static TWeakObjectPtr<AActor> LiveOffice;
+    static TWeakObjectPtr<UProceduralMeshComponent> LiveDesktop;
+    static TWeakObjectPtr<UTextureRenderTarget2D> LiveRT;
+    static TWeakObjectPtr<UMaterialInstanceDynamic> LiveDisplay;
+    static float LiveGain = 0.32f;
 }
 
 void Vectra::BuildMonitor(AActor* Office, UMaterialInterface* Paint)
@@ -206,17 +223,68 @@ void Vectra::BuildMonitor(AActor* Office, UMaterialInterface* Paint)
         const bool Light = Slot==7;
         const FLinearColor Tint = Glass ? FLinearColor(.002f,.003f,.004f)
                                         : FLinearColor(Source.R,Source.G,Source.B);
-        Data.Commit(Mesh, Slot, Paint, Tint, Source.Roughness, Source.Metallic,
-                    Glass || Light ? 0.f : .29f, Glass ? 1.3f : (Light ? 1.6f : 0.f));
+        Data.Commit(Mesh, Slot, Paint, Tint, Glass ? 0.08f : Source.Roughness, Glass ? 0.12f : Source.Metallic,
+                    Glass || Light ? 0.f : .29f, Glass ? 0.f : (Light ? 1.6f : 0.f));
     }
     Mesh->RegisterComponent();
 
     // Each section uses the entire component's bounds during VSM culling.
     // The physical glass already casts the shadow for all desktop pixels.
     auto* Desktop = MakeMesh(false);
-    DrawDesktop(Desktop, Paint);
+    bool bLiveReady = false;
+    if (FApp::CanEverRender() && FSlateApplication::IsInitialized())
+    {
+        if (auto* WidgetMat = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque.Widget3DPassThrough_Opaque")))
+        {
+            auto* RT = NewObject<UTextureRenderTarget2D>(Desktop);
+            auto* Display = UMaterialInstanceDynamic::Create(WidgetMat, Desktop);
+            if (RT && Display)
+            {
+                RT->ClearColor = FLinearColor::Black;
+                RT->bForceLinearGamma = false;
+                RT->SRGB = true;
+                RT->bNeedsTwoCopies = false;
+                RT->bAutoGenerateMips = false;
+                RT->InitCustomFormat(1920, 1080, PF_B8G8R8A8, false);
+                RT->UpdateResourceImmediate(true);
+
+                const TArray<FVector> QuadPoints = {
+                    {19.97, -44., 127.875}, {19.97, 16., 127.875},
+                    {19.97,  16.,  94.125}, {19.97, -44., 94.125}
+                };
+                const TArray<FVector2D> QuadUV = { {0., 0.}, {1., 0.}, {1., 1.}, {0., 1.} };
+                const TArray<int32> QuadFaces = { 0, 2, 1, 0, 3, 2 };
+                TArray<FVector> QuadNormals;
+                QuadNormals.Init(-FVector::ForwardVector, 4);
+                Desktop->CreateMeshSection(0, QuadPoints, QuadFaces, QuadNormals, QuadUV,
+                    TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+
+                Display->SetTextureParameterValue(TEXT("SlateUI"), RT);
+                Display->SetVectorParameterValue(TEXT("BackColor"), FLinearColor::Black);
+                Display->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(LiveGain, LiveGain, LiveGain, 1.f));
+                Desktop->SetMaterial(0, Display);
+
+                LiveOffice = Office;
+                LiveDesktop = Desktop;
+                LiveRT = RT;
+                LiveDisplay = Display;
+                bLiveReady = true;
+            }
+        }
+    }
+    if (!bLiveReady)
+    {
+        LiveOffice = nullptr;
+        LiveDesktop = nullptr;
+        LiveRT = nullptr;
+        LiveDisplay = nullptr;
+        DrawDesktop(Desktop, Paint);
+    }
     Desktop->RegisterComponent();
 
+    // Preserve CustomerMailNotice tag for HomePlayback attachment checks, always hidden
+    // because the unified live desktop UI renders the Mail icon badge and notification card.
     auto* Notice=MakeMesh(false);
     Notice->ComponentTags.Add(TEXT("CustomerMailNotice"));
     Notice->SetVisibility(false);
@@ -224,22 +292,64 @@ void Vectra::BuildMonitor(AActor* Office, UMaterialInterface* Paint)
     Notice->RegisterComponent();
 }
 
-void Vectra::ShowCustomerMail(AActor* Office, bool Unread)
+UPrimitiveComponent* Vectra::MonitorScreenMesh(AActor* Office)
 {
-    // SyncWorkshop already tracks the inbox. Resolve the component once
-    // per office, then touch the render state only on an actual change.
+    using namespace VectraMonitor;
+    if (!IsValid(Office) || LiveOffice.Get() != Office) return nullptr;
+    return LiveDesktop.Get();
+}
+
+bool Vectra::BeginMonitorCanvas(AActor* Office, UCanvas*& OutCanvas, FDrawToRenderTargetContext& OutContext)
+{
+    using namespace VectraMonitor;
+    OutCanvas = nullptr;
+    if (!IsValid(Office) || !FApp::CanEverRender() || !FSlateApplication::IsInitialized()) return false;
+    if (LiveOffice.Get() != Office) return false;
+    auto* ScreenMesh = LiveDesktop.Get();
+    auto* RenderTex = LiveRT.Get();
+    UWorld* WorldPtr = Office->GetWorld();
+    if (!IsValid(ScreenMesh) || !IsValid(RenderTex) || !IsValid(WorldPtr) || WorldPtr->bIsTearingDown) return false;
+    FVector2D CanvasSize;
+    UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(ScreenMesh, RenderTex, OutCanvas, CanvasSize, OutContext);
+    return IsValid(OutCanvas);
+}
+
+void Vectra::EndMonitorCanvas(AActor* Office, const FDrawToRenderTargetContext& Context)
+{
+    using namespace VectraMonitor;
+    if (!IsValid(Office) || LiveOffice.Get() != Office) return;
+    if (auto* ScreenMesh = LiveDesktop.Get())
+    {
+        UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(ScreenMesh, Context);
+    }
+}
+
+void Vectra::SetMonitorBrightness(AActor* Office, float Gain)
+{
+    using namespace VectraMonitor;
+    LiveGain = FMath::Clamp(Gain, 0.08f, 1.2f);
+    if (!IsValid(Office) || LiveOffice.Get() != Office) return;
+    if (auto* Display = LiveDisplay.Get())
+    {
+        Display->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(LiveGain, LiveGain, LiveGain, 1.f));
+    }
+}
+
+void Vectra::ShowCustomerMail(AActor* Office, bool /*Unread*/)
+{
+    // Giant center mail badge retired; the unified live desktop UI handles unread mail visuals.
     static TWeakObjectPtr<AActor> LastOffice;
     static TWeakObjectPtr<UProceduralMeshComponent> LastNotice;
-    static bool WasUnread=false;
     if (!Office) return;
-    if (LastOffice.Get()!=Office)
+    if (LastOffice.Get() != Office)
     {
-        LastOffice=Office;
-        LastNotice=Office->FindComponentByTag<UProceduralMeshComponent>(TEXT("CustomerMailNotice"));
+        LastOffice = Office;
+        LastNotice = Office->FindComponentByTag<UProceduralMeshComponent>(TEXT("CustomerMailNotice"));
     }
-    else if (WasUnread==Unread) return;
-    if (auto* Notice=LastNotice.Get()) Notice->SetVisibility(Unread);
-    WasUnread=Unread;
+    if (auto* Notice = LastNotice.Get())
+    {
+        if (Notice->IsVisible()) Notice->SetVisibility(false);
+    }
 }
 
 #include "../../Tools/Blender/FanGeometry.inl"

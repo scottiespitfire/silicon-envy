@@ -10,6 +10,7 @@ namespace Vectra::AfterHours
     struct FHighWire
     {
         static constexpr int Turns=5;
+        static constexpr int MaxRisk=3;
         static constexpr float FlipTime=.44f;
         int Score=15;
         bool Over=false;
@@ -88,7 +89,7 @@ namespace Vectra::AfterHours
             if((Pressed&12)==4) Higher=true;
             if((Pressed&12)==8) Higher=false;
             if((Pressed&3)==1 && Risk>1) --Risk;
-            if((Pressed&3)==2 && Risk<3) ++Risk;
+            if((Pressed&3)==2 && Risk<MaxRisk) ++Risk;
             if(Pressed&16) Flip=FlipTime;
         }
 
@@ -300,7 +301,7 @@ namespace Vectra::AfterHours
             Row(231,0,"TIE PUSH",Counts.Equal,false);
             Row(294,-1,"LOWER",Counts.Low,!Higher);
             P.Label(569,374,19,"RISK",Paper);
-            for(int I=0;I<3;++I)
+            for(int I=0;I<MaxRisk;++I)
             {
                 const float X=656+43.f*float(I);
                 P.Disc(X,383,17,17,I<Risk?Gold:0x345868);

@@ -588,7 +588,7 @@ namespace Vectra
                 if (Stage < 0 || Stage > FDesignSession::CompleteStage ||
                     Chips < 0 || Chips > Needed || (Stage == 0 && Chips != 0) ||
                     (Stage >= 2) != (Chips == Needed) ||
-                    (Score != 0 && Score != Next.BoardAt(I).Score) ||
+                    Score < 0 || (Score != 0 && (Score < Next.BoardAt(I).Score / 3 || Score > Next.BoardAt(I).Score * 2)) ||
                     (ValidResult && (Stage != FDesignSession::CompleteStage || Score == 0)) ||
                     ((Saved.Kit != EKit::AtBench || I > Saved.Tier) && (Stage != 0 || Score != 0 || ValidResult)))
                     return false;
@@ -765,6 +765,23 @@ namespace Vectra
             return true;
         }
 
+        void AbortBenchmark()
+        {
+            if (!IsRunning())
+                return;
+            Remaining = 0.;
+            Order.Lab.InvalidateResult();
+            ++Version;
+        }
+
+        void OverrideBenchmarkScore(int RecordedScore)
+        {
+            if (!HasResult() || RecordedScore <= 0)
+                return;
+            Order.Lab.Benchmark(RecordedScore);
+            ++Version;
+        }
+
         void Advance(float Seconds)
         {
             if (!(Seconds > 0.f) || !std::isfinite(Seconds)) return;
@@ -906,7 +923,7 @@ namespace Vectra
         }
         bool QualifyingScore() const
         {
-            return Order.Lab.Board().MemoryGB >= BoardAt(CurrentTier).MemoryGB &&
+            return Order.Lab.InstalledMemoryGB() >= BoardAt(CurrentTier).MemoryGB &&
                    Order.Lab.LastScore() >= RequiredScore();
         }
 

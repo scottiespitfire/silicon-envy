@@ -5,6 +5,7 @@
 class AActor;
 class UCameraComponent;
 class UMaterialInterface;
+class UPointLightComponent;
 class UStaticMesh;
 class UWidgetComponent;
 
@@ -58,6 +59,8 @@ namespace Vectra
     {
         AActor* Actor = nullptr;
         UWidgetComponent* Screen = nullptr;
+        UPointLightComponent* ScreenGlow = nullptr;
+        float ScreenGlowIntensity = 1.35f;
         float Raise = 0.f;
 
         void Build(AActor* OwnerOffice, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint);

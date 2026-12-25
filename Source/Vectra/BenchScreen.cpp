@@ -80,24 +80,13 @@ void Vectra::FBenchFace::Paint(TFunctionRef<void(double,double,double,double,FLi
     const auto& Spec = Starter ? StarterBoards[Selection] : Boards[Selection];
     if (!Running && !Ready)
     {
-        // Mirror the chip row on the physical test display between builds.
+        // Minimal dark Relay standby fallback (real Slate Relay UI renders via BenchWidget).
         Rect(2,2,316,176,Graphite);
-        Rect(17,16,286,114,SurfaceUI);
-        Rect(97,27,126,89,Hairline);
-        Rect(101,31,118,81,Graphite);
-        const FLinearColor Teal(.12f,.74f,.66f);
-        for (int I=0;I<3;++I)
-            Stroke({134.+I*16,89.},{153.+I*16,54.},8,Stage>0 ? Teal : MutedUI);
-        for (int I=0;I<8;++I)
-        {
-            const double U=I<4 ? 55. : 239.;
-            const bool Installed=I<Chips;
-            const FLinearColor Tint=Installed ? Teal : I<Spec.ChipsRequired() ? MutedUI : Hairline;
-            Rect(U,27.+I%4*24.,26,17,Tint);
-            if (!Installed) Rect(U+3,30.+I%4*24.,20,11,SurfaceUI);
-        }
-        for (int I=0;I<4;++I) Rect(18.+I*63.,148,58,12,I<Stage?Teal:Hairline);
-        Rect(277,145,20,18,Connected ? Signal : Hairline);
+        Rect(2,2,316,24,SurfaceUI);
+        Rect(2,26,316,1,Hairline);
+        Rect(14,38,292,102,SurfaceUI);
+        Rect(14,148,292,16,SurfaceUI);
+        Rect(14,148,Connected ? 292 : 64,2,Signal);
         return;
     }
     const auto Reading = Vectra::ReadBenchmark(Spec,Progress);

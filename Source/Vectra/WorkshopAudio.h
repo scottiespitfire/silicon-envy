@@ -31,6 +31,7 @@ namespace Vectra
     // 1 GPU package, 2 one memory chip, 3 heatsink, 4 fans, 5 test harness.
     void PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDelay = 0.f);
     void PlayThermalPrep(UWorld* World, bool bPaste,int32 Pads,bool bReduced);
+    void PlayPlasticPeel(UWorld* World);
     // Item -1 opens the box. Items 0-4 follow PartsCatalog. False lifts a part, true sets it down.
     void PlayUnpack(UWorld* World, int32 Item, bool bStowing);
     // One contact on successful installation. Local is relative to the office.

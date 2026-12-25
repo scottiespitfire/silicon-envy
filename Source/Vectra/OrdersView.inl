@@ -406,7 +406,8 @@ if (!Purchased || CanPrint || CanBook || DeliveredToBuyer)
     const bool FollowLink=(Click && Hot) || Pressed(EKeys::Enter);
     if (DeliveredToBuyer && FollowLink)
     {
-        OpenPage(1); bMailOpen=true; InboxRow=0; ReadMail|=CustomerBit;
+        const bool ToOffer=Sim.CanBeginNextOrder();
+        OpenPage(1); bMailOpen=true; InboxRow=ToOffer ? 3 : 0; ReadMail|=CustomerBit;
         AllowClickAt=Clock+.52;
     }
     if (!Purchased && FollowLink)

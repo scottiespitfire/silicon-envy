@@ -355,7 +355,7 @@ namespace Vectra::AfterHours
         bool Over=false, Low=false;
         unsigned Order=137;
         float X=176.f, Y=FloorY, Vy=0.f, Run=0.f, Clock=0.f;
-        float Fire=0.f, Shield=0.f, Kick=0.f, Flash=0.f;
+        float Fire=0.f, Shield=0.f, Kick=0.f, Flash=0.f, Slide=0.f;
 
         void Damage()
         {
@@ -384,11 +384,14 @@ namespace Vectra::AfterHours
                 Vy=-654.f;
                 Kick=.2f;
             }
-            else if((Keys&8) && Y<FloorY) Vy=745.f;
+            else if((Pressed&8) && Y<FloorY) Vy=745.f;
             Vy+=1690.f*Dt;
             Y+=Vy*Dt;
             if(Y>=FloorY) { Y=FloorY; Vy=0; Jumps=0; }
-            Low=(Keys&8) && Y==FloorY;
+            if(!(Keys&8) || Y<FloorY) Slide=0.f;
+            else if(Pressed&8) Slide=.65f;
+            Low=(Keys&8) && Y==FloorY && Slide>0.f;
+            if(Low) Slide-=Dt;
             const float Top=Y-(Low ? 23.f : 57.f);
             if((Keys&16) && Fire<=0.f)
                 for(auto& Round:Shots)
@@ -423,13 +426,13 @@ namespace Vectra::AfterHours
                             Points+=G.Kind==EPatrol::Scout ? 200 : 100;
                             break;
                         }
-                    if(G.Active && G.Kind==EPatrol::Scout && D<480.f && D>0.f)
+                    if(G.Active && G.Kind==EPatrol::Scout)
                     {
-                        if(G.Lock<0) G.Lock=.52f;
-                        if(G.Lock>0)
+                        if(D<480.f && D>0.f && G.Lock<0.f) G.Lock=.52f;
+                        if(G.Lock>0.f)
                         {
                             G.Lock-=Dt;
-                            if(G.Lock<=0) { G.Bolt=G.X; G.Lock=0; }
+                            if(G.Lock<=0.f) { G.Bolt=G.X; G.Lock=0.f; }
                         }
                     }
                 }
@@ -635,7 +638,7 @@ namespace Vectra::AfterHours
                             if(G.Lock>0)
                             {
                                 P.Line(U,V+11,U,410,2,Hot);
-                                P.Line(U,410,X,410,2,Gold);
+                                P.Line(U,410,U<X ? U : X,410,2,Gold);
                             }
                         }
                         else

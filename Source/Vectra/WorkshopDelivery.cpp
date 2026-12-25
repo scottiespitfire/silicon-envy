@@ -276,21 +276,32 @@ namespace
             }
             else
             {
-                Put(Steel,{0,0,-3.83},{29.8,43.2,.34});
+                // Molded ESD anti-static parts organizer with rounded corner bumpers,
+                // beveled top rim, and recessed compartment label plates.
+                Put(Steel,{0,0,-3.83},{29.8,43.2,.42});
                 for(double S : {-1.,1.})
                 {
-                    Put(Steel,{S*14.5,0,-.44},{.8,43.2,6.46});
-                    Put(Steel,{0,S*21.18,-.44},{28.2,.84,6.46});
-                    Put(Lime,{S*14.5,0,2.84},{.85,14,.14});
-                    Put(Ink,{0,S*21.2,2.85},{7,.9,.16});
+                    Put(Steel,{S*14.5,0,-.44},{.88,42.2,6.46});
+                    Put(Steel,{0,S*21.18,-.44},{27.6,.90,6.46});
+                    Put(Ink,{S*14.5,0,2.80},{1.02,42.4,.22});
+                    Put(Ink,{0,S*21.18,2.80},{27.8,1.02,.22});
+                    Put(Lime,{S*14.5,0,2.92},{.76,14.2,.12});
+                    Put(Ink,{0,S*21.2,2.92},{7.4,.85,.14});
                     for(double End : {-1.,1.})
-                        Put(Alloy,{S*14.5,End*20.3,2.82},{.55,.55,.11},FRotator::ZeroRotator,true);
+                    {
+                        // Rounded corner posts + recessed stainless fasteners
+                        Put(Steel,{S*14.35,End*21.02,-.44},{1.35,1.35,6.52},FRotator::ZeroRotator,true);
+                        Put(Alloy,{S*14.35,End*21.02,2.88},{.52,.52,.10},FRotator::ZeroRotator,true);
+                    }
                 }
-                Put(Ink,{-14.97,0,-.27},{.16,17,4.7});
-                Put(Paper,{-15.1,0,-.35},{.12,14,3.2});
+                // Recessed front inventory label plate + compartment micro-labels
+                Put(Ink,{-14.97,0,-.27},{.18,17.4,4.8});
+                Put(Paper,{-15.08,0,-.35},{.12,14.2,3.1});
                 for(int I=0; I<15; ++I)
-                    Put(Ink,{-15.19,-5.8+I*.6,-.29},{.08,I%3 ? .2 : .34,2.4});
-                Put(Lime,{-15.2,4.93,-.35},{.10,2.81,2.48});
+                    Put(Ink,{-15.17,-5.8+I*.6,-.29},{.08,I%3 ? .2 : .34,2.4});
+                Put(Lime,{-15.18,4.93,-.35},{.10,2.81,2.48});
+                for(double LY : {-15.4, 5.2})
+                    Put(Paper,{-13.8,LY,.82},{1.6,4.2,.08});
             }
 
             // Dark cutouts are visible in the foam after each item is removed.

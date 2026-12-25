@@ -152,8 +152,11 @@ for (int32 I=0;I<Vectra::GoodCount;++I)
     Text(AdoptedRow ? FString(Qty ? TEXT("No more tins needed") : TEXT("Cat adopted")) :
         I==Vectra::GoodHouseplant ? FString(TEXT("One potted plant")) :
         I==Vectra::GoodCigarettes ? FString(TEXT("10/pack (1 click = 10 cigs)")) :
-        Portions(I,Good.Portions)+TEXT(" per pack"),241,Y+6,19,I==Vectra::GoodCigarettes ? Apricot : Note,0,false,220);
-    Text(Portions(I,Sim.Stock(I)),511,Y-11,21,AdoptedRow ? Note : Sim.Stock(I)>0 ? Linen : Apricot,.5f,true,138);
+        Portions(I,Good.Portions)+TEXT(" per pack"),241,Y+6,19,I==Vectra::GoodCigarettes ? Apricot : Note,0,false,245);
+    const int32 IncomingQty=OnOrder ? Sim.GroceryPending(I)*Good.Portions : 0;
+    Text(Portions(I,Sim.Stock(I)),511,IncomingQty>0 ? Y-20 : Y-11,21,AdoptedRow ? Note : Sim.Stock(I)>0 ? Linen : Apricot,.5f,true,138);
+    if (IncomingQty>0)
+        Text(FString(TEXT("+"))+Digits(IncomingQty)+(Arrived ? TEXT(" at door") : TEXT(" coming")),511,Y+7,17,Arrived ? Apricot : Spring,.5f,true,138);
     if (AdoptedRow && !Qty)
     {
         Text(TEXT("Your cat no longer needs tins."),824,Y-11,21,Note,.5f,false,410);
@@ -227,7 +230,11 @@ if (OnOrder)
 else
 {
     const bool CanOrder=!TinsInCart() && Sim.GroceryReady();
+    const int32 CigPacks=Sim.GroceryCount(Vectra::GoodCigarettes);
     Text(TEXT("Free delivery in ")+Digits(DeliveryTime)+TEXT(" seconds"),1112,403,20,Note);
+    if (CigPacks>=2 && !TinsInCart())
+        Text(FString::Printf(TEXT("Heads up: %d cigs ($%d) in cart"),CigPacks*Vectra::Goods[Vectra::GoodCigarettes].Portions,CigPacks*Vectra::Goods[Vectra::GoodCigarettes].Price),
+            1112,434,18,Apricot,0,true,356);
     if (TinsInCart())
         Text(TEXT("Select cat food and press Backspace."),1112,465,21,Apricot,0,true,356);
     else if (Bill>Available)

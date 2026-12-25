@@ -291,7 +291,7 @@ void AVectraLab::TestFounder()
     Check(31.45f,TEXT("apply next draft at 8 to 16 GB handoff"),[this](const FCompanySimulation& S){
         return S.JobIndex()==2 && !S.Starter() && S.GetOrder().Lab.Board().MemoryGB==16 &&
             !PendingModel[0] && !PendingFinish && !FCStringAnsi::Strcmp(S.Brand().Models[0],"Arc") &&
-            S.Brand().Stripe[0]==3 && S.FirstEdition().Stripe[1]==0 && S.Cash()==648;
+            S.Brand().Stripe[0]==3 && S.FirstEdition().Stripe[1]==0 && S.Cash()==738;
     });
     At(31.83f,[Passed](){
         if (*Passed) { UE_LOG(LogTemp,Display,TEXT("VECTRA_FOUNDER_PASS")); }

@@ -181,7 +181,11 @@ else
 }
 
 constexpr float DetailX=881.f, DetailRight=1444.f;
-SpinUI.Type(Status,DetailX,181,19,StatusTint,600,0,DetailRight-DetailX);
+if (!Status.IsEmpty())
+{
+    SpinUI.Chip(DetailX,165,240,32,Swatch(0x26201B),6.f);
+    SpinUI.Type(Status,DetailX+12,181,17,StatusTint,600,0,216);
+}
 SpinUI.Type(ListingName,DetailX,239,49,White,700,0,DetailRight-DetailX);
 SpinUI.Body(ListingMaterial,DetailX,296,24,White,0,DetailRight-DetailX);
 SpinUI.Rect(DetailX,329,DetailRight-DetailX,1,SpinLine);
@@ -202,14 +206,15 @@ if (Reviewing)
 SpinUI.Rect(DetailX,600,DetailRight-DetailX,1,SpinLine);
 SpinUI.Body(NextAction,DetailX,630,21,White,0,DetailRight-DetailX);
 
-constexpr float ButtonY=665.f, ButtonW=363.f, ButtonH=56.f;
+constexpr float ButtonY=665.f, ButtonH=56.f;
+const float ButtonW=Reviewing ? 363.f : (DetailRight-DetailX);
 const bool ActionEnabled=CanOrder || PaidPrice!=0;
 const bool ActionHot=ActionEnabled && Over(DetailX,ButtonY,ButtonW,ButtonH);
 const bool CancelHot=Reviewing && Over(1263,ButtonY,181,ButtonH);
 SpinUI.Field(DetailX,ButtonY,ButtonW,ButtonH,ActionEnabled ? Signal : SpinLine,
     ActionEnabled ? (ActionHot ? HoverLime : Signal) : SurfaceUI,ActionEnabled);
 SpinUI.Type(ActionEnabled ? ActionLabel : FString(TEXT("Insufficient spendable cash")),DetailX+18,693,
-    22,ActionEnabled ? Graphite : SpinMuted,600,0,244);
+    22,ActionEnabled ? Graphite : SpinMuted,600,0,ButtonW-119.f);
 if (ActionEnabled) SpinUI.Type(TEXT("Enter"),DetailX+ButtonW-17,693,17,Graphite,600,1);
 if (Reviewing)
 {

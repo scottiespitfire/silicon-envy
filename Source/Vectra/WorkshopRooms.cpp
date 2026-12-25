@@ -67,6 +67,8 @@ namespace
         float Emission = 0.f;
         float Cloth = 0.f;
         float Stone = 0.f;
+        float MinRoughness = -1.f;
+        float DetailTier = 0.f;
     };
 
     // One instance batch per shape and finish. Fill each before registration.
@@ -104,6 +106,10 @@ namespace
             Material->SetScalarParameterValue(TEXT("World"),1.f);
             Material->SetScalarParameterValue(TEXT("Fabric"),Surface.Cloth);
             Material->SetScalarParameterValue(TEXT("Stone"),Surface.Stone);
+            if (Surface.MinRoughness >= 0.f)
+                Material->SetScalarParameterValue(TEXT("MinRoughness"),Surface.MinRoughness);
+            if (Surface.DetailTier > 0.f)
+                Material->SetScalarParameterValue(TEXT("DetailTier"),Surface.DetailTier);
             Parts->SetMaterial(0, Material);
             Batches.Add(Parts);
             return Parts;
@@ -117,23 +123,23 @@ namespace
         FWorkshop(AActor* Rig, UStaticMesh* Box, UStaticMesh* Round, UStaticMesh* Sphere, UMaterialInterface* Surface)
             : Owner(Rig), Cube(Box), Paint(Surface)
         {
-            Plaster = Finish({.35f,.327f,.29f},{.Roughness=.89f,.Detail=.82f});
+            Plaster = Finish({.35f,.327f,.29f},{.Roughness=.86f,.Detail=.92f,.MinRoughness=.68f,.DetailTier=1.f});
             Slate = Finish({.144f,.164f,.188f},{.Roughness=.64f,.Detail=.46f});
             Ink = Finish({.014f,.018f,.024f},{.Roughness=.66f,.Detail=.49f});
-            Steel = Finish({.051f,.064f,.081f},{.Roughness=.52f,.Detail=.40f});
-            Nickel = Finish({.57f,.60f,.63f},{.Roughness=.46f,.Metallic=1.f});
-            Wood = Finish({.169f,.071f,.037f},{.Roughness=.70f,.Detail=.45f,.Grain=.91f});
-            Oak = Finish({.328f,.163f,.083f},{.Roughness=.54f,.Detail=.37f,.Grain=.67f});
+            Steel = Finish({.051f,.064f,.081f},{.Roughness=.38f,.Detail=.36f,.MinRoughness=.20f,.DetailTier=1.f});
+            Nickel = Finish({.57f,.60f,.63f},{.Roughness=.30f,.Detail=.28f,.Metallic=1.f,.MinRoughness=.16f,.DetailTier=1.f});
+            Wood = Finish({.169f,.071f,.037f},{.Roughness=.66f,.Detail=.52f,.Grain=.91f,.MinRoughness=.42f,.DetailTier=1.f});
+            Oak = Finish({.328f,.163f,.083f},{.Roughness=.50f,.Detail=.46f,.Grain=.67f,.MinRoughness=.32f,.DetailTier=1.f});
             Copper = Finish({.79f,.413f,.18f},{.Roughness=.43f,.Metallic=1.f});
             Linen = Finish({.71f,.68f,.59f},{.Roughness=.87f,.Detail=.57f});
             Lime = Finish({.56f,.94f,.012f},{.Roughness=.56f,.Detail=.08f,.Emission=.14f},nullptr,false);
             Black = Finish({.013f,.018f,.023f},{.Roughness=.71f,.Detail=.50f},Round);
-            Hub = Finish({.54f,.57f,.60f},{.Roughness=.39f,.Metallic=1.f},Round);
+            Hub = Finish({.54f,.57f,.60f},{.Roughness=.28f,.Detail=.26f,.Metallic=1.f,.MinRoughness=.15f,.DetailTier=1.f},Round);
             Enamel = Finish({.075f,.149f,.153f},{.Roughness=.57f,.Detail=.42f});
             Handle = Finish({.66f,.115f,.039f},{.Roughness=.49f,.Detail=.28f},Round);
             Kraft = Finish({.42f,.241f,.12f},{.Roughness=.86f,.Detail=.96f});
             Tape = Finish({.71f,.53f,.29f},{.Roughness=.44f,.Detail=.2f});
-            Putty = Finish({.394f,.397f,.355f},{.Roughness=.81f,.Detail=.73f});
+            Putty = Finish({.394f,.397f,.355f},{.Roughness=.80f,.Detail=.84f,.MinRoughness=.62f,.DetailTier=1.f});
             Fabric = Finish({.076f,.091f,.105f},{.Roughness=.94f,.Detail=1.f,.Cloth=1.f});
             Diffuser = Finish({.72f,.81f,.88f},{.Roughness=.67f,.Detail=0.f,.Emission=.96f},Round,false);
             BedDiffuser = Finish({.72f,.81f,.88f},{.Roughness=.67f,.Detail=0.f,.Emission=.96f},Round,false);
@@ -255,11 +261,11 @@ namespace
             // Recessed pulls fit inside the wall pocket on both sides.
             for(double S : {-1.,1.})
             {
-                Part(Grip,{65+S*2.9,678,108},{.6,5.6,31});
-                Part(Rails,{65+S*3.3,678,108},{.4,3.2,27});
-                Part(Grip,{65+S*3.7,679.5,108},{.5,1.4,30});
+                Part(Grip,{65+S*2.65,678,108},{.5,5.4,31});
+                Part(Rails,{65+S*2.95,678,108},{.35,3.2,27});
+                Part(Grip,{65+S*3.15,679.5,108},{.4,1.3,30});
                 for(double Z:{94.6,121.4})
-                    Part(Rails,{65+S*4.,679.5,Z},{.17,.75,.17},{0.,0.,30.});
+                    Part(Rails,{65+S*3.3,679.5,Z},{.15,.75,.17},{0.,0.,30.});
                 // Narrow glazing beads travel with the slider in its pocket.
                 for(double Y:{571.1,674.9})
                     Part(Rails,{65.+S*1.8,Y,116.},{1.15,.85,184.});
@@ -1034,39 +1040,63 @@ namespace
 
         void TestComputer()
         {
-            // A compact horizontal PC under the monitor. Feet bridge the
-            // worktop at Z 80 and the ventilated case at Z 80.6.
+            // Sleek beveled compact horizontal mini-PC under the monitor.
             for(double X : {9.,29.})
                 for(double Y : {379.,403.}) Part(Black,{X,Y,80.3},{2.4,2.4,.6});
-            Part(Steel,{19,391,84.3},{24,29,7.4});
-            Part(Ink,{6.94,391,84.3},{.2,28.4,6.8});
-            for(int I=0; I<22; ++I)
-                Part(Slate,{6.63,377.9+I*.72,84.3},{.48,.36,5.5},{0,0,4});
-            // Separate power button, two USB sockets and a diagnostic LED.
-            Part(Hub,{6.62,403.2,84.35},{1.9,1.9,.48},{90,0,0});
-            Part(Lime,{6.35,403.2,84.35},{.1,.74,.22});
-            for(double Y : {396.2,398.8})
-            {
-                Part(Nickel,{6.75,Y,84.35},{.24,1.65,.85});
-                Part(Ink,{6.57,Y,84.35},{.18,1.34,.59});
-                Part(Enamel,{6.44,Y,84.22},{.12,1.08,.16});
-            }
-            Part(Lime,{6.75,396.4,82.27},{.22,1.8,.22});
+            auto* AnodizedPC = Finish({.10f,.115f,.13f},{.Roughness=.36f,.Detail=.22f,.Metallic=.76f});
+            auto* MattePanel = Finish({.028f,.032f,.038f},{.Roughness=.58f,.Detail=.18f,.Metallic=.06f});
+            auto* UsbBlue    = Finish({.06f,.26f,.68f},{.Roughness=.42f,.Detail=.05f,.Metallic=.08f});
 
-            // The permanent PCIe test lead runs along the side of the PC.
-            // The removable lead starts on the +Y face at (0,421,82).
-            Part(Ink,{0,417,82},{7,6,4});
-            Part(Steel,{0,417,84.12},{6.8,5.8,.24});
-            Part(Lime,{0,417,84.31},{4.8,.55,.16});
-            Part(Lime,{0,420.23,82},{5.5,.46,2.72});
-            Part(Ink,{0,420.73,82},{4.94,.54,2.22});
-            Part(Slate,{3.8,417,82},{1.2,2.6,2.3});
-            Rod(Black,{4.4,417,82},{10,416,80.65},1.2);
-            Rod(Black,{10,416,80.65},{28,413,80.65},1.2);
-            Rod(Black,{28,413,80.65},{33,408,82.2},1.2);
-            Rod(Black,{33,408,82.2},{33,402,84},1.2);
+            InteriorJoinery::FSurface Chassis;
+            Chassis.Housing({19.,391.,84.3},{24.,29.,7.4},.65);
+            Chassis.Install(Owner,AnodizedPC->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
+
+            // Recessed front I/O bay with chamfered dark bezel & intake louvers.
+            Part(MattePanel,{7.05,391,84.3},{.35,27.8,6.2});
+            for(int I=0; I<18; ++I)
+                Part(Slate,{6.82,378.2+I*.76,84.3},{.32,.30,4.8},{0,0,6});
+
+            // Machined power button with crisp #76B900 lime ring LED.
+            Part(Hub,{6.78,402.8,84.35},{1.85,1.85,.42},{90,0,0});
+            Part(Lime,{6.52,402.8,84.35},{.12,1.15,.22});
+            Part(Lime,{6.74,400.6,82.45},{.18,1.2,.18});
+
+            // Recessed front I/O: dual USB-A (steel shield + blue tongue), USB-C oval, 3.5mm jack.
+            for(double Y : {394.6,397.2})
+            {
+                Part(Nickel,{6.84,Y,84.35},{.22,1.58,.78});
+                Part(Ink,{6.68,Y,84.35},{.18,1.32,.54});
+                Part(UsbBlue,{6.56,Y,84.24},{.12,1.10,.16});
+            }
+            Part(Nickel,{6.84,399.5,84.35},{.20,1.02,.44});
+            Part(Ink,{6.68,399.5,84.35},{.16,.80,.26});
+            Part(Nickel,{6.84,401.0,84.35},{.18,.48,.48},{90,0,0});
+            Part(Ink,{6.70,401.0,84.35},{.16,.30,.30},{90,0,0});
+
+            // Detailed Relay Test-Bench Adapter Hub at (0, 417, 82) with beveled shell, top cooling fins,
+            // corner screws, status LEDs, and braided dual-sleeve PCIe riser cabling to rear of mini-PC.
+            InteriorJoinery::FSurface HubBox;
+            HubBox.Housing({0.,417.,82.},{7.4,6.4,4.2},.38);
+            HubBox.Install(Owner,AnodizedPC->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
+            for(int F=-3; F<=3; ++F)
+                Part(Slate,{F*.82,417.,84.18},{.34,5.4,.28});
+            for(double SX : {-3.1,3.1}) for(double SY : {-2.6,2.6})
+                Part(Nickel,{SX,417.+SY,84.14},{.32,.32,.14});
+            Part(Lime,{0,414.2,84.22},{4.8,.42,.14});
+            Part(Lime,{0,420.28,82},{5.6,.44,2.78});
+            Part(Ink,{0,420.78,82},{4.98,.52,2.26});
+            Part(Slate,{3.9,417,82},{1.3,2.8,2.4});
+            for(double OffsetZ : {-.52,.52})
+            {
+                Rod(Black,{4.5,417,82+OffsetZ},{10.5,416,80.7+OffsetZ*.3},.62);
+                Rod(Black,{10.5,416,80.7+OffsetZ*.3},{28.,413,80.7+OffsetZ*.3},.62);
+                Rod(Black,{28.,413,80.7+OffsetZ*.3},{33.,408,82.2+OffsetZ*.5},.62);
+                Rod(Black,{33.,408,82.2+OffsetZ*.5},{33.,402,84.+OffsetZ*.5},.62);
+            }
+            for(double CombX : {12.,20.,27.})
+                Part(Slate,{CombX,415.2-(CombX-12.)*.15,80.7},{.85,1.55,1.45});
             Part(Ink,{32,402,84},{2.2,3.4,2.1});
-            // Mains strain relief and the bundled display cable at the back.
+            // Mains strain relief and bundled display cable at the back.
             Part(Ink,{32,383,84},{2.2,2.9,2.3});
             Rod(Black,{33,383,84},{39,385,83},.95);
             Rod(Black,{39,385,83},{41,388,80},.95);
@@ -1081,110 +1111,219 @@ namespace
         void Monitor()
         {
             TestComputer();
-            // The hinge and weighted base sit on the PC lid at Z 88.
-            Part(Ink,{20,391,88.34},{14,20,.68});
-            Part(Slate,{20,391,88.84},{13.5,19.5,.32});
-            Part(Steel,{24,391,97.5},{3.5,5.6,17});
-            Part(Slate,{22.2,391,95.3},{.26,3.9,12.4});
-            Part(Ink,{22.8,391,106.3},{6.6,10,8});
-            Part(Hub,{24,391,106},{3.1,3.1,11.2},{0,0,90});
-            // Blank glass faces -X. The overlay owns the entire visible area,
-            // from Y 369.4 to 412.6 and Z 96.85 to 121.15 on X 17.5.
-            auto* Screen = Finish({.002f,.004f,.008f},{.Roughness=.45f,.Detail=0.f,.Emission=1.3f},nullptr,false);
-            Part(Ink,{19.3,391,108.59},{3,44.8,26.72});
-            Part(Screen,{17.65,391,109},{.3,43.2,24.3});
+            auto* MonitorShell = Finish({.042f,.048f,.055f},{.Roughness=.42f,.Detail=.16f,.Metallic=.24f});
+            auto* BrushedStand = Finish({.16f,.18f,.20f},{.Roughness=.32f,.Detail=.20f,.Metallic=.82f});
+            auto* KeyAlpha     = Finish({.032f,.036f,.042f},{.Roughness=.64f,.Detail=.14f,.Metallic=.04f});
+            auto* KeyMod       = Finish({.056f,.064f,.074f},{.Roughness=.48f,.Detail=.12f,.Metallic=.10f});
+            auto* MouseMatte   = Finish({.036f,.041f,.048f},{.Roughness=.42f,.Detail=.12f,.Metallic=.08f});
+            auto* MouseButton  = Finish({.052f,.058f,.066f},{.Roughness=.48f,.Detail=.10f,.Metallic=.12f});
+
+            // Beveled weighted stand base & brushed aluminum neck on the PC lid at Z 88.
+            InteriorJoinery::FSurface StandBase;
+            StandBase.Housing({20.,391.,88.42},{14.2,20.2,.84},.32);
+            StandBase.Install(Owner,BrushedStand->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
+            Part(BrushedStand,{24,391,97.5},{3.2,5.4,17});
+            Part(Ink,{22.3,391,95.3},{.35,2.2,9.2});
+            Part(MonitorShell,{22.8,391,106.3},{6.2,9.8,7.8});
+            Part(Hub,{24,391,106},{3.0,3.0,11.0},{0,0,90});
+
+            // Beveled monitor display housing. Blank glass faces -X; BenchWidget owns the active Relay UI.
+            InteriorJoinery::FSurface DisplayBody;
+            DisplayBody.Housing({19.3,391.,108.59},{2.9,44.8,26.72},.36);
+            DisplayBody.Install(Owner,MonitorShell->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
+            auto* Screen = Finish({.002f,.004f,.008f},{.Roughness=.18f,.Detail=0.f,.Metallic=.08f,.Emission=0.f},nullptr,false);
+            Part(Screen,{17.65,391,109},{.25,43.2,24.3});
             for(double Sign : {-1.,1.})
-                Part(Steel,{17.68,391.+Sign*22,109},{.5,.8,24.3});
-            Part(Steel,{17.68,391,121.55},{.5,44.8,.8});
-            Part(Steel,{17.68,391,96.04},{.5,44.8,1.62});
+                Part(MonitorShell,{17.68,391.+Sign*22,109},{.45,.78,24.3});
+            Part(MonitorShell,{17.68,391,121.55},{.45,44.8,.78});
+            Part(MonitorShell,{17.68,391,96.04},{.45,44.8,1.58});
             Part(Lime,{17.36,411.15,96.02},{.16,1.26,.26});
             Part(Slate,{17.38,391,96.04},{.14,3.8,.4});
 
-            // Keep the keyboard lead clear of the front air intake.
-            Part(Steel,{-15,389,80.96},{15,39,1.9});
-            for(int Row=0; Row<5; ++Row)
-                for(int Key=0; Key<15; ++Key)
-                    if(Row!=0 || Key<4 || Key>9)
-                        Part(Row==4 ? (Key==0 ? Lime : Slate) : Ink,{-20.+2.4*Row,372.2+2.4*Key,82.4},{2.1,2.1,1.1});
-            Part(Ink,{-20,387.8,82.4},{2.1,14,1.1});
-            // Raised legends on the desktop keyboard, one shadowless print
-            // section. The top row reads from the operator's left to right.
-            InteriorJoinery::FSurface Legends;
-            const auto Legend=[&](int Row,int Key,uint16 Glyph)
+            // Sleek, low-profile 65% compact mechanical keyboard with beveled aluminum deck,
+            // properly staggered keycap rows, spacebar, modifiers, and subtle roughness variation.
+            InteriorJoinery::FSurface KbDeck;
+            KbDeck.Housing({-15.2,389.,80.58},{13.4,35.2,1.02},.34);
+            KbDeck.Install(Owner,BrushedStand->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
+            Part(Ink,{-15.2,389.,81.05},{12.2,33.8,.22});
+
+            InteriorJoinery::FSurface AlphaCaps, ModCaps, AccentCaps, KeyLegends;
+            const double UnitY = 2.12;
+            const double OriginY = 372.55;
+            // Clean crisp vector-stroke glyph renderer for every keycap (no blocky pixels).
+            const auto StrokeChar = [&](double CX, double CY, double CZ, char Ch, double S=0.46)
             {
-                for(int R=0;R<5;++R)
-                    for(int C=0;C<3;++C)
-                    {
-                        if(!(Glyph&(1<<(14-3*R-C)))) continue;
-                        const int First=C;
-                        while(C<2 && (Glyph&(1<<(13-3*R-C)))) ++C;
-                        const double X=-20.+2.4*Row+.48-.19*R;
-                        const double Y=372.2+2.4*Key-.33+First*.22;
-                        const double W=(C-First+1)*.22;
-                        const int Base=Legends.Points.Num();
-                        for(FVector Q:{FVector(X,Y,82.978),FVector(X,Y+W,82.978),
-                                       FVector(X-.19,Y+W,82.978),FVector(X-.19,Y,82.978)})
-                        {
-                            Legends.Points.Add(Q);
-                            Legends.Normals.Add(FVector::UpVector);
-                            Legends.UV.Emplace(Q.X,Q.Y);
-                            Legends.Tangents.Emplace(FVector::RightVector,false);
-                        }
-                        Legends.Indices.Append({Base,Base+2,Base+1,Base,Base+3,Base+2});
-                    }
+                const auto Seg = [&](double X0, double Y0, double X1, double Y1)
+                {
+                    const FVector2D A(X0, Y0), B(X1, Y1);
+                    const FVector2D D = B - A;
+                    const double Len = D.Size();
+                    if (Len < 1e-4) return;
+                    const FVector2D Mid = (A + B) * 0.5;
+                    const double Ang = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+                    const int32 Base = KeyLegends.Points.Num();
+                    KeyLegends.Housing({0., 0., 0.}, {Len + 0.065, 0.075, 0.032}, 0.012);
+                    KeyLegends.Pose(Base, {CX + Mid.X, CY + Mid.Y, CZ}, {0., Ang, 0.});
+                };
+                // Local glyph coords: +X = up toward top row, +Y = right along row, normalized [-0.5..0.5].
+                const auto L = [&](double R0, double C0, double R1, double C1)
+                {
+                    Seg(R0 * S, C0 * S * 0.78, R1 * S, C1 * S * 0.78);
+                };
+                switch (Ch)
+                {
+                case 'A': L(-0.5,-0.45, 0.5,0.0); L(0.5,0.0,-0.5,0.45); L(-0.08,-0.26,-0.08,0.26); break;
+                case 'B': L(-0.5,-0.4, 0.5,-0.4); L(0.5,-0.4,0.5,0.25); L(0.5,0.25,0.05,0.35); L(0.05,0.35,0.05,-0.4); L(0.05,0.30,-0.5,0.38); L(-0.5,0.38,-0.5,-0.4); break;
+                case 'C': L(0.5,0.4,0.5,-0.35); L(0.5,-0.35,-0.5,-0.35); L(-0.5,-0.35,-0.5,0.4); break;
+                case 'D': L(-0.5,-0.4,0.5,-0.4); L(0.5,-0.4,0.35,0.35); L(0.35,0.35,-0.35,0.35); L(-0.35,0.35,-0.5,-0.4); break;
+                case 'E': L(-0.5,-0.4,0.5,-0.4); L(0.5,-0.4,0.5,0.4); L(0.0,-0.4,0.0,0.28); L(-0.5,-0.4,-0.5,0.4); break;
+                case 'F': L(-0.5,-0.4,0.5,-0.4); L(0.5,-0.4,0.5,0.4); L(0.0,-0.4,0.0,0.28); break;
+                case 'G': L(0.5,0.4,0.5,-0.4); L(0.5,-0.4,-0.5,-0.4); L(-0.5,-0.4,-0.5,0.4); L(-0.5,0.4,0.0,0.4); L(0.0,0.4,0.0,0.05); break;
+                case 'H': L(-0.5,-0.4,0.5,-0.4); L(-0.5,0.4,0.5,0.4); L(0.0,-0.4,0.0,0.4); break;
+                case 'I': L(-0.5,0.0,0.5,0.0); L(0.5,-0.3,0.5,0.3); L(-0.5,-0.3,-0.5,0.3); break;
+                case 'J': L(0.5,0.3,-0.35,0.3); L(-0.35,0.3,-0.5,-0.1); L(-0.5,-0.1,-0.3,-0.4); break;
+                case 'K': L(-0.5,-0.4,0.5,-0.4); L(0.5,0.4,0.0,-0.4); L(0.0,-0.4,-0.5,0.4); break;
+                case 'L': L(0.5,-0.4,-0.5,-0.4); L(-0.5,-0.4,-0.5,0.4); break;
+                case 'M': L(-0.5,-0.45,0.5,-0.45); L(0.5,-0.45,-0.05,0.0); L(-0.05,0.0,0.5,0.45); L(0.5,0.45,-0.5,0.45); break;
+                case 'N': L(-0.5,-0.4,0.5,-0.4); L(0.5,-0.4,-0.5,0.4); L(-0.5,0.4,0.5,0.4); break;
+                case 'O': case '0': L(0.5,-0.38,0.5,0.38); L(0.5,0.38,-0.5,0.38); L(-0.5,0.38,-0.5,-0.38); L(-0.5,-0.38,0.5,-0.38); break;
+                case 'P': L(-0.5,-0.4,0.5,-0.4); L(0.5,-0.4,0.5,0.35); L(0.5,0.35,0.0,0.35); L(0.0,0.35,0.0,-0.4); break;
+                case 'Q': L(0.5,-0.38,0.5,0.38); L(0.5,0.38,-0.5,0.38); L(-0.5,0.38,-0.5,-0.38); L(-0.5,-0.38,0.5,-0.38); L(-0.15,0.05,-0.55,0.48); break;
+                case 'R': L(-0.5,-0.4,0.5,-0.4); L(0.5,-0.4,0.5,0.35); L(0.5,0.35,0.0,0.35); L(0.0,0.35,0.0,-0.4); L(0.0,0.0,-0.5,0.4); break;
+                case 'S': case '5': L(0.5,0.38,0.5,-0.38); L(0.5,-0.38,0.02,-0.38); L(0.02,-0.38,0.02,0.38); L(0.02,0.38,-0.5,0.38); L(-0.5,0.38,-0.5,-0.38); break;
+                case 'T': L(0.5,-0.45,0.5,0.45); L(0.5,0.0,-0.5,0.0); break;
+                case 'U': L(0.5,-0.4,-0.5,-0.4); L(-0.5,-0.4,-0.5,0.4); L(-0.5,0.4,0.5,0.4); break;
+                case 'V': L(0.5,-0.45,-0.5,0.0); L(-0.5,0.0,0.5,0.45); break;
+                case 'W': L(0.5,-0.45,-0.5,-0.25); L(-0.5,-0.25,0.1,0.0); L(0.1,0.0,-0.5,0.25); L(-0.5,0.25,0.5,0.45); break;
+                case 'X': L(0.5,-0.4,-0.5,0.4); L(0.5,0.4,-0.5,-0.4); break;
+                case 'Y': L(0.5,-0.42,0.0,0.0); L(0.5,0.42,0.0,0.0); L(0.0,0.0,-0.5,0.0); break;
+                case 'Z': L(0.5,-0.4,0.5,0.4); L(0.5,0.4,-0.5,-0.4); L(-0.5,-0.4,-0.5,0.4); break;
+                case '1': L(0.5,0.0,-0.5,0.0); L(0.32,-0.25,0.5,0.0); L(-0.5,-0.3,-0.5,0.3); break;
+                case '2': L(0.5,-0.38,0.5,0.38); L(0.5,0.38,0.02,0.38); L(0.02,0.38,-0.5,-0.38); L(-0.5,-0.38,-0.5,0.38); break;
+                case '3': L(0.5,-0.38,0.5,0.38); L(0.5,0.38,-0.5,0.38); L(0.0,-0.2,0.0,0.38); L(-0.5,-0.38,-0.5,0.38); break;
+                case '4': L(0.5,-0.38,0.0,-0.38); L(0.0,-0.38,0.0,0.38); L(0.5,0.38,-0.5,0.38); break;
+                case '6': L(0.5,0.35,0.5,-0.38); L(0.5,-0.38,-0.5,-0.38); L(-0.5,-0.38,-0.5,0.38); L(-0.5,0.38,0.0,0.38); L(0.0,0.38,0.0,-0.38); break;
+                case '7': L(0.5,-0.4,0.5,0.4); L(0.5,0.4,-0.5,-0.1); break;
+                case '8': L(0.5,-0.38,0.5,0.38); L(0.5,0.38,-0.5,0.38); L(-0.5,0.38,-0.5,-0.38); L(-0.5,-0.38,0.5,-0.38); L(0.0,-0.38,0.0,0.38); break;
+                case '9': L(0.5,-0.38,0.5,0.38); L(0.5,0.38,-0.5,0.38); L(0.0,-0.38,0.0,0.38); L(0.5,-0.38,0.0,-0.38); break;
+                case '-': L(0.0,-0.35,0.0,0.35); break;
+                case '=': L(0.18,-0.35,0.18,0.35); L(-0.18,-0.35,-0.18,0.35); break;
+                case '[': L(0.5,0.15,0.5,-0.2); L(0.5,-0.2,-0.5,-0.2); L(-0.5,-0.2,-0.5,0.15); break;
+                case ']': L(0.5,-0.15,0.5,0.2); L(0.5,0.2,-0.5,0.2); L(-0.5,0.2,-0.5,-0.15); break;
+                case ';': L(0.25,0.0,0.15,0.0); L(-0.15,0.0,-0.4,-0.15); break;
+                case '\'': L(0.45,0.0,0.12,0.0); break;
+                case ',': L(-0.2,0.0,-0.48,-0.18); break;
+                case '.': L(-0.35,-0.06,-0.35,0.06); break;
+                case '/': L(-0.5,-0.3,0.5,0.3); break;
+                case '\\': L(0.5,-0.3,-0.5,0.3); break;
+                case '^': L(-0.2,-0.35,0.3,0.0); L(0.3,0.0,-0.2,0.35); break;
+                case 'v': L(0.2,-0.35,-0.3,0.0); L(-0.3,0.0,0.2,0.35); break;
+                case '<': L(0.3,0.25,0.0,-0.3); L(0.0,-0.3,-0.3,0.25); break;
+                case '>': L(0.3,-0.25,0.0,0.3); L(0.0,0.3,-0.3,-0.25); break;
+                default: break;
+                }
             };
-            constexpr uint16 Numerics[]={0b010110010010111,0b111001111100111,0b111001111001111,
-                0b101101111001001,0b111100111001111,0b111100111101111,0b111001010010010,
-                0b111101111101111,0b111101111001111,0b111101101101111};
-            constexpr uint16 Alphabet[]={
-                0b010101111101101,0b110101110101110,0b111100100100111,0b110101101101110,
-                0b111100110100111,0b111100110100100,0b111100101101111,0b101101111101101,
-                0b111010010010111,0b001001001101111,0b101101110101101,0b100100100100111,
-                0b101111111101101,0b110101101101101,0b010101101101010,0b111101111100100,
-                0b111101101111001,0b110101110101101,0b111100111001111,0b111010010010010,
-                0b101101101101111,0b101101101101010,0b101101111111101,0b101101010101101,
-                0b101101010010010,0b111001010100111};
-            for(int I=0;I<10;++I) Legend(4,1+I,Numerics[I]);
-            const char* Rows[]={"ZXCVBNM","ASDFGHJKL","QWERTYUIOP"};
-            for(int I=0;I<3;++I)
-                for(int J=0;Rows[I][J];++J) Legend(I+1,J+(I?1:2),Alphabet[Rows[I][J]-'A']);
-            Legend(2,14,0b001001101111100);
-            Legend(1,13,0b010111010010010);
-            Legend(0,12,0b000010100010000);
-            Legend(0,13,0b010010010111010);
-            Legend(0,14,0b000010001010000);
-            Legends.Install(Owner,Linen->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
-            Rod(Black,{-8,389,80.8},{-2,390,80.38},.67);
-            Rod(Black,{-2,390,80.38},{1,394,80.38},.67);
-            Rod(Black,{1,394,80.38},{2.8,396.2,82.5},.67);
-            Rod(Black,{2.8,396.2,82.5},{4.5,396.2,84.35},.67);
-            Part(Ink,{5.6,396.2,84.35},{2.2,1.6,.91});
-            // Taper the shell around the palm, with separate click paddles
-            // ahead of the knuckle and a recessed transverse scroll wheel.
+            const auto AddKey = [&](InteriorJoinery::FSurface& Target, int32 Row, double ColStart, double Units, const char* Label=nullptr, bool bHoming=false)
+            {
+                const double KX = -19.55 + Row * 2.18;
+                const double KW = Units * UnitY - 0.24;
+                const double KY = OriginY + (ColStart + Units * 0.5) * UnitY;
+                const double KZ = 81.48 + Row * 0.06;
+                Target.Housing({KX, KY, KZ}, {1.88, KW, 0.72}, 0.16);
+                if (Label && Label[0])
+                {
+                    const int32 Len = int32(FCStringAnsi::Strlen(Label));
+                    const double CharScale = Len == 1 ? 0.52 : (Len == 2 ? 0.42 : 0.34);
+                    const double StepY = CharScale * 0.92;
+                    const double StartY = KY - (Len - 1) * 0.5 * StepY;
+                    for (int32 C = 0; C < Len; ++C)
+                        StrokeChar(KX + 0.06, StartY + C * StepY, KZ + 0.375, Label[C], CharScale);
+                }
+                if (bHoming)
+                    KeyLegends.Housing({KX - 0.54, KY, KZ + 0.385}, {0.09, 0.72, 0.05}, 0.02);
+            };
+            // Row 4: ESC, 1..0, -, =, BS, DEL
+            AddKey(AccentCaps, 4, 0.0, 1.0, "ESC");
+            const char* NumLabels[12] = {"1","2","3","4","5","6","7","8","9","0","-","="};
+            for(int K=0; K<12; ++K) AddKey(AlphaCaps, 4, 1.0 + K, 1.0, NumLabels[K]);
+            AddKey(ModCaps, 4, 13.0, 2.0, "BS");
+            AddKey(ModCaps, 4, 15.0, 1.0, "DEL");
+            // Row 3: TAB, Q..P, [, ], \, PG
+            AddKey(ModCaps, 3, 0.0, 1.5, "TAB");
+            const char* R3Labels[12] = {"Q","W","E","R","T","Y","U","I","O","P","[","]"};
+            for(int K=0; K<12; ++K) AddKey(AlphaCaps, 3, 1.5 + K, 1.0, R3Labels[K]);
+            AddKey(ModCaps, 3, 13.5, 1.5, "\\");
+            AddKey(ModCaps, 3, 15.0, 1.0, "PGU");
+            // Row 2: CAPS, A..L, ;, ', ENT, PGD
+            AddKey(ModCaps, 2, 0.0, 1.75, "CAP");
+            const char* R2Labels[11] = {"A","S","D","F","G","H","J","K","L",";","'"};
+            for(int K=0; K<11; ++K) AddKey(AlphaCaps, 2, 1.75 + K, 1.0, R2Labels[K], K==3 || K==6);
+            AddKey(ModCaps, 2, 12.75, 2.25, "ENT");
+            AddKey(ModCaps, 2, 15.0, 1.0, "PGD");
+            // Row 1: SHF, Z..M, ,, ., /, SHF, ^, END
+            AddKey(ModCaps, 1, 0.0, 2.25, "SHF");
+            const char* R1Labels[10] = {"Z","X","C","V","B","N","M",",",".","/"};
+            for(int K=0; K<10; ++K) AddKey(AlphaCaps, 1, 2.25 + K, 1.0, R1Labels[K]);
+            AddKey(ModCaps, 1, 12.25, 1.75, "SHF");
+            AddKey(ModCaps, 1, 14.0, 1.0, "^");
+            AddKey(ModCaps, 1, 15.0, 1.0, "END");
+            // Row 0: CTL, WIN, ALT, SPACE, ALT, FN, CTL, <, v, >
+            AddKey(ModCaps, 0, 0.0, 1.25, "CTL");
+            AddKey(ModCaps, 0, 1.25, 1.25, "OS");
+            AddKey(ModCaps, 0, 2.50, 1.25, "ALT");
+            AddKey(AlphaCaps, 0, 3.75, 6.25, "-");
+            AddKey(ModCaps, 0, 10.0, 1.0, "ALT");
+            AddKey(ModCaps, 0, 11.0, 1.0, "FN");
+            AddKey(ModCaps, 0, 12.0, 1.0, "CTL");
+            AddKey(ModCaps, 0, 13.0, 1.0, "<");
+            AddKey(ModCaps, 0, 14.0, 1.0, "v");
+            AddKey(ModCaps, 0, 15.0, 1.0, ">");
+
+            AlphaCaps.Install(Owner,KeyAlpha->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
+            ModCaps.Install(Owner,KeyMod->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
+            AccentCaps.Install(Owner,Lime->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
+            KeyLegends.Install(Owner,Linen->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
+
+            // Braided USB-C keyboard cable routed cleanly toward the BACK of the desk behind the mini-PC.
+            Part(Nickel,{-8.2,389.,80.58},{.9,.75,.48});
+            Rod(Black,{-7.7,389.,80.55},{-2.0,389.,80.32},.46);
+            Rod(Black,{-2.0,389.,80.32},{4.5,375.5,80.32},.46);
+            Rod(Black,{4.5,375.5,80.32},{29.0,375.5,80.32},.46);
+            Rod(Black,{29.0,375.5,80.32},{33.0,381.0,82.5},.46);
+
+            // Seamless sculpted ergonomic mouse: continuous curved shell with integrated L/R buttons
+            // (razor-thin center seam groove instead of separate blocky paddles) & textured scroll wheel.
             InteriorJoinery::FSurface Mouse;
-            Mouse.Housing({-14.,413.,80.52},{10.85,6.1,.88},2.76);
+            Mouse.Housing({-14.2,413.,80.38},{11.4,6.25,.64},2.85);
             const int32 ShellStart=Mouse.Points.Num();
-            Mouse.Revolve({},{{0.,0.},{1.15,.05},{2.36,.34},{2.93,.88},{3.,1.42},
-                {2.86,2.02},{2.43,2.69},{1.73,3.07},{.87,3.26},{0.,3.32}},32);
+            Mouse.Revolve({},{{0.,0.},{1.25,.08},{2.52,.42},{3.04,1.02},{3.10,1.62},
+                {2.94,2.24},{2.48,2.88},{1.76,3.26},{.92,3.44},{0.,3.50}},44);
             for (int32 I=ShellStart;I<Mouse.Points.Num();++I)
             {
                 FVector& Q=Mouse.Points[I];
-                Q.X=Q.X*1.41-.44*Q.Z;
-                Mouse.Normals[I]=FVector(Mouse.Normals[I].X/1.41,Mouse.Normals[I].Y,
-                    Mouse.Normals[I].Z+.44*Mouse.Normals[I].X/1.41).GetSafeNormal();
-                Q+=FVector(-14.45,413.,80.62);
+                // Smooth ergonomic front slope & palm contour (integrated L/R button flow)
+                const double FrontSlope = Q.X > 0. ? -0.18 * Q.X : 0.;
+                Q.X=Q.X*1.52-.42*Q.Z;
+                Q.Z=FMath::Max(0., Q.Z + FrontSlope);
+                Mouse.Normals[I]=FVector(Mouse.Normals[I].X/1.52,Mouse.Normals[I].Y,
+                    Mouse.Normals[I].Z+.42*Mouse.Normals[I].X/1.52).GetSafeNormal();
+                Q+=FVector(-14.6,413.,80.50);
             }
-            Mouse.Install(Owner,Ink->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
-            InteriorJoinery::FSurface Buttons;
-            for(double S:{-1.,1.})
+            Mouse.Install(Owner,MouseMatte->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
+            // Subtle dark center seam separating integrated L/R click areas + sculpted side thumb buttons
+            Part(Ink,{-11.15,413.,82.65},{4.6,.10,.45},{-12,0,0});
+            Part(MouseButton,{-13.8,410.02,81.75},{1.30,.18,.38});
+            Part(MouseButton,{-15.3,410.02,81.75},{1.30,.18,.38});
+            Part(MouseButton,{-13.05,413.,83.12},{.78,.42,.18});
+            // Textured grooved scroll wheel + brushed metallic axle rings
+            Part(Black,{-10.95,413.,82.48},{1.50,1.50,.76},{0,0,90});
+            for(int32 Rib=0; Rib<10; ++Rib)
             {
-                const int32 First=Buttons.Points.Num();
-                Buttons.Housing({0.,0.,0.},{4.95,2.6,1.61},.83);
-                Buttons.Pose(First,{-11.18,413.+1.40*S,81.84},{-16,0,0});
+                const double Ang=Rib*PI/5.;
+                Part(Slate,{-10.95+FMath::Cos(Ang)*.73,413.,82.48+FMath::Sin(Ang)*.73},{.10,.66,.12},{0,0,90});
             }
-            Buttons.Install(Owner,Steel->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
-            Part(Black,{-10.92,413.,82.29},{1.51,1.51,.8},{0,0,90});
-            Part(Hub,{-10.92,413.,82.29},{1.54,1.54,.29},{0,0,90});
+            for(double Side : {-.39,.39})
+                Part(BrushedStand,{-10.95,413.+Side,82.48},{1.38,1.38,.09},{0,0,90});
         }
 
         void TaskLamp()
@@ -1244,20 +1383,102 @@ namespace
                 Part(Enamel,{-3,Y,82},{16,.6,3.7});
                 Part(Tape,{-12.15,Y,82},{.35,9,1.8});
             }
-            for(int I=0; I<12; ++I)
+            // Detailed spare hardware inside the turquoise organizer bins:
+            // Bin 1 (FastenersY front): sorted screw assortment (chrome Phillips, black-oxide spring screws, brass standoffs).
+            UStaticMesh* RoundMesh = Hub->GetStaticMesh();
+            auto* BrassOrg = Finish({.78f,.58f,.18f},{.Roughness=.24f,.Detail=.14f,.Metallic=.92f});
+            auto* BrassRound = Finish({.78f,.58f,.18f},{.Roughness=.24f,.Detail=.14f,.Metallic=.92f},RoundMesh);
+            auto* NickelRound = Finish({.64f,.68f,.72f},{.Roughness=.20f,.Detail=.16f,.Metallic=1.f},RoundMesh);
+            auto* PadSheetBlue = Finish({.24f,.56f,.86f},{.Roughness=.58f,.Detail=.25f});
+            auto* PadSheetPink = Finish({.78f,.44f,.54f},{.Roughness=.58f,.Detail=.25f});
+            auto* CapBlue = Finish({.12f,.36f,.78f},{.Roughness=.26f,.Detail=.12f,.Metallic=.22f});
+            auto* CapBlueRound = Finish({.12f,.36f,.78f},{.Roughness=.26f,.Detail=.12f,.Metallic=.22f},RoundMesh);
+            auto* LinerFilm = Finish({.84f,.92f,.96f},{.Roughness=.14f,.Detail=.08f,.Metallic=.08f});
+
+            // Row A: 6 gleaming chrome M2.5 Phillips-head screws lying neatly sorted
+            for(int I=0; I<6; ++I)
             {
-                const double X = -8+(I%4)*3.5;
-                const double Y = FastenersY-6.25+(I/4)*2.4;
-                Part(Hub,{X,Y,82.1},{1,1,2.2});
-                Part(Black,{X,Y,83.4},{1.6,1.6,.6});
+                const double X = -9.6 + (I%3)*1.85;
+                const double Y = FastenersY - 6.8 + (I/3)*3.2;
+                Rod(NickelRound,{X,Y-1.0,81.32},{X,Y+0.65,81.32},.38);
+                Rod(NickelRound,{X,Y+0.65,81.32},{X,Y+1.0,81.32},.86);
+                Part(Ink,{X,Y+1.01,81.32},{.46,.05,.12});
+                Part(Ink,{X,Y+1.01,81.32},{.12,.05,.46});
             }
-            for(int I=-1; I<=1; ++I)
+            // Row B: 6 dark black-oxide GPU spring-loaded captive screws
+            for(int I=0; I<6; ++I)
             {
-                Part(Ink,{-3.+I*5,FastenersY+4,82.4},{4,5,2.8});
-                Part(Nickel,{-3.+I*5,FastenersY+4,83.95},{2.6,3.3,.4});
-                Part(Black,{-3.+I*5,SalvageY-5,82.6},{3.8,3.8,3.15});
+                const double X = -3.4 + (I%3)*1.85;
+                const double Y = FastenersY - 6.8 + (I/3)*3.2;
+                Rod(Hub,{X,Y-1.05,81.34},{X,Y+0.55,81.34},.36);
+                Rod(NickelRound,{X,Y-0.35,81.34},{X,Y+0.35,81.34},.62);
+                Rod(Black,{X,Y+0.55,81.34},{X,Y+0.98,81.34},.94);
             }
-            Part(Copper,{-3,SalvageY+3,82.25},{10,5,2.5});
+            // Row C: 4 hexagonal brass PCB standoffs standing neatly upright
+            for(int I=0; I<4; ++I)
+            {
+                const double X = 2.0 + (I%2)*1.85;
+                const double Y = FastenersY - 6.2 + (I/2)*3.0;
+                Part(BrassOrg,{X,Y,81.85},{.88,.88,1.55},{0,0,30});
+                Rod(BrassRound,{X,Y,82.62},{X,Y,83.22},.42);
+            }
+
+            // Bin 2 (FastenersY rear): fanned stack of sky-blue & pink silicone thermal pad sheets with peel liner
+            for(int S=0; S<3; ++S)
+            {
+                const double Yaw = -4.0 + S*4.5;
+                const double Z = 81.18 + S*0.28;
+                Part(PadSheetBlue,{-4.8+S*0.22,FastenersY+4.3-S*0.12,Z},{8.6,6.2,.22},{0,0,Yaw});
+            }
+            // Pre-scored thermal pad grid lines + translucent peel-liner tab on top sheet
+            for(int G=-1; G<=1; ++G)
+                Part(Slate,{-4.4+G*2.2,FastenersY+4.1,81.87},{.07,5.8,.03},{0,0,5.0});
+            Part(LinerFilm,{-1.6,FastenersY+5.5,81.94},{2.8,2.2,.05},{0,8,14});
+            // High-conductivity pink VRM thermal pad strip beside the blue sheets
+            Part(PadSheetPink,{2.6,FastenersY+4.3,81.22},{3.2,6.4,.28},{0,0,-3});
+            Part(LinerFilm,{2.6,FastenersY+4.3,81.38},{2.9,6.0,.04},{0,0,-3});
+
+            // Bin 3 (SalvageY front): detailed spare radial aluminum solid-polymer capacitors
+            for(int I=0; I<4; ++I)
+            {
+                const double X = -8.4 + (I%2)*3.4;
+                const double Y = SalvageY - 6.3 + (I/2)*3.4;
+                Rod(Black,{X,Y,81.04},{X,Y,81.26},1.72);
+                Rod(NickelRound,{X,Y,81.26},{X,Y,83.48},1.82);
+                Part(CapBlue,{X-.48,Y,83.50},{.72,1.28,.06});
+                Part(Ink,{X+.18,Y,83.51},{.88,.08,.04});
+                Part(Ink,{X+.18,Y,83.51},{.08,.88,.04});
+            }
+            // Two spare capacitors lying horizontally with visible twin silver wire leads
+            for(int I=0; I<2; ++I)
+            {
+                const double Y = SalvageY - 6.1 + I*3.2;
+                Rod(NickelRound,{-1.2,Y,81.88},{1.1,Y,81.88},1.76);
+                Rod(CapBlueRound,{0.35,Y,81.88},{1.02,Y,81.88},1.80);
+                Rod(Black,{-1.45,Y,81.88},{-1.18,Y,81.88},1.64);
+                Rod(Hub,{-1.45,Y-0.34,81.88},{-3.05,Y-0.34,81.88},.16);
+                Rod(Hub,{-1.45,Y+0.34,81.88},{-2.85,Y+0.34,81.88},.16);
+            }
+
+            // Bin 4 (SalvageY rear): spare SMD power inductors, ceramic MLCC caps & thin brushed-copper GPU shims
+            Part(Slate,{-6.2,SalvageY+4.3,81.14},{7.6,6.4,.22});
+            for(int I=0; I<4; ++I)
+            {
+                const double X = -8.8 + I*1.75;
+                Part(Ink,{X,SalvageY+2.7,81.62},{1.25,1.25,.76});
+                Part(Nickel,{X,SalvageY+2.05,81.46},{1.10,.14,.42});
+                Part(Nickel,{X,SalvageY+3.35,81.46},{1.10,.14,.42});
+            }
+            for(int I=0; I<6; ++I)
+            {
+                const double X = -9.1 + I*1.16;
+                Part(Copper,{X,SalvageY+5.5,81.42},{.72,.44,.34});
+                Part(Nickel,{X-.32,SalvageY+5.5,81.42},{.14,.45,.36});
+                Part(Nickel,{X+.32,SalvageY+5.5,81.42},{.14,.45,.36});
+            }
+            // Thin stacked brushed-copper thermal shims
+            Part(Copper,{1.6,SalvageY+4.1,81.16},{4.2,4.2,.24},{0,0,6});
+            Part(Copper,{1.9,SalvageY+4.4,81.42},{3.8,3.8,.22},{0,0,-8});
             // Both drivers belong to the same movable set. Only the first
             // leaves its rest to appear in the player's hand during use.
             Group=Vectra::EquipDriver;
@@ -1286,9 +1507,43 @@ namespace
             Vectra::InstallTimberTop(Owner,Paint,GearTag[0],{.15,460.,78.03},{79.7,190.,4.06},1.9,
                 {.328f,.163f,.083f},.67f,.54f,.37f,true);
             constexpr double MatY = 465.;
-            auto* Rubber = Finish({.022f,.033f,.038f},{.Roughness=.84f,.Detail=.94f});
+            auto* Rubber = Finish({.022f,.033f,.038f},{.Roughness=.86f,.Detail=1.0f});
             Mat.Housing({0.,MatY,80.5},{73.,86.,1.},2.1);
             Mat.Install(Owner,Rubber->GetMaterial(0),true,GearTag[Vectra::EquipMat]);
+            // Subtle speckled technical ESD grid etched across the anti-static mat surface.
+            auto* GridInk = Finish({.055f,.085f,.095f},{.Roughness=.84f,.Detail=.65f},nullptr,false);
+            InteriorJoinery::FSurface EsdGrid;
+            for(int GX=-6; GX<=6; ++GX)
+                EsdGrid.Housing({GX*5.,MatY,81.015},{.07,74.,.02},.01);
+            for(int GY=-7; GY<=7; ++GY)
+                EsdGrid.Housing({0.,MatY+GY*5.,81.015},{64.,.07,.02},.01);
+            EsdGrid.Install(Owner,GridInk->GetMaterial(0),false,GearTag[Vectra::EquipMat]);
+
+            // Grounded brass ESD snap-stud clipped to the far corner + coiled grounding wire.
+            auto* BrassStud = Finish({.76f,.54f,.18f},{.Roughness=.26f,.Detail=.15f,.Metallic=.92f});
+            Group=Vectra::EquipMat;
+            Part(BrassStud,{31.8,MatY-38.5,81.14},{1.65,1.65,.28});
+            Part(Black,{31.8,MatY-38.5,81.34},{1.15,1.15,.26});
+            Part(BrassStud,{31.8,MatY-38.5,81.48},{.46,.46,.10});
+            // Coiled black grounding cord trailing off the back edge of the ESD mat.
+            for(int Coil=0; Coil<11; ++Coil)
+            {
+                const double CX=32.4+Coil*.58;
+                const double CY=MatY-38.5-Coil*.32;
+                Part(Black,{CX,CY,81.25},{.26,1.15,1.15},{0,0,90});
+            }
+            Rod(Black,{38.6,MatY-41.8,81.15},{40.5,MatY-43.0,77.5},.36);
+
+            // Roll of amber Kapton polyimide tape (upper-right mat border, clear of work zone).
+            Group=Vectra::EquipBench;
+            auto* KaptonAmber = Finish({.78f,.44f,.04f},{.Roughness=.28f,.Detail=.12f,.Metallic=.12f});
+            InteriorJoinery::FSurface TapeRoll;
+            TapeRoll.Revolve({28.2,502.5,81.02},{{2.15,0.},{3.35,0.},{3.35,1.85},{2.15,1.85},{2.15,0.}},32);
+            TapeRoll.Install(Owner,KaptonAmber->GetMaterial(0),true,GearTag[Vectra::EquipBench]);
+            InteriorJoinery::FSurface TapeCore;
+            TapeCore.Revolve({28.2,502.5,81.02},{{1.88,0.},{2.16,0.},{2.16,1.86},{1.88,1.86},{1.88,0.}},28);
+            TapeCore.Install(Owner,Kraft->GetMaterial(0),false,GearTag[Vectra::EquipBench]);
+
             // A faded centimeter scale on the near lip keeps the area under
             // the PCB, jig and parts tray uninterrupted.
             auto* Scale = Finish({.12f,.155f,.157f},{.Roughness=.82f,.Detail=.5f},nullptr,false);
@@ -1329,13 +1584,47 @@ namespace
             Group=Vectra::EquipBench;
             TaskLamp();
             Tools();
-            // Side-by-side tool rests on the far strip beside the screw trays.
+            // Sleek precision thermal-paste syringe resting cleanly on a molded tool stand
+            // beside the turquoise parts organizer (clear graduated barrel, plunger rod, tapered needle tip).
             Group=Vectra::EquipPaste;
-            Rod(Linen,{10.,510.,81.35},{10.,518.5,81.35},2.65);
-            Rod(Enamel,{10.,511.,81.35},{10.,515.,81.35},2.72);
-            Rod(Black,{10.,518.5,81.35},{10.,521.,81.35},1.08);
-            Rod(Hub,{10.,521.,81.35},{10.,522.15,81.35},2.);
-            Rod(Black,{10.,510.,81.35},{10.,508.65,81.35},.82);
+            UStaticMesh* CylMesh = Hub->GetStaticMesh();
+            auto* ClearBarrel = Finish({.82f,.91f,.95f},{.Roughness=.08f,.Detail=.04f,.Metallic=.14f},CylMesh);
+            auto* PasteCore   = Finish({.24f,.27f,.30f},{.Roughness=.36f,.Detail=.12f,.Metallic=.16f},CylMesh);
+            auto* LuerAccent  = Finish({.28f,.74f,.10f},{.Roughness=.26f,.Detail=.10f,.Metallic=.24f},CylMesh);
+            auto* NeedleSteel = Finish({.74f,.78f,.82f},{.Roughness=.14f,.Detail=.08f,.Metallic=1.f},CylMesh);
+            auto* StandMat    = Finish({.09f,.11f,.13f},{.Roughness=.46f,.Detail=.24f,.Metallic=.12f});
+
+            // Molded matte-graphite tool stand with twin sculpted U-cradle saddles
+            Part(StandMat,{10.,515.6,80.32},{4.6,13.6,.64});
+            Part(Steel,{10.,515.6,80.66},{3.8,12.8,.08});
+            for(double SaddleY : {511.2, 519.2})
+            {
+                Part(StandMat,{10.,SaddleY,80.86},{3.6,1.4,.52});
+                for(double Side : {-1.,1.})
+                    Part(StandMat,{10.+Side*1.32,SaddleY,81.58},{.92,1.4,1.35});
+            }
+
+            // Clear graduated syringe barrel + dark thermal compound core + finger flange
+            Rod(ClearBarrel,{10.,510.2,82.12},{10.,519.8,82.12},1.98);
+            Rod(PasteCore,{10.,510.5,82.12},{10.,515.3,82.12},1.62);
+            Rod(Black,{10.,515.3,82.12},{10.,516.2,82.12},1.76);
+            // Finger flange ring at the rear of the barrel
+            Rod(ClearBarrel,{10.,519.65,82.12},{10.,520.05,82.12},3.10);
+            // Crisp black graduation tick marks along the top of the clear barrel
+            for(int T=0; T<9; ++T)
+            {
+                const double TY = 511.2 + T*0.92;
+                const bool Major = (T%4 == 0);
+                Part(Ink,{10.,TY,83.12},{Major ? .96 : .52, .11, .05});
+            }
+            // Sleek plunger rod + circular thumb-rest pad
+            Rod(Hub,{10.,516.2,82.12},{10.,523.8,82.12},.68);
+            Rod(Black,{10.,523.8,82.12},{10.,524.25,82.12},2.08);
+            // Anodized Luer-lock collar + tapered brushed-stainless dispensing needle tip
+            Rod(LuerAccent,{10.,509.2,82.12},{10.,510.2,82.12},1.18);
+            Rod(LuerAccent,{10.,508.8,82.12},{10.,509.2,82.12},.82);
+            Rod(NeedleSteel,{10.,507.5,82.12},{10.,508.8,82.12},.44);
+            Rod(NeedleSteel,{10.,506.4,82.12},{10.,507.5,82.12},.20);
             Group=Vectra::EquipIron;
             Part(Steel,{-16.,529.,80.8},{5.,26.,1.6});
             for (double Y:{522.,535.}) Part(Nickel,{-16.,Y,82.1},{4.,1.2,1.});
@@ -1491,6 +1780,9 @@ namespace
             Light({-146,-162,161},{1,.74f,.48f},1.02f,255,false,true);
             Light({-147,119,159},{.81f,.90f,1},1.24f,275,false,true);
             Light({-47,180,130},{1.f,.84f,.65f},1.07f,104,false,true);
+            // Subtle warm bounce fills around PC desk and kitchen under-cabinet counter.
+            Light({-8,-28,112},{1.f,.85f,.68f},.55f,210.f,false,true,42.f)->ComponentTags.Add(TEXT("ApartmentBounceLight"));
+            Light({-47,174,146},{1.f,.84f,.64f},.62f,150.f,false,true,36.f)->ComponentTags.Add(TEXT("ApartmentBounceLight"));
             Light({-211,472,194},{1,.91f,.79f},1.96f,415,false,true);
             Light({-188,674,172},{.71f,.84f,1},1.51f,315,false,true);
             // Soft unswitched moonlight floor so rooms stay readable with wall switches off.
@@ -1693,7 +1985,7 @@ void Vectra::SetPatioDoor(AActor* Rig, float Fraction)
 {
     if(Rig)
         if(auto* Panel = Rig->FindComponentByTag<USceneComponent>(PatioSliderTag))
-            Panel->SetRelativeLocation(FVector(0,-120.*FMath::Clamp(Fraction,0.f,1.f),0));
+            Panel->SetRelativeLocation(FVector(0,-108.*FMath::Clamp(Fraction,0.f,1.f),0));
 }
 
 void Vectra::SetDriverAtRest(AActor* Rig, bool AtRest)

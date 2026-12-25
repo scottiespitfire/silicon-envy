@@ -680,11 +680,12 @@ void Vectra::PlayThermalPrep(UWorld* World,bool bPaste,int32 Pads,bool bReduced)
     static uint32 Landing=0;
     const uint32 Serial=Manual && !bPaste ? Landing++ : 0u;
     // The recording is the hand picking up a syringe or peeling a liner.
-    // The material itself makes contact later, independently of the take.
-    const bool Recorded=PlayHardware(World,bPaste ? EHardware::Paste : EHardware::Pads,.25f);
+    // For manual paste dabs, synthesize a soft, subtle viscous paste-dispensing / gentle applicator sound
+    // rather than triggering a harsh burst on every dab.
+    const bool Recorded = (!bPaste || !Manual) && PlayHardware(World,bPaste ? EHardware::Paste : EHardware::Pads,.25f);
     const int32 Count=bReduced ? 1 : FMath::Clamp(Pads,1,8);
     TArray<int16> PCM;
-    PCM.SetNumZeroed(Manual ? WorkshopSampleRate/3 : WorkshopSampleRate);
+    PCM.SetNumZeroed(Manual ? WorkshopSampleRate/4 : WorkshopSampleRate);
     FRandomStream Hand(11735+Count+int32(Serial%127u)*71);
     const auto Contact=[&](float At,float Length,float Level,float Filter)
     {
@@ -700,12 +701,35 @@ void Vectra::PlayThermalPrep(UWorld* World,bool bPaste,int32 Pads,bool bReduced)
             PCM[Start+I]+=int16((Skin-Low)*Envelope*Level);
         }
     };
-    if (!Recorded && !bReduced) Contact(.003f,.15f,2780.f,.38f);
+    if (!Recorded && !bReduced && !bPaste) Contact(.003f,.15f,2780.f,.38f);
     if (bPaste)
     {
-        // A completed syringe hold already advanced the .88 s stroke by .65 s.
-        Contact(bReduced || Manual ? .003f : .167f,bReduced ? .094f : Manual ? .113f : .71f,3990.f,.105f);
-        Contact(bReduced ? .096f : Manual ? .224f : .874f,.073f,4620.f,.24f);
+        // Soft, subtle viscous thermal paste dispensing & gentle foam-applicator glide:
+        // 3-pole low-pass filtered warm micro-texture + soft sub-200 Hz viscous bead tone.
+        const float StartAt = (bReduced || Manual) ? .004f : .14f;
+        const float Dur = bReduced ? .11f : Manual ? .145f : .52f;
+        const int32 Start = int32(WorkshopSampleRate * StartAt);
+        const int32 N = FMath::Min(int32(Dur * WorkshopSampleRate), PCM.Num() - Start);
+        float Lp1 = 0.f, Lp2 = 0.f, Lp3 = 0.f;
+        float Phase = 0.f;
+        const float BaseHz = Hand.FRandRange(148.f, 178.f);
+        for (int32 I = 0; I < N; ++I)
+        {
+            const float U = float(I) / float(FMath::Max(1, N));
+            const float Attack = FMath::SmoothStep(0.f, 0.18f, U);
+            const float Release = 1.f - FMath::SmoothStep(0.32f, 1.f, U);
+            const float Env = Attack * Release;
+            const float Raw = Hand.FRandRange(-1.f, 1.f);
+            // Smooth 3-pole low-pass (~380 Hz) for creamy viscous glide without any static hiss
+            Lp1 += 0.055f * (Raw - Lp1);
+            Lp2 += 0.048f * (Lp1 - Lp2);
+            Lp3 += 0.042f * (Lp2 - Lp3);
+            const float Freq = BaseHz * (1.f - 0.24f * U);
+            Phase += 2.f * PI * Freq / float(WorkshopSampleRate);
+            const float BeadTone = FMath::Sin(Phase) * 0.28f;
+            const float Sample = (Lp3 * 2.4f + BeadTone) * Env * 1450.f;
+            PCM[Start + I] = int16(FMath::Clamp(int32(PCM[Start + I]) + FMath::RoundToInt(Sample), -32767, 32767));
+        }
     }
     else
     {
@@ -735,6 +759,42 @@ void Vectra::PlayThermalPrep(UWorld* World,bool bPaste,int32 Pads,bool bReduced)
         }
     }
     PlayWorkshopSamples(World,PCM,1,1.f);
+}
+
+void Vectra::PlayPlasticPeel(UWorld* World)
+{
+    if (!CanPlayWorkshopAudio(World) || FxGain(World)<=0.f) return;
+    // Crisp 0.40s protective plastic-film peel sound: initial corner lift + static-cling sheet zip + clean release.
+    const int32 Frames = int32(WorkshopSampleRate * 0.42f);
+    TArray<int16> PCM;
+    PCM.SetNumZeroed(Frames);
+    static uint32 PeelSeed = 0u;
+    FRandomStream Rng(49211 + int32((PeelSeed++) % 97u) * 53);
+    float Prev = 0.f, Bp = 0.f, Lp = 0.f;
+    float RipPhase = 0.f;
+    for (int32 I = 0; I < Frames; ++I)
+    {
+        const float T = float(I) / float(WorkshopSampleRate);
+        const float U = FMath::Clamp(T / 0.40f, 0.f, 1.f);
+        // Smooth peel envelope peaking through the diagonal pull and ending with a crisp release snap at 0.36s
+        const float BodyEnv = FMath::SmoothStep(0.f, 0.06f, U) * (1.f - FMath::SmoothStep(0.78f, 1.f, U));
+        const float ZipMod = 0.65f + 0.35f * FMath::Sin(RipPhase);
+        RipPhase += 2.f * PI * (48.f + 95.f * U) / float(WorkshopSampleRate);
+        const float White = Rng.FRandRange(-1.f, 1.f);
+        // Crisp band-passed plastic film sheen (high-pass minus gentle roll-off)
+        const float Hp = White - Prev * 0.86f;
+        Prev = White;
+        Bp += (0.28f + 0.22f * U) * (Hp - Bp);
+        Lp += 0.14f * (Bp - Lp);
+        const float Crinkle = (Bp - Lp) * BodyEnv * ZipMod;
+        // Subtle final release flick at the corner edge (~0.35s)
+        const float FlickT = T - 0.345f;
+        const float Flick = (FlickT > 0.f && FlickT < 0.045f)
+            ? FMath::Sin(FlickT * 2.f * PI * 1850.f) * FMath::Exp(-FlickT * 95.f) * 0.42f : 0.f;
+        const float Sample = (Crinkle * 3400.f + Flick * 2600.f);
+        PCM[I] = int16(FMath::Clamp(FMath::RoundToInt(Sample), -32767, 32767));
+    }
+    PlayWorkshopSamples(World, PCM, 1, 0.92f);
 }
 
 void Vectra::PlayUnpack(UWorld* World, int32 Item, bool bStowing)

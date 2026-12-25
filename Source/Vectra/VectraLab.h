@@ -60,6 +60,53 @@ public:
     virtual void DrawHUD() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+    // Editor-tunable visual polish controls for Cherry Hill Flats & smartphone.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Apartment Lighting", meta = (ClampMin = "0.5", ClampMax = "8.0"))
+    float SunSourceAngle = 2.65f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Apartment Lighting", meta = (ClampMin = "0.0", ClampMax = "0.25"))
+    float SunContactShadowLength = 0.085f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Apartment Lighting", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+    float ApartmentAOIntensity = 0.52f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Apartment Lighting", meta = (ClampMin = "5.0", ClampMax = "100.0"))
+    float ApartmentAORadius = 26.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Apartment Lighting", meta = (ClampMin = "0.0", ClampMax = "3.0"))
+    float BounceLightMultiplier = 1.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Apartment Lighting", meta = (ClampMin = "0.08", ClampMax = "1.2"))
+    float MonitorScreenBrightness = 0.32f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual Polish|Phone", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+    float PhoneScreenGlowIntensity = 1.35f;
+
+    // Relay benchmark silicon lottery, thermal/instability thresholds, and live 3D fan spin tuning.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "0.75", ClampMax = "1.0"))
+    float SiliconQualityMin = 0.88f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "1.0", ClampMax = "1.30"))
+    float SiliconQualityMax = 1.14f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "75.0", ClampMax = "95.0"))
+    float ThermalThrottleTempC = 88.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "80.0", ClampMax = "98.0"))
+    float ArtifactStartTempC = 92.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "85.0", ClampMax = "105.0"))
+    float InstabilityCrashTempC = 95.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "95.0", ClampMax = "115.0"))
+    float ScorchedVrmTempC = 102.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relay Benchmark|Tuning", meta = (ClampMin = "0.05", ClampMax = "2.0"))
+    float FanSpinDegreesPerRPM = 0.32f;
+
+    UFUNCTION(BlueprintCallable, Category = "Visual Polish")
+    void ApplyVisualPolish();
+
 private:
     friend class FVectraDrag;
     TSharedPtr<class FVectraDrag> Drag;
@@ -80,8 +127,47 @@ private:
     uint8 Prep[Vectra::BoardCount]{};
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> HeatPads;
     UPROPERTY() TObjectPtr<USceneComponent> ThermalPaste;
-    double ReflowUntil=-10., ConnectAt=-10.;
+    UPROPERTY() TObjectPtr<USceneComponent> CoolerPeelFilm;
+    UPROPERTY() TObjectPtr<USceneComponent> LiquidMetalSpillMesh;
+    UPROPERTY() TObjectPtr<USceneComponent> VrmScorchMesh;
+    UPROPERTY() TObjectPtr<AActor> BenchSparkLight;
+    double ReflowUntil=-10., ConnectAt=-10., FilmPeelAt=-10., OptimalStepPulseAt=-10., SparkFlashAt=-10., LastPasteSoundAt=-10.;
     int32 ReflowDesign=INDEX_NONE;
+    float ReflowLiveTempC=25.f;
+    bool bReflowHeatActive=false;
+    bool bReflowScorchTriggered=false;
+    FVector2D ToolSmoothedPixel=FVector2D(800.,450.);
+    FVector2D ToolVel=FVector2D::ZeroVector;
+    int32 LastHeldToolId=0;
+    uint16 DiePaintMask[Vectra::BoardCount]{};
+    float ChipReflowTempC[Vectra::BoardCount][9]{};
+    float PadAlignSum[Vectra::BoardCount]{};
+    uint8 PadAlignCount[Vectra::BoardCount]{};
+    FVector2D PlacedPadOffset[Vectra::BoardCount][8]{};
+    float PlacedPadYaw[Vectra::BoardCount][8]{};
+    float PlacedPadCov[Vectra::BoardCount][8]{};
+    bool PlacedPadOverhang[Vectra::BoardCount][8]{};
+    // 256x256 MS-Paint-style thermal paste / liquid metal canvas over GPU die + SMD collar.
+    static constexpr int32 PasteCanvasRes = 256;
+    TArray<uint8> PasteMask[Vectra::BoardCount];
+    TArray<uint8> PasteKindMask[Vectra::BoardCount]; // 0 = empty, 1 = std paste, 2 = liquid metal
+    UPROPERTY() TObjectPtr<UTexture2D> PasteCanvasTex;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PasteCanvasMat;
+    int32 PasteCanvasDesign = INDEX_NONE;
+    bool bPasteCanvasDirty = true;
+    bool bAlcoholEraser = false;
+    bool bHadPrevPasteUV = false;
+    FVector2D PrevPasteUV = FVector2D::ZeroVector;
+    void ClearPasteCanvas(int32 DesignIndex);
+    void FillPasteCanvas(int32 DesignIndex, bool bLiquidMetal);
+    void StampPasteCanvas(int32 DesignIndex, FVector2D FromUV, FVector2D ToUV, bool bLiquidMetal, bool bErase);
+    void RefreshPasteCanvasTexture(int32 DesignIndex);
+    void RecomputePadStats(int32 DesignIndex, int32 ChipCount);
+    Vectra::FAssemblyDefects AssemblyDefects[Vectra::BoardCount]{};
+    bool bAssemblyDefectsInit[Vectra::BoardCount]{};
+    Vectra::FAssemblyDefects CurrentAssemblyDefects(int32 DesignIndex=INDEX_NONE);
+    void ResetAssemblyDefects(int32 DesignIndex, bool bFreshBuild);
+    bool CoolerFilmBlocksDrag() const;
     bool PreparingBoard() const;
     bool NeedsStencil() const;
     bool bToolHeld=false, bDriverPicked=false;
@@ -254,6 +340,23 @@ private:
     bool bEvalPendingAfterRun=false;
     bool bBotChatEscConsumed=false;
     bool bBinnedDie=false;
+    float SiliconQuality[Vectra::BoardCount]{1.f,1.f,1.f};
+    bool bSiliconRolled[Vectra::BoardCount]{};
+    bool bInspectSilicon=false;
+    int32 LastSiliconJobIndex=INDEX_NONE;
+    Vectra::EBenchFailReason BenchFailState=Vectra::EBenchFailReason::None;
+    float BenchFailProgress=0.f;
+    float BenchFailTempC=0.f;
+    float BenchFailClockMHz=0.f;
+    FString BenchFailDetail;
+    bool bVrmScorched[Vectra::BoardCount]{};
+    int32 TuningDragSlider=INDEX_NONE;
+    float CurrentFanRPM=0.f;
+    Vectra::FBenchTuningConfig GetBenchTuningConfig() const;
+    float CurrentSiliconQuality(int32 DesignIndex=INDEX_NONE);
+    void RollSiliconQuality(int32 DesignIndex);
+    void ResetBenchFailure();
+    void TickLiveBenchmarkSafety();
     double DriverPer=.21;
     Vectra::FPersonalRecords PersonalRecords{};
     uint8 MasteryFlags=0;
@@ -295,6 +398,12 @@ private:
     FVector2D PartPointer = FVector2D::ZeroVector;
     void ToggleSettings();
     void CloseDecor(bool Apply);
+    void RenderDesktopCanvas(UCanvas* TargetCanvas, float Left, float Top, float Scale, float Dt, bool bInteractive,
+                             bool bInMouse = false, float InMX = -1000.f, float InMY = -1000.f, bool bInClick = false);
+    void RefreshMonitorScreen(bool bForce = false);
+    FString LastMonitorSignature;
+    double NextMonitorPaintAt = 0.;
+    bool bMonitorPaintedOnce = false;
     bool CanMoveTools() const;
     bool CanMoveItem(int32 Item) const;
     void StartToolMove(int32 Item=0);

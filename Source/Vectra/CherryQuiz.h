@@ -26,7 +26,7 @@ namespace Vectra::CherryQuiz
         {L"Home",L"What keeps mug rings off a table?",
             {L"Sieve",L"Whisk",L"Coaster"},2,L"A coaster catches drips."},
         {L"Hardware",L"How much memory in two 2 GB chips?",
-            {L"4 GB",L"2 GB",L"8 GB"},0,L"That's enough memory for Eli."},
+            {L"4 GB",L"2 GB",L"8 GB"},0,L"Two 2 GB modules make 4 GB total."},
 
         {L"Maryland",L"Which ocean meets Ocean City, MD?",
             {L"Pacific",L"Indian",L"Atlantic"},2,L"The boardwalk faces the Atlantic."},
@@ -47,7 +47,7 @@ namespace Vectra::CherryQuiz
         {L"Home",L"What makes soda fizz?",
             {L"CO2",L"Oxygen",L"Helium"},0,L"Open the can and CO2 bubbles out."},
         {L"Hardware",L"Which card needs an extra lead?",
-            {L"Eli's 4 GB",L"Nora's 8 GB",L"Both"},1,L"Eli's card runs on slot power."},
+            {L"4 GB card",L"8 GB card",L"Both"},1,L"The 4 GB card runs on slot power."},
 
         {L"Maryland",L"Which bay borders Annapolis?",
             {L"Hudson",L"Chesapeake",L"Monterey"},1,L"The Bay Bridge links both shores."},

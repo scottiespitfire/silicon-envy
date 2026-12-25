@@ -265,7 +265,7 @@ namespace VectraUI::Artwork
             D.Rounded(16,45.5,4,4,2,Swatch(0xDFC9FF),Swatch(0x9E85DA));
             D.Rounded(49,40.5,3,3,1.5,Lime,Lime);
         }
-        else
+        else if(App==10)
         {
             // SecondSpin: vinyl/turntable disc with warm cream rim and tonearm.
             const FTint CreamHi=Swatch(0xFFE8BC), CreamLo=Swatch(0xE8B46D), Groove=Swatch(0x0F2B28);
@@ -280,13 +280,25 @@ namespace VectraUI::Artwork
             D.Line(P(51.,28.),P(40.5,29.5),2.4,Snow);
             D.Rounded(44.5,12.5,6,6,3,Snow,Swatch(0xD8E6DF));
         }
+        else
+        {
+            // Cecil Pantry: crisp green tote bag with lime handle and check mark.
+            const FTint Spring=Swatch(0xC0ED9A), SpringLo=Swatch(0x7FC95E), Ink=Swatch(0x10241E);
+            D.Rounded(21.5,11.,21.,19.,9.5,Spring,SpringLo);
+            D.Rounded(25.5,15.,13.,14.,6.,Ink,Ink);
+            D.Rounded(12.,22.8,40.,31.,7.,FTint(0,0,0,.26f),FTint(0,0,0,.42f));
+            D.Rounded(12.,21.,40.,31.,7.,Spring,SpringLo);
+            D.Rounded(15.5,24.5,33.,24.,4.5,Swatch(0x18382F),Ink);
+            D.Line(P(23.5,37.),P(29.5,42.5),3.2,Spring);
+            D.Line(P(29.5,42.5),P(40.5,31.),3.2,Snow);
+        }
     }
 }
 
 void VectraUI::DrawAppIcon(UCanvas* Screen,int32 App,float X,float Y,float Size,float Scale)
 {
-    if(App<1 || App>10) return;
-    static Artwork::FStamp Cache[10][5];
+    if(App<1 || App>11) return;
+    static Artwork::FStamp Cache[11][5];
     // Group by role so a notification cannot evict the dock's smaller glyph.
     const int32 Role=Size<=26 ? 0 : Size<=28 ? 1 : Size<=34 ? 2 : Size<=44 ? 3 : 4;
     Cache[App-1][Role].Draw(Screen,X,Y,Size*Scale/64.,[App](Artwork::FDrawing& D){ Artwork::AppGlyph(D,App); });

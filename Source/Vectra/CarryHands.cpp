@@ -261,10 +261,10 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     case EHandGrip::BoxCradle:
     {
         ShowL = ShowR = true;
-        const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 0.8 : 15.5, 11.5, 22.0);
-        const double HZ = FMath::Clamp(Half.Z > 0.5 ? Half.Z * 0.52 : 3.2, 1.5, 7.5);
-        PosL = FVector(FMath::Max(24., Anchor.X - 4.0), Anchor.Y - HY + Sway, Anchor.Z - HZ + Bob);
-        PosR = FVector(FMath::Max(24., Anchor.X - 4.0), Anchor.Y + HY + Sway, Anchor.Z - HZ + Bob);
+        const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 2.4 : 17.5, 13.0, 24.0);
+        const double HZ = FMath::Clamp(Half.Z > 0.5 ? Half.Z * 0.58 + 0.6 : 3.8, 2.0, 8.2);
+        PosL = FVector(FMath::Max(24., Anchor.X - 3.6), Anchor.Y - HY + Sway, Anchor.Z - HZ + Bob);
+        PosR = FVector(FMath::Max(24., Anchor.X - 3.6), Anchor.Y + HY + Sway, Anchor.Z - HZ + Bob);
         RotL = FRotator(14.f, 18.f, -26.f);
         RotR = FRotator(14.f, -18.f, 26.f);
         OpenL = OpenR = 0.42f;
@@ -273,10 +273,10 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     case EHandGrip::FlatTray:
     {
         ShowL = ShowR = true;
-        const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 0.6 : 15.2, 11.0, 19.5);
-        const double HX = FMath::Clamp(Anchor.X - Half.X * 0.20, 22.0, 42.0);
-        PosL = FVector(HX, Anchor.Y - HY + Sway, Anchor.Z - 0.8 + Bob);
-        PosR = FVector(HX, Anchor.Y + HY + Sway, Anchor.Z - 0.8 + Bob);
+        const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 2.2 : 17.2, 12.8, 22.0);
+        const double HX = FMath::Clamp(Anchor.X - Half.X * 0.22, 22.0, 42.0);
+        PosL = FVector(HX, Anchor.Y - HY + Sway, Anchor.Z - 2.2 + Bob);
+        PosR = FVector(HX, Anchor.Y + HY + Sway, Anchor.Z - 2.2 + Bob);
         RotL = FRotator(4.f, 10.f, -12.f);
         RotR = FRotator(4.f, -10.f, 12.f);
         OpenL = OpenR = 0.52f;
@@ -285,8 +285,8 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     case EHandGrip::HandleRight:
     {
         ShowR = true;
-        const double HY = FMath::Max(2.0, Half.Y * 0.65);
-        PosR = FVector(FMath::Max(20., Anchor.X - 2.0), Anchor.Y + HY + Sway, Anchor.Z - 1.2 + Bob);
+        const double HY = FMath::Max(3.4, Half.Y * 0.78 + 1.2);
+        PosR = FVector(FMath::Max(20., Anchor.X - 2.2), Anchor.Y + HY + Sway, Anchor.Z - 1.4 + Bob);
         RotR = FRotator(6.f, -22.f, 10.f);
         OpenR = 0.12f;
         break;
@@ -294,7 +294,7 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     case EHandGrip::PinchRight:
     {
         ShowR = true;
-        PosR = FVector(FMath::Max(19., Anchor.X - 1.5), Anchor.Y + FMath::Max(1.8, Half.Y * 0.55) + Sway, Anchor.Z - 0.6 + Bob);
+        PosR = FVector(FMath::Max(19., Anchor.X - 1.6), Anchor.Y + FMath::Max(3.0, Half.Y * 0.72 + 1.1) + Sway, Anchor.Z - 0.8 + Bob);
         RotR = FRotator(10.f, -26.f, 16.f);
         OpenR = 0.22f;
         break;
@@ -315,7 +315,7 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     case EHandGrip::BallRight:
     {
         ShowR = true;
-        PosR = FVector(FMath::Max(24., Anchor.X - 3.5), Anchor.Y + 8.5 + Sway, Anchor.Z - 3.0 + Bob);
+        PosR = FVector(FMath::Max(24., Anchor.X - 3.2), Anchor.Y + 12.2 + Sway, Anchor.Z - 2.4 + Bob);
         RotR = FRotator(12.f, -28.f, 22.f);
         OpenR = 0.62f;
         break;

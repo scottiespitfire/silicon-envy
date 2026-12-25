@@ -9,6 +9,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
 #include "Misc/DateTime.h"
@@ -443,7 +444,23 @@ namespace Vectra::CompanyFiles
         {
             auto SerializeTune=[&](FGpuTuning& T)
             {
-                Ar << T.ClockOffsetSteps << T.PowerLimitPct << T.FanCurveSteps << T.Cooling;
+                Ar << T.ClockOffsetSteps << T.PowerLimitPct << T.FanCurveSteps;
+                if (Ar.IsSaving())
+                {
+                    // Pack MemClockSteps (-4..+10) into upper bits of Cooling byte while keeping
+                    // MemClockSteps==0 bit-identical (0 or 1) for V30/V31 save compatibility.
+                    const uint8 EncMem=(T.MemClockSteps==0) ? 0u : uint8(FMath::Clamp(int32(T.MemClockSteps)+5,1,15));
+                    uint8 Packed=uint8((T.Cooling & 1u) | (EncMem << 1));
+                    Ar << Packed;
+                }
+                else
+                {
+                    uint8 Packed=0;
+                    Ar << Packed;
+                    const uint8 EncMem=Packed >> 1;
+                    T.Cooling=Packed & 1u;
+                    T.MemClockSteps=(EncMem==0) ? 0 : (EncMem<=15 ? int8_t(int32(EncMem)-5) : int8_t(99));
+                }
             };
             SerializeTune(S.Work.ActiveTuning);
             SerializeTune(S.Work.LastPassingTuning);
@@ -523,10 +540,25 @@ namespace Vectra::CompanyFiles
     {
 #if PLATFORM_WINDOWS
         // Keep the previous file in place until Windows commits a same-directory rename.
+        // Retry briefly on transient AV/indexer sharing violations.
         const FString From = Disk.ConvertToAbsolutePathForExternalAppForWrite(*Temp);
         const FString To = Disk.ConvertToAbsolutePathForExternalAppForWrite(*Name);
-        return ::MoveFileExW(TCHAR_TO_WCHAR(*From), TCHAR_TO_WCHAR(*To),
-                             (bReplace ? MOVEFILE_REPLACE_EXISTING : 0) | MOVEFILE_WRITE_THROUGH) != 0;
+        const DWORD MoveFlags = (bReplace ? MOVEFILE_REPLACE_EXISTING : 0) | MOVEFILE_WRITE_THROUGH;
+        for (int32 Attempt = 0; Attempt < 6; ++Attempt)
+        {
+            if (::MoveFileExW(TCHAR_TO_WCHAR(*From), TCHAR_TO_WCHAR(*To), MoveFlags) != 0)
+                return true;
+            const DWORD Err = ::GetLastError();
+            if ((Err == ERROR_SHARING_VIOLATION || Err == ERROR_ACCESS_DENIED) && Attempt < 5)
+            {
+                FPlatformProcess::Sleep(0.015f);
+                continue;
+            }
+            UE_LOG(LogTemp, Error, TEXT("VectraSave: MoveFileExW failed '%s' -> '%s' (Win32Error=%u, Replace=%d)"),
+                *From, *To, uint32(Err), bReplace ? 1 : 0);
+            return false;
+        }
+        return false;
 #else
         return IFileManager::Get().Move(*Name, *Temp, bReplace);
 #endif
@@ -536,17 +568,44 @@ namespace Vectra::CompanyFiles
                        const TArray<uint8>& Bytes, const FCompanySave& Value, bool bReplace)
     {
         const FString Temp = Name + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
+        const FString AbsName = Disk.ConvertToAbsolutePathForExternalAppForWrite(*Name);
+        const FString AbsTemp = Disk.ConvertToAbsolutePathForExternalAppForWrite(*Temp);
         TUniquePtr<IFileHandle> File(Disk.OpenWrite(*Temp));
-        if (!File) return false;
+        if (!File)
+        {
+#if PLATFORM_WINDOWS
+            const uint32 WinErr = uint32(::GetLastError());
+            UE_LOG(LogTemp, Error, TEXT("VectraSave: Failed to open temp file '%s' for target '%s' (Win32Error=%u)"),
+                *AbsTemp, *AbsName, WinErr);
+#else
+            UE_LOG(LogTemp, Error, TEXT("VectraSave: Failed to open temp file '%s' for target '%s'"), *AbsTemp, *AbsName);
+#endif
+            return false;
+        }
         const bool Written = File->Write(Bytes.GetData(), Bytes.Num()) && File->Flush(true);
         File.Reset();
+        if (!Written)
+        {
+            UE_LOG(LogTemp, Error, TEXT("VectraSave: Write/Flush failed on '%s' (%d bytes, target '%s')"),
+                *AbsTemp, Bytes.Num(), *AbsName);
+            Disk.DeleteFile(*Temp);
+            return false;
+        }
 
         FCompanySave Check;
         FRecordBytes Raw;
-        if (Written && ReadRecord(Disk, Temp, Slot, Check, &Raw) == ERead::Good && Raw.Bytes == Bytes &&
+        const ERead ReadStatus = ReadRecord(Disk, Temp, Slot, Check, &Raw);
+        const bool FieldsMatch = (ReadStatus == ERead::Good && Raw.Bytes == Bytes &&
             Check.State == Value.State && Check.ReadMail == Value.ReadMail && Check.HomeBits == Value.HomeBits &&
-            Check.Work == Value.Work && Check.Fasteners == Value.Fasteners && Flags(Check) == Flags(Value) && Check.SavedUtc == Value.SavedUtc &&
-            Publish(Disk, Temp, Name, bReplace)) return true;
+            Check.Work == Value.Work && Check.Fasteners == Value.Fasteners && Flags(Check) == Flags(Value) && Check.SavedUtc == Value.SavedUtc);
+        if (FieldsMatch && Publish(Disk, Temp, Name, bReplace))
+            return true;
+        if (!FieldsMatch)
+        {
+            UE_LOG(LogTemp, Error, TEXT("VectraSave: Readback verification mismatch on '%s' (ReadStatus=%d, BytesMatch=%d, StateMatch=%d, WorkMatch=%d)"),
+                *AbsName, int32(ReadStatus), Raw.Bytes == Bytes ? 1 : 0,
+                Check.State == Value.State ? 1 : 0, Check.Work == Value.Work ? 1 : 0);
+        }
         Disk.DeleteFile(*Temp);
         return false;
     }
@@ -594,45 +653,114 @@ bool Vectra::SaveCompany(int32 Slot, const FCompanySave& Save, const FCompanySav
                          ESaveStatus ExpectedStatus)
 {
     using namespace CompanyFiles;
-    if (Slot < 0 || Slot >= 3 || !Valid(Save)) return false;
-    UE::TScopeLock<FCriticalSection> Lock(Access);
-    auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+    if (Slot < 0 || Slot >= 3)
+    {
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Invalid slot index %d"), Slot);
+        return false;
+    }
     const FString Name = SlotPath(Slot);
-    if (!Disk.CreateDirectoryTree(*FPaths::GetPath(Name))) return false;
+    auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+    const FString AbsName = Disk.ConvertToAbsolutePathForExternalAppForWrite(*Name);
+    if (!Valid(Save))
+    {
+        FCompanySimulation Candidate;
+        const bool bStateOk = Candidate.Restore(Save.State) && Candidate.Snapshot() == Save.State;
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Valid(Save) failed for '%s' (StateOk=%d, MasteryOk=%d, PizzaOk=%d, HomeBitsOk=%d)"),
+            *AbsName, bStateOk ? 1 : 0, Save.Work.ValidMastery() ? 1 : 0,
+            Save.Work.ValidPizzaPose() ? 1 : 0, FHomeControls::Valid(Save.HomeBits) ? 1 : 0);
+        return false;
+    }
+    UE::TScopeLock<FCriticalSection> Lock(Access);
+    const FString Dir = FPaths::GetPath(Name);
+    if (!Disk.CreateDirectoryTree(*Dir))
+    {
+#if PLATFORM_WINDOWS
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: CreateDirectoryTree failed for '%s' (target '%s', Win32Error=%u)"),
+            *Dir, *AbsName, uint32(::GetLastError()));
+#else
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: CreateDirectoryTree failed for '%s' (target '%s')"), *Dir, *AbsName);
+#endif
+        return false;
+    }
     // Hold an exclusive sibling handle across comparison, backup and replacement.
-    // A crash releases it automatically. Its contents have no meaning.
-    TUniquePtr<IFileHandle> Guard(Disk.OpenWrite(*(Name+TEXT(".lock")),false,false));
-    if (!Guard) return false;
+    // Retry briefly on Windows in case AV/indexer transiently touches the lock file.
+    const FString LockPath = Name + TEXT(".lock");
+    TUniquePtr<IFileHandle> Guard;
+    for (int32 Attempt = 0; Attempt < 6; ++Attempt)
+    {
+        Guard.Reset(Disk.OpenWrite(*LockPath, false, false));
+        if (Guard) break;
+        if (Attempt < 5) FPlatformProcess::Sleep(0.015f);
+    }
+    if (!Guard)
+    {
+#if PLATFORM_WINDOWS
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Lock file busy/denied '%s' (target '%s', Win32Error=%u)"),
+            *Disk.ConvertToAbsolutePathForExternalAppForWrite(*LockPath), *AbsName, uint32(::GetLastError()));
+#else
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Lock file busy/denied '%s' (target '%s')"), *LockPath, *AbsName);
+#endif
+        return false;
+    }
 
     // Only a verified primary can replace the backup. A caller may explicitly
     // replace a corrupt file, but a transient I/O failure must leave it alone.
     FCompanySave Previous;
     FRecordBytes Source;
     const auto Main = ReadRecord(Disk, Name, Slot, Previous, &Source);
-    if (Main == ERead::Unreadable) return false;
+    if (Main == ERead::Unreadable)
+    {
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Existing primary save unreadable at '%s'"), *AbsName);
+        return false;
+    }
     ESaveStatus Found=ESaveStatus::Valid;
     if (Main!=ERead::Good)
     {
         const auto Backup=ReadRecord(Disk,Name+TEXT(".bak"),Slot,Previous,&Source);
-        if (Backup==ERead::Unreadable) return false;
+        if (Backup==ERead::Unreadable)
+        {
+            UE_LOG(LogTemp, Error, TEXT("VectraSave: Existing backup save unreadable at '%s.bak'"), *AbsName);
+            return false;
+        }
         Found=Backup==ERead::Good ? ESaveStatus::Recovered :
             Main==ERead::Missing && Backup==ERead::Missing ? ESaveStatus::Empty : ESaveStatus::Invalid;
     }
     if (Expected)
     {
         const FCompanySave& Prior=Previous;
-        if (Found!=ExpectedStatus) return false;
+        if (Found!=ExpectedStatus)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("VectraSave: Optimistic status mismatch at '%s' (Found=%d, Expected=%d)"),
+                *AbsName, int32(Found), int32(ExpectedStatus));
+            return false;
+        }
         if (Found==ESaveStatus::Valid || Found==ESaveStatus::Recovered)
             if (Prior.State!=Expected->State || Prior.SavedUtc!=Expected->SavedUtc ||
-                Prior.Work!=Expected->Work || Prior.ReadMail!=Expected->ReadMail || Prior.HomeBits!=Expected->HomeBits || Prior.Fasteners!=Expected->Fasteners || Flags(Prior)!=Flags(*Expected)) return false;
+                Prior.Work!=Expected->Work || Prior.ReadMail!=Expected->ReadMail || Prior.HomeBits!=Expected->HomeBits || Prior.Fasteners!=Expected->Fasteners || Flags(Prior)!=Flags(*Expected))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("VectraSave: Optimistic content mismatch at '%s' (another copy modified the slot)"), *AbsName);
+                return false;
+            }
     }
-    if ((Source.Version >= 3 && Source.Version < FileVersion) && !ArchiveLegacy(Disk,Name+FString::Printf(TEXT(".v%u"),Source.Version),Slot,Source,Previous)) return false;
+    if ((Source.Version >= 3 && Source.Version < FileVersion) && !ArchiveLegacy(Disk,Name+FString::Printf(TEXT(".v%u"),Source.Version),Slot,Source,Previous))
+    {
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: ArchiveLegacy failed for '%s.v%u'"), *AbsName, Source.Version);
+        return false;
+    }
     const FString BackupName=Name+TEXT(".bak");
     FCompanySave OldBackup;
     const bool Retiring=Main==ERead::Good && ReadRecord(Disk,BackupName,Slot,OldBackup)==ERead::Good &&
         OldBackup.Work.Album.Count>0;
-    if (Main==ERead::Good && !Commit(Disk,BackupName,Slot,Previous)) return false;
-    if (!Commit(Disk,Name,Slot,Save)) return false;
+    if (Main==ERead::Good && !Commit(Disk,BackupName,Slot,Previous))
+    {
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Backup commit failed for '%s.bak'"), *AbsName);
+        return false;
+    }
+    if (!Commit(Disk,Name,Slot,Save))
+    {
+        UE_LOG(LogTemp, Error, TEXT("VectraSave: Primary commit failed for '%s'"), *AbsName);
+        return false;
+    }
     // Still under both locks. Only a superseded, verified backup can retire
     // frames, and both newly committed generations must keep their references.
     if (Retiring) RetireFilm(Slot,OldBackup.Work.Album,Previous.Work.Album,Save.Work.Album);

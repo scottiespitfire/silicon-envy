@@ -454,7 +454,7 @@ void AVectraLab::TestStarter()
     };
     Check(6.37f,TEXT("empty workshop and physical printer absent"),[this,&Sim,MatchesPurchase](){
         return bWorkshopApp && !Sim.Equipment().Count() && !Walker->bHasBench &&
-            Sim.GroceryBudget()==136 && MatchesPurchase(0);
+            Sim.GroceryBudget()==226 && MatchesPurchase(0);
     });
     Shot(6.46f,TEXT("StarterWorkshop.png"));
     for(int32 Item=0;Item<EquipmentCount;++Item)
@@ -700,7 +700,7 @@ void AVectraLab::TestStarter()
     Click(7.51f,1284,712);
     Check(7.86f,TEXT("Eli checkout reserves the next kit"),[this,&Sim](){
         return bOrdersTab && Sim.Kit()==EKit::Ordered && Sim.Cash()==435 &&
-            Sim.PartsReserve()==299 && Sim.GroceryBudget()==136;
+            Sim.PartsReserve()==209 && Sim.GroceryBudget()==226;
     });
     Key(8.03f,EKeys::Escape);
     At(8.48f,[&Sim](){Sim.Advance(FCompanySimulation::DeliverySeconds);});
@@ -1289,7 +1289,7 @@ void AVectraLab::TestStarter()
     });
     Check(49.04f,TEXT("Eli passes before any payout"),[this,&Sim](){
         return View==EView::Test && Sim.MeetsSpec() && Sim.GetOrder().Lab.LastScore()==8400 &&
-            Sim.ProjectedProfit(0)==44 && Sim.Cash()==435 && !Sim.WasTested(1) &&
+            Sim.ProjectedProfit(0)==84 && Sim.Cash()==435 && !Sim.WasTested(1) &&
             Sim.Dispatch()==EDispatch::Bench && !Sim.PairUnlocked();
     });
     if(Rooms)
@@ -1368,7 +1368,7 @@ void AVectraLab::TestStarter()
         });
         At(67.48f,[&Sim](){Sim.Advance(10.);});
         Check(67.92f,TEXT("collect one payment for the moved card"),[&Sim](){
-            return Sim.Dispatch()==EDispatch::Collected && Sim.Cash()==584 && Sim.Statement().Orders==1;
+            return Sim.Dispatch()==EDispatch::Collected && Sim.Cash()==624 && Sim.Statement().Orders==1;
         });
         ReadbackDelay+=18.98f;
     }
@@ -1384,7 +1384,7 @@ void AVectraLab::TestStarter()
             Sim.Advance(60.f);
             if (!Sim.BuyerTesting() || Sim.CanBeginNextOrder() || Sim.FirstApproved() || Sim.LatestApproval().GB) return false;
             Sim.Advance(60.f);
-            if (!Sim.FirstApproved() || !Sim.CanBeginNextOrder() || Sim.Cash()!=584) return false;
+            if (!Sim.FirstApproved() || !Sim.CanBeginNextOrder() || Sim.Cash()!=624) return false;
             SetView(EView::Desk);
             return true;
         };
@@ -1395,21 +1395,21 @@ void AVectraLab::TestStarter()
     Key(50.30f,EKeys::Three);
     Check(50.76f,TEXT("one payout and one open referral"),[this,&Sim](){
         return View==EView::Desk && bOrdersTab && Sim.CanBeginNextOrder() &&
-            Sim.Cash()==584 && Sim.Statement().Orders==1 && Sim.NextBoard().MemoryGB==8;
+            Sim.Cash()==624 && Sim.Statement().Orders==1 && Sim.NextBoard().MemoryGB==8;
     });
     Shot(50.86f,TEXT("StarterReferral.png"));
     Click(51.20f,1250,664);
     Click(51.45f,1250,704);
     Check(51.87f,TEXT("a double click cannot accept the offer"),[this,&Sim](){
         return View==EView::Desk && bMailOpen && InboxRow==0 && (ReadMail&8) &&
-            Sim.CanBeginNextOrder() && Sim.Cash()==584;
+            Sim.CanBeginNextOrder() && Sim.Cash()==624;
     });
     Shot(51.99f,TEXT("StarterNora.png"));
     Click(52.30f,1250,704);
     At(52.94f,[this,&Sim,Passed](){
         const auto PrepareNora=[&](){
             if (View!=EView::Desk || !bSupplierTab || Sim.JobIndex()!=1 || !Sim.Starter() ||
-                Sim.Cash()!=584 || Sim.Required(2)!=4 || Sim.CartTotal()!=0 || Sim.Kit()!=EKit::Empty ||
+                Sim.Cash()!=624 || Sim.Required(2)!=4 || Sim.CartTotal()!=0 || Sim.Kit()!=EKit::Empty ||
                 Sim.CanBeginNextOrder() || bRigConnected || IsSecured()) return false;
             UE_LOG(LogTemp,Display,TEXT("VECTRA_FIRST_REFERRAL_PASS"));
             FCompanySave NewSlot, Restored;

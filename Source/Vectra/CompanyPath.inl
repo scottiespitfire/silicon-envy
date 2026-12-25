@@ -9,7 +9,8 @@ const bool ReviewMail=Sim.CanBeginNextOrder() || !Purchased || HasReply;
 auto Destination=[&](int32 Row)
 {
     const int32 GBSize=Sim.JobBoard(Row).MemoryGB;
-    return FString(GBSize==4 ? TEXT("Eli") : GBSize==8 ? TEXT("Nora") : TEXT("Northline"));
+    return FString(GBSize==4 ? TEXT("Eli") : GBSize==8 ? TEXT("Nora") :
+        (Delivered>=2 || Row<=Delivered) ? TEXT("Maya (Northline)") : TEXT("Retail partner"));
 };
 ResearchUI.Rect(116,264,870,490,StudioPanel);
 ResearchUI.Type(TEXT("CUSTOMER APPROVALS"),146,302,21,StudioWhite,700);
@@ -30,7 +31,7 @@ for(int32 I=0;I<PlanCount;++I)
     ResearchUI.Type(Digits(PathBoard.Score)+TEXT(" pts"),710,RowY,20,InkColor,500,1);
     ResearchUI.Type(Money(FTerms::Profit(PathBoard))+TEXT(" margin"),944,RowY,20,InkColor,500,1,199);
 }
-ResearchUI.Body(TEXT("Reference scores and margins use the standard parts list."),146,723,19,StudioMuted,0,792);
+ResearchUI.Body(TEXT("Roadmap:  Apartment  →  Garage  →  Warehouse  →  Campus  →  Mega Corp"),146,723,18,StudioMuted,0,792);
 ResearchUI.Rect(1010,264,468,490,StudioPanel);
 ResearchUI.Type(PairsReady ? TEXT("PARTNER PRODUCTION") : TEXT("NEXT DELIVERY"),1040,302,20,StudioLime);
 const auto& BoardGoal=Sim.JobBoard(PlanTarget);
@@ -58,7 +59,7 @@ else
         ResearchUI.Body(TEXT("OC Champion bonus: +$60 ($230 total)"),1040,518,16,StudioLime,0,405);
 }
 ResearchUI.Rect(1040,534,408,1,StudioRule);
-ResearchUI.Body(PairsReady ? TEXT("Jon covers the initial cost.") : TEXT("Approval unlocks"),1040,570,21,StudioMuted,0,405);
+ResearchUI.Body(PairsReady ? TEXT("Jon covers the initial cost.") : TEXT("1 active order at a time — approval unlocks"),1040,570,21,StudioMuted,0,405);
 ResearchUI.Type(PairsReady ? Money(Financed.Fee)+TEXT(" fee per financed pair") :
     PlanTarget+1<PlanCount ? Destination(PlanTarget+1)+TEXT("  /  ")+GB(Sim.JobBoard(PlanTarget+1).MemoryGB)
     : FString(TEXT("Partner production")),1040,607,23,StudioWhite,600,0,405);

@@ -111,8 +111,8 @@ struct FObservatory
         }
         if(Target<=2)
         {
-            const bool Moon=Target==0, Rings=Target==1;
-            const double Radius=(Moon ? 195. : Rings ? 108. : 138.)*K;
+            const bool Moon=Target==0, ShowRings=Target==1;
+            const double Radius=(Moon ? 195. : ShowRings ? 108. : 138.)*K;
             const auto OnBody=[&](double X,double Y){return Center+FVector2D(X,Y)*Radius;};
             const auto RingArc=[&](int Half){
                 for(int Band=0;Band<18;++Band)
@@ -128,7 +128,7 @@ struct FObservatory
                         Field.Beam(Node((Half+I/64.)*UE_DOUBLE_PI),Node((Half+(I+1)/64.)*UE_DOUBLE_PI),.018*Radius,Hue,Hue);
                 }
             };
-            if(Rings) RingArc(1);
+            if(ShowRings) RingArc(1);
             const double PhaseAngle=Moon ? (T.Day-1)%28*UE_DOUBLE_PI/14.+.64 : .69;
             const double SunX=-.92*FMath::Sin(PhaseAngle),SunZ=.92*FMath::Cos(PhaseAngle);
             const auto Light=[&](double X,double Y){
@@ -137,7 +137,7 @@ struct FObservatory
             };
             const auto Color=[&](double X,double Y){
                 const float Stripes=float(.64+.14*FMath::Sin(27.*Y+.88*FMath::Sin(6.*X+4.*Y))+.06*FMath::Cos(111.*Y));
-                const FLinearColor Hue=Moon ? FLinearColor(.58f,.56f,.53f) : Rings ?
+                const FLinearColor Hue=Moon ? FLinearColor(.58f,.56f,.53f) : ShowRings ?
                     FLinearColor(.85f,.41f,.12f)*Stripes : FLinearColor(.13f,.57f,.97f)*Stripes;
                 return Hue*Light(X,Y);
             };
@@ -167,7 +167,7 @@ struct FObservatory
                     Field.Disc(OnBody(X,Y),W,W,Base*(I<19 ? .44f : .57f),Base,14);
                 }
             }
-            if(Rings) RingArc(0);
+            if(ShowRings) RingArc(0);
             if(Target==2) Field.Disc(Point(225,-98),14*K,14*K,FLinearColor(.97f,.87f,.73f),Haze,28);
         }
         else
