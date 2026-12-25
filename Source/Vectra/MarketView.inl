@@ -1,0 +1,313 @@
+const int32 ResearchTier=Vectra::VisualTier(Sim);
+const bool ResearchHot=Over(546,54,282,46);
+if ((Click && ResearchHot) || Pressed(EKeys::R) || (VisualStudy && Pressed(EKeys::BackSpace)))
+{
+    bCashStatement=false;
+    VisualStudy=VisualStudy ? 0 : FMath::Max(1,ResearchTier);
+    Cue(VisualStudy ? Vectra::UiOpen : Vectra::UiBack);
+}
+const FStudioUI ResearchUI(Canvas,Left,Top,Scale);
+ResearchUI.Chip(546,54,282,46,ResearchHot ? StudioRule : StudioPanel,7);
+ResearchUI.Type(VisualStudy ? FString(TEXT("R   COMPANY VALUE")) :
+    TEXT("R   RESEARCH   ")+Digits(ResearchTier)+TEXT("/3"),687,77,21,StudioLime,600,.5f);
+const bool CashHot=Over(842,54,278,46);
+if ((CashHot && Click) || Pressed(EKeys::L) || (bCashStatement && Pressed(EKeys::BackSpace)))
+{
+    bCashStatement=!bCashStatement;
+    VisualStudy=0;
+    Cue(bCashStatement ? Vectra::UiOpen : Vectra::UiBack);
+}
+ResearchUI.Chip(842,54,278,46,CashHot ? StudioRule : StudioPanel,7);
+ResearchUI.Type(bCashStatement ? TEXT("L   COMPANY VALUE") : TEXT("L   CASH FLOW"),981,77,21,StudioLime,600,.5f);
+if (bCashStatement)
+{
+    const auto Ledger=Sim.Statement();
+    const auto& U=ResearchUI;
+    U.Rect(80,109,1440,685,StudioPanel);
+    U.Type(TEXT("Cash flow"),128,168,42,StudioWhite,700);
+    U.Type(TEXT("SINCE OPENING"),1472,161,20,StudioMuted,600,1.f);
+    U.Type(FString::Printf(TEXT("%s    /    %d paid order%s    /    %d card%s sold"),*MakerName,
+        Ledger.Orders,Ledger.Orders==1 ? TEXT("") : TEXT("s"),Ledger.Units,Ledger.Units==1 ? TEXT("") : TEXT("s")),
+        129,215,22,StudioMuted,500,0.f,1270.f);
+    const auto Row=[&](float X,float Y,const TCHAR* Label,int32 Amount,bool Emphasis=false)
+    {
+        const auto Color=Emphasis ? StudioLime : StudioWhite;
+        U.Type(Label,X,Y,Emphasis ? 26.f : 22.f,Color,Emphasis ? 700 : 500,0.f,377.f);
+        U.Type((Amount<0 ? FString(TEXT("-")) : FString())+Money(FMath::Abs(Amount)),
+            X+594,Y,Emphasis ? 28.f : 23.f,Color,Emphasis ? 700 : 500,1.f,208.f);
+    };
+    U.Line(129,254,1471,254,StudioRule);
+    U.Line(800,289,800,612,StudioRule);
+    U.Type(TEXT("SALES"),129,300,20,StudioMuted);
+    U.Type(TEXT("CASH BALANCE"),872,300,20,StudioMuted);
+    Row(129,355,TEXT("Customer payments"),Ledger.Revenue);
+    Row(129,405,TEXT("Parts and production"),-Ledger.CostOfSales);
+    Row(129,455,TEXT("Financing fees"),-Ledger.Fees);
+    U.Line(129,543,723,543,StudioRule);
+    Row(129,586,TEXT("Profit on sales"),Ledger.Profit,true);
+    Row(872,345,TEXT("Starting cash"),Ledger.Opening);
+    Row(872,386,TEXT("Profit on sales"),Ledger.Profit);
+    Row(872,427,TEXT("Workshop equipment"),-Ledger.Equipment);
+    Row(872,468,TEXT("Household supplies"),-Ledger.Household);
+    Row(872,509,TEXT("Unfinished orders"),-Ledger.InProgress);
+    U.Line(872,543,1466,543,StudioRule);
+    Row(872,586,TEXT("Cash on hand"),Ledger.Balance,true);
+    U.Rect(125,646,1349,114,Graphite);
+    U.Rect(125,646,4,114,StudioLime);
+    U.Type(Money(Sim.GroceryBudget())+TEXT(" available for household supplies"),155,683,24,StudioWhite);
+    U.Type(Ledger.InProgress ? TEXT("Paid parts and production stay under unfinished orders until you collect payment.") :
+        Ledger.Fees ? TEXT("On financed orders, Jon covers production and deducts his fee when you collect.") :
+        TEXT("Your supply budget leaves enough cash for the remaining tools and required parts."),
+        155,725,20,StudioMuted,500,0.f,1260.f);
+    return;
+}
+if (VisualStudy)
+{
+#include "VisualStudy.inl"
+    return;
+}
+
+// A private estimate changes only on company events. The price at the
+// left edge of a time window is the last value known at or before it.
+const double Now=Sim.ElapsedSeconds();
+const int32 Events=Sim.ValueCount();
+const int32 Valuation=Sim.CompanyValue();
+const FLinearColor ChartWell=Graphite, CardFill=SurfaceUI;
+const FLinearColor Grid=Hairline, ChartMuted=MutedUI;
+const FLinearColor LiveFill=Swatch(0x23332B);
+{
+    FCanvasFill MktChrome(160);
+    MktChrome.SoftRect(Left+79.f*Scale,Top+108.f*Scale,1442.f*Scale,687.f*Scale,10.f*Scale,StudioRule.CopyWithNewOpacity(.92f));
+    MktChrome.SoftRect(Left+80.f*Scale,Top+109.f*Scale,1440.f*Scale,685.f*Scale,9.f*Scale,ChartWell);
+    MktChrome.SoftRect(Left+104.f*Scale,Top+109.5f*Scale,1392.f*Scale,1.5f*Scale,.75f*Scale,StudioWhite.CopyWithNewOpacity(.14f));
+    MktChrome.Flush(Canvas);
+}
+const auto AtTime=[&](double When)
+{
+    int32 Index=Events-1;
+    while (Index>0 && Sim.ValueTimeAt(Index)>When) --Index;
+    return Index;
+};
+const auto DeltaMoney=[](int32 N)
+{
+    return (N>0 ? TEXT("+") : N<0 ? TEXT("-") : TEXT(""))+Money(FMath::Abs(N));
+};
+const auto DateTime=[](double When)
+{
+    const auto Stamp=Vectra::WorldTime(When);
+    return Stamp.CalendarDate()+TEXT("   ")+Stamp.ClockText();
+};
+
+// Time ranges follow the calendar, while history is saved in real seconds.
+constexpr double HourSpan=60.*Vectra::SecondsPerMinute;
+constexpr double RangeWindow[]={0.,HourSpan,4.*HourSpan,24.*HourSpan};
+const TCHAR* Ranges[]={TEXT("All"),TEXT("1H"),TEXT("4H"),TEXT("1D")};
+int32 Choice=FMath::Clamp(MarketRange,0,3);
+if (Pressed(EKeys::Up)) Choice=(Choice+1)%4;
+if (Pressed(EKeys::Down)) Choice=(Choice+3)%4;
+if (Click && Over(758,185,336,46))
+    Choice=(FMath::FloorToInt32((MX-758)/84.f)+1)%4;
+Round(755,182,342,52,4,CardFill);
+for (int32 I=0; I<4; ++I)
+{
+    const int32 Index=(I+1)%4;
+    const float X=800+84.f*I;
+    const bool Hot=Over(X-41,185,82,46);
+    const bool Selected=Choice==Index;
+    if (Selected || Hot) Round(X-39,187,78,42,3,Selected ? LiveFill : Grid);
+    Text(Ranges[Index],X,197,21,Hot ? StudioWhite : Selected ? StudioLime : ChartMuted,.5f,true);
+    if (Selected) Box(X-12,226,24,2,StudioLime);
+}
+if (MarketRange!=Choice) { MarketRange=Choice; Cue(Vectra::UiAdjust); }
+const double First=Sim.ValueTimeAt(0);
+const double Begin=MarketRange==0 ? First : FMath::Max(First,Now-RangeWindow[MarketRange]);
+const double Span=Now-Begin;
+const int32 OpenIndex=AtTime(Begin);
+const int32 Opening=Sim.CompanyValueAt(OpenIndex);
+const int32 Change=Valuation-Opening;
+const FLinearColor Decline=FaultRed;
+const FLinearColor LineColor=Signal;
+const FLinearColor ChangeColor=Change>0 ? Signal : Change<0 ? Decline : ChartMuted;
+int32 Low=Opening, High=Opening;
+for (int32 I=OpenIndex+1; I<Events; ++I)
+{
+    Low=FMath::Min(Low,Sim.CompanyValueAt(I));
+    High=FMath::Max(High,Sim.CompanyValueAt(I));
+}
+
+Text(TEXT("Company value"),126,135,31,ReadoutWhite,0,true,212);
+Round(351,137,94,28,3,CardFill);
+Readout(TEXT("PRIVATE"),398,142,17,ChartMuted,.5f);
+Round(810,137,75,28,3,LiveFill);
+Round(821,147,8,8,4,Signal);
+Readout(TEXT("LIVE"),838,142,17,Signal);
+Text(DateTime(Now),1093,141,20,ChartMuted,1,false,194);
+Readout(Money(Valuation),125,176,56,ReadoutWhite);
+Text(DeltaMoney(Change)+(Opening ? FString::Printf(TEXT("   (%s%.2f%%)"),Change>0 ? TEXT("+") : TEXT(""),100.*Change/Opening) : FString()),
+    Valuation<1000 ? 269.f : 318.f,197,25,ChangeColor,0,true,336);
+
+// Quote axis uses whole-dollar intervals. The live marker gets its own
+// space on the right, even for a brand-new company with a single sample.
+constexpr float X0=130.f, X1=1010.f, Y0=277.f, Y1=626.f;
+const int32 Spread=High-Low;
+const int32 Step=Spread<=40 ? 10 : Spread<=80 ? 20 : Spread<=130 ? 25 : Spread<=280 ? 50 : 100;
+const int32 FloorPrice=Spread==0 ? Low-2*Step : (Low/Step)*Step;
+const int32 CeilingPrice=Spread==0 ? High+2*Step : ((High+Step-1)/Step)*Step;
+const auto PlotX=[&](double When)
+{
+    return Span>0. ? X0+(X1-X0)*float(FMath::Clamp((When-Begin)/Span,0.,1.)) : X1;
+};
+const auto PlotY=[&](int32 Value)
+{
+    return Y1-18.f-(Y1-Y0-36.f)*float(Value-FloorPrice)/(CeilingPrice-FloorPrice);
+};
+const float LastY=PlotY(Valuation);
+const bool Inspect=Mouse && Over(X0,Y0,X1-X0+1,Y1-Y0);
+const float CrossX=FMath::Clamp(MX,X0,X1);
+const double CrossTime=Inspect ? Begin+Span*double((CrossX-X0)/(X1-X0)) : Now;
+const int32 CrossValue=Inspect ? Sim.CompanyValueAt(AtTime(CrossTime)) : Valuation;
+const float CrossY=PlotY(CrossValue);
+for (int32 Price=FloorPrice; Price<=CeilingPrice; Price+=Step)
+{
+    const float Y=PlotY(Price);
+    for (float X=X0; X<X1; X+=11.f) Box(X,Y,2,1.5f,Grid);
+    Box(X1,Y,5,1,Hairline);
+    if (FMath::Abs(Y-LastY)>25.f)
+        Readout(Money(Price),1098,Y-10,19,ChartMuted,1);
+}
+const bool AcrossDays=Vectra::WorldTime(Begin).Day!=DeskTime.Day;
+// Use fewer ticks for short sessions so a minute never repeats.
+const int32 Intervals=FMath::FloorToInt32(FMath::Min(5.,Span/Vectra::SecondsPerMinute));
+for (int32 I=0; I<=Intervals; ++I)
+{
+    const double T=I==Intervals ? Now : Begin+Span*I/Intervals;
+    const float X=PlotX(T);
+    const float Anchor=I==Intervals ? 1.f : I==0 ? 0.f : .5f;
+    for (float Y=Y0; Y<Y1; Y+=11.f) Box(X,Y,1.5f,2,Grid);
+    Box(X,Y1,1,6,Hairline);
+    const auto Stamp=Vectra::WorldTime(T);
+    Readout(Stamp.ClockText(),X,641,18,ChartMuted,Anchor);
+    if (AcrossDays) Text(Stamp.CalendarDate(),X,662,17,ChartMuted,Anchor);
+}
+
+// Canvas line draws ignore alpha on this renderer. Use a single gradient
+// below each level and pixel-snapped quads for continuous, square joints.
+VectraUI::FCanvasFill Plot(Events*16+320);
+const auto PixelX=[&](float X){return FMath::RoundToFloat(Left+X*Scale);};
+const auto PixelY=[&](float Y){return FMath::RoundToFloat(Top+Y*Scale);};
+const float Half=FMath::Max(1.f,FMath::RoundToFloat(1.35f*Scale));
+for (int32 I=OpenIndex; I<Events; ++I)
+{
+    const float X=PixelX(I==OpenIndex ? X0 : PlotX(Sim.ValueTimeAt(I)));
+    const float End=PixelX(I+1==Events ? X1 : PlotX(Sim.ValueTimeAt(I+1)));
+    const float Y=PixelY(PlotY(Sim.CompanyValueAt(I)));
+    if (End>X)
+        Plot.Gradient(X,Y+Half,End,PixelY(Y1),LineColor.CopyWithNewOpacity(.175f),LineColor.CopyWithNewOpacity(0.f));
+    Plot.Gradient(X,Y-Half,End+Half,Y+Half,LineColor,LineColor);
+    if (I>OpenIndex)
+    {
+        const float PriorLevelY=PixelY(PlotY(Sim.CompanyValueAt(I-1)));
+        Plot.Gradient(X-Half,FMath::Min(Y,PriorLevelY)-Half,X+Half,FMath::Max(Y,PriorLevelY)+Half,LineColor,LineColor);
+        if (End-X>22.f*Scale)
+        {
+            Plot.SoftRect(X-4*Scale,Y-4*Scale,8*Scale,8*Scale,4*Scale,LineColor);
+            Plot.SoftRect(X-2*Scale,Y-2*Scale,4*Scale,4*Scale,2*Scale,ChartWell);
+        }
+    }
+}
+Plot.SoftRect(PixelX(X1)-5*Scale,PixelY(LastY)-5*Scale,10*Scale,10*Scale,5*Scale,
+              LineColor.CopyWithNewOpacity(.33f),6*Scale,6*Scale);
+Plot.SoftRect(PixelX(X1)-4*Scale,PixelY(LastY)-4*Scale,8*Scale,8*Scale,4*Scale,LineColor);
+Plot.Flush(Canvas);
+Round(X1+10,LastY-15,88,30,3,LineColor);
+Readout(Money(Valuation),X1+54,LastY-10,19,Graphite,.5f);
+if (Inspect)
+{
+    // Follow the pointer in time and snap vertically to the actual estimate.
+    const auto Guide=White.CopyWithNewOpacity(.53f);
+    for (float Y=Y0; Y<Y1; Y+=9.f) Box(CrossX,Y,1.3f,4,Guide);
+    for (float X=X0; X<X1; X+=9.f) Box(X,CrossY,4,1.3f,Guide);
+    Round(CrossX-7,CrossY-7,14,14,7,White);
+    Round(CrossX-4,CrossY-4,8,8,4,Graphite);
+    const float TX=CrossX<X1-250 ? CrossX+18 : CrossX-246;
+    const float TY=CrossY<(Y0+Y1)*.5f ? CrossY+16 : CrossY-105;
+    Round(TX-1,TY-1,230,91,4,Hairline);
+    Round(TX,TY,228,89,3,CardFill);
+    Text(DateTime(CrossTime),TX+15,TY+13,19,ChartMuted,0,false,198);
+    Readout(Money(CrossValue),TX+15,TY+43,27,ReadoutWhite);
+    Readout(DeltaMoney(CrossValue-Opening),TX+211,TY+48,19,
+        CrossValue<Opening ? Decline : CrossValue>Opening ? Signal : ChartMuted,1);
+}
+
+Round(110,694,1000,87,4,CardFill);
+const auto Stat=[&](float X,const TCHAR* Label,const FString& Value)
+{
+    Text(Label,X,712,19,ChartMuted);
+    Readout(Value,X,741,23,White);
+};
+Stat(131,TEXT("Start"),Money(Opening));
+Stat(380,TEXT("High"),Money(High));
+Stat(621,TEXT("Low"),Money(Low));
+Stat(861,TEXT("Changes"),Digits(Events-1-OpenIndex));
+if (Sim.JobIndex()>=1 || BonusEarnedUSD>0)
+{
+    const auto MktTrend=Vectra::CurrentMarketTrend(Sim.ElapsedSeconds());
+    Round(114,768,996,20,4,FLinearColor(.07f,.14f,.10f,1.f));
+    Text(FString::Printf(TEXT("%s   •   Tuning bonuses paid: +$%d%s"),
+        Vectra::TrendBadge(MktTrend),Sim.TuningBonusSpent(),
+        PersonalRecords.FastestFPS>0.f ? *FString::Printf(TEXT("   •   Best: %.1f FPS / %.1f dBA"),PersonalRecords.FastestFPS,PersonalRecords.QuietestDBA) : TEXT("")),
+        612,771,12.5f,Signal,.5f,true,980.f);
+}
+
+// Separate cash from projected profit. This rail always shows the present
+// balance, even when the pointer is reading an older point on the chart.
+Round(1144,122,355,350,4,CardFill);
+Round(1144,482,355,299,4,CardFill);
+Text(TEXT("Current estimate"),1178,140,27,White,0,true);
+const int32 Inventory=Purchased && !Paid ? Sim.PartsCost() : 0;
+const int32 Credit=Valuation-Sim.Cash()-Inventory-Sim.Equipment().Spent();
+const auto ComponentRow=[&](float Y,const TCHAR* Name,int32 Amount,bool Total=false)
+{
+    Text(Name,1178,Y,21,Total ? White : BodyText,0,Total,191);
+    Readout(Money(Amount),1468,Y,21,Total ? Signal : White,1);
+};
+ComponentRow(185,TEXT("Cash"),Sim.Cash());
+ComponentRow(222,TEXT("Equipment"),Sim.Equipment().Spent());
+ComponentRow(259,TEXT("Parts at cost"),Inventory);
+ComponentRow(296,TEXT("Projected profit"),Credit);
+Box(1178,340,290,1,Grid);
+ComponentRow(363,TEXT("Private value"),Valuation,true);
+Text(Paid ? TEXT("Payment is in your balance.") : TEXT("Includes 50% of profit on a"),
+    1178,409,19,ChartMuted,0,false,290);
+Text(Paid ? TEXT("No profit remains projected.") : TEXT("passing test, 75% after booking."),
+    1178,435,19,ChartMuted,0,false,290);
+Text(TEXT("Changes in value"),1178,501,24,White,0,true);
+for (int32 I=Events-1; I>=0 && I>=Events-3; --I)
+{
+    const int32 Price=Sim.CompanyValueAt(I);
+    const int32 Move=I>0 ? Price-Sim.CompanyValueAt(I-1) : 0;
+    const float Y=553.f+(Events-1-I)*72.f;
+    // Family tiers reset at Northline. The payment history spans both
+    // families, including groceries bought while waiting for a pickup.
+    int32 SaleJob=INDEX_NONE;
+    bool Pickup=false;
+    const int32 ContractValue=Price+Sim.HouseholdSpentAt(I)-Sim.PairNetAt(I);
+    for (int32 Job=0; Move>0 && Job<=Sim.JobIndex(); ++Job)
+    {
+        if (ContractValue==Sim.JobCash(Job+1)) SaleJob=Job;
+        if (ContractValue==Sim.JobCash(Job)+FTerms::Profit(Sim.JobBoard(Job))*3/4) Pickup=true;
+    }
+    const TCHAR* Reason=I==0 ? (First>0 ? TEXT("First record") : TEXT("Opening value")) :
+        Sim.PairNetAt(I)!=Sim.PairNetAt(I-1) ? (Sim.PairNetAt(I)>Sim.PairNetAt(I-1) ? TEXT("Pair paid") : TEXT("Production cost")) :
+        Sim.HouseholdSpentAt(I)>Sim.HouseholdSpentAt(I-1) ? TEXT("Home supplies") :
+        SaleJob!=INDEX_NONE ? TEXT("Payment received") : Pickup ? TEXT("Pickup booked") :
+        Move<0 ? TEXT("Design revised") : TEXT("Test passed");
+    Text(Reason,1178,Y,21,BodyText,0,true,205);
+    Readout(I==0 ? Money(Price) : DeltaMoney(Move),1468,Y,20,Move>0 ? Signal : Move<0 ? Decline : White,1);
+    // Only the unrecognised share of profit moves the estimate at pickup.
+    // Keep the delta visible while inspecting the full amount paid in cash.
+    const bool SaleHover=SaleJob!=INDEX_NONE && I>0 && Sim.PairNetAt(I)==Sim.PairNetAt(I-1) && Over(1165,Y-8,315,62);
+    FString Detail=DateTime(Sim.ValueTimeAt(I));
+    if (SaleHover) Detail+=TEXT("    /    ")+Money(FTerms::UnitPrice(Sim.JobBoard(SaleJob).Score))+TEXT(" paid");
+    Text(Detail,1178,Y+27,18,SaleHover ? White : ChartMuted,0,false,290);
+}

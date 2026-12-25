@@ -1,0 +1,158 @@
+Silicon Envy | Workshop sounds
+
+Foley.pcm contains 114 edited, mixed sound effects. The sources listed below
+are dedicated to the public domain under Creative Commons Zero (CC0 1.0).
+https://creativecommons.org/publicdomain/zero/1.0/
+These acknowledgements document provenance. No source author endorses the game.
+
+Footsteps on three surfaces
+
+ralph.whitehead, Footsteps Walking On Wooden Floor Medium Pace.wav
+https://freesound.org/people/ralph.whitehead/sounds/565716/
+
+ralph.whitehead, Footsteps Walking On Concrete Floor Medium Pace.wav
+https://freesound.org/people/ralph.whitehead/sounds/565711/
+
+LewisEmmott5, Footsteps Carpet
+https://freesound.org/people/LewisEmmott5/sounds/732573/
+
+Yuval, footsteps rug
+https://freesound.org/people/Yuval/sounds/205731/
+
+Joseph SARDIN, Fast steps on concrete (paving contact layer)
+https://bigsoundbank.com/fast-steps-on-concrete-s1318.html
+
+Alpaca_Audio, footsteps, carpet, fast walk (soft tread layer)
+https://freesound.org/people/Alpaca_Audio/sounds/804976/
+
+Packing, printing and sealing
+
+WilliamJMeyer, FOLEY_Small box lid closing_1.wav
+https://freesound.org/people/WilliamJMeyer/sounds/495914/
+CC0 record via Openverse
+https://api.openverse.org/v1/audio/c8a62998-692d-45c9-80f5-8f2071d04236/
+
+thepodcastdoctor, Receipt Printer 01.wav
+https://freesound.org/people/thepodcastdoctor/sounds/476011/
+
+Joseph SARDIN, Adhesive tape 3
+https://bigsoundbank.com/adhesive-tape-3-s0299.html
+
+Handling and hardware layers by Joseph SARDIN at BigSoundBank
+
+Electronic switch (0025)
+https://bigsoundbank.com/electronic-switch-s0025.html
+Switch on a power strip (0027)
+https://bigsoundbank.com/switch-on-a-power-strip-s0027.html
+Metal box lid (0053)
+https://bigsoundbank.com/metal-box-lid-s0053.html
+Canvas bag on floor (0576)
+https://bigsoundbank.com/canvas-bag-on-floor-s0576.html
+Pen click (0613)
+https://bigsoundbank.com/pen-click-s0613.html
+Click seatbelt (0656)
+https://bigsoundbank.com/click-seatbelt-s0656.html
+News paper manipulations (1251)
+https://bigsoundbank.com/news-paper-manipulations-s1251.html
+Pack of chips manipulation 1 (1433)
+https://bigsoundbank.com/pack-of-chips-manipulation-1-s1433.html
+Raspberry mouse single click (1735)
+https://bigsoundbank.com/raspberry-mouse-single-click-s1735.html
+
+Production notes
+
+Source licenses checked via Freesound, Openverse and BigSoundBank.
+Freesound HQ MP3 previews and BigSoundBank broadcast WAV sources were
+trimmed, speed-adjusted, filtered, leveled and layered with original
+short resonances. The final bank is mono 16-bit PCM at 48 kHz. Playback
+adds small variations in performance, stereo position and early reflections.
+The game uses the local bank exclusively, with no online audio service.
+
+VXF1 layout, little endian
+4-byte signature, 32-bit rate, 32-bit number of takes, one 32-bit
+frame count per take, then contiguous signed PCM for the takes.
+0-47       Sixteen steps per surface in wood, rug, patio order
+48-62      Three fits per stage, 1-5
+63-77      Three removals per stage, 1-5
+78-92      Three lift sounds per catalog item, 0-4
+93-107     Three stowing sounds per catalog item, 0-4
+108-110    Three carton openings
+111-113    Close box, print label, seal parcel
+
+Basketball court
+
+Court.pcm contains one edited bounce from Basketball 6 by zmobie.
+https://freesound.org/people/zmobie/sounds/319760/
+Creative Commons Zero 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Recorded in a small shed using a Zoom H2. The playing surface is unspecified.
+The high-quality preview was filtered, trimmed and faded to 250 ms,
+then converted to signed little-endian mono PCM16 at 24000 Hz.
+
+Apartment, workshop and outdoors | Rooms.pcm
+Edited 48 kHz mono excerpts. Sources and authors follow.
+https://bigsoundbank.com/licenses.html
+https://creativecommons.org/publicdomain/zero/1.0/
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/faucet-3-s0652.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/room-temperature-water-in-a-mug-1-s3313.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/fill-a-sink-s0650.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/boiling-water-s0149.html
+Silicon Envy via ElevenLabs | SFX v2 JNLvplOumNMVrGAicvzV | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 5y8OkzRGGm8DVKROut06 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 b5YCGIS0aPgA6MIhWcCP | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 GdHhFQqJhOKWSKCD5jcz | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 10DekBrXXcgoTYRZdyI5 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 j9zK1kvnrNqNxRk3wRRy | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 D9njypg3WnA1tbDKU9k5 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 PaGb0ArG98GIcpEt1TC4 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 b01dsuJJBi2up3oNewaU | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 ztx7f82G2eDGpnB8iy6x | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 Qyxk5LiRGI6PIUzjM1oz | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 N81JqLDoK7telllbecVf | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 KAmWnHjr4GH8spcdgSNY | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 M9iAr16qMpiwyEzDOzfH | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 edyE4HMyO1OkU3mnR2yA | https://elevenlabs.io/sound-effects/game
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/coffee-grinder-3-s2539.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/senseo-coffee-maker-service-2-s1966.html
+paulmerlo | Freesound | https://freesound.org/people/paulmerlo/sounds/539273/
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/pack-of-chips-manipulation-2-s1434.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/cupboard-s0046.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/cup-on-a-table-s0627.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/liquid-flowing-over-the-soil-s0563.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/sound-atmosphere-in-a-house-s2458.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/rain-on-concrete-s1289.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/wind-in-a-tree-s0659.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/ventilation-3-s2434.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/computer-2-ventilation-s0126.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/man-breathing-s2195.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/raspberry-mouse-single-click-s1735.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/switch-on-a-power-strip-s0027.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/opening-closing-an-sliding-door-s0336.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/door-window-key-and-opening-s1495.html
+Silicon Envy via ElevenLabs | SFX v2 zo323S0uoIawnYLkCoZb | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 m69zoLG0VoOMGJkMe4Qy | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 BgNJdXA7Jbw64uBjyWnr | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v2 pYqoBzeq7q966xLqxpkc | https://elevenlabs.io/sound-effects/game
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/pack-of-chips-manipulation-1-s1433.html
+Joseph SARDIN | BigSoundBank | https://bigsoundbank.com/teaspoon-handled-on-a-plate-s1196.html
+Silicon Envy via ElevenLabs | SFX v3 sTJH7bwHFC6eRJcoVUsN | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 UnrsqbQTnpg3t8gwaMXS | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 UY8VNSUkPt9qh83Wo4Fp | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 KUSFkB5kPKi1UNcCmmF1 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 GCY6jHfRiyeHFClAgGhd | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 QZnFjjdIJR6dirDMf1Xd | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 L2tgmeyBN1aRuw8csyDw | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 jR4uHvn6t3MsVA5gwkrN | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 SbbtpMbJhHJP2lha0Nua | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 LKqYfoBNDw3XZH1kkS8J | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 au1UvCLvAKJDayAbZTdw | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 5br6oOebxGS1lU2sm8H5 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 nnsoa34OnEC3ok2dLVqC | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 0YZX3B9ATJf834b9fyEO | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 wTsvzloaknAU6VVWO6b7 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 gq6oXIEhFy8nrdUAeiTK | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 F2Srs6Ei3TewBUuvRpJ1 | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 plcR6wJ41UduaFiCBszN | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 41ZTjKWH3SvxJJJmYAdf | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 VnkeMLVpDuh4GpUBO99i | https://elevenlabs.io/sound-effects/game
+Silicon Envy via ElevenLabs | SFX v3 FjAFSX9G4Lk1Mp5TR6Lc | https://elevenlabs.io/sound-effects/game

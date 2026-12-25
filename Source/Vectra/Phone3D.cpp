@@ -1,0 +1,585 @@
+#include "Phone3D.h"
+#include "InteriorJoinery.h"
+#include "Kitchen.h"
+#include "MoveInProps.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/WidgetComponent.h"
+#include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SLeafWidget.h"
+
+namespace Vectra
+{
+    namespace PhoneUI
+    {
+        constexpr float W = 360.f;
+        constexpr float H = 720.f;
+
+        const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(0x0D, 0x13, 0x16));
+        const FLinearColor WallTop = FLinearColor::FromSRGBColor(FColor(0x11, 0x1D, 0x22));
+        const FLinearColor WallBot = FLinearColor::FromSRGBColor(FColor(0x16, 0x26, 0x24));
+        const FLinearColor Panel = FLinearColor::FromSRGBColor(FColor(0x17, 0x21, 0x25));
+        const FLinearColor CardBg = FLinearColor::FromSRGBColor(FColor(0x1E, 0x2A, 0x2E));
+        const FLinearColor CardSel = FLinearColor::FromSRGBColor(FColor(0x28, 0x3A, 0x35));
+        const FLinearColor Rule = FLinearColor::FromSRGBColor(FColor(0x36, 0x45, 0x48));
+        const FLinearColor White = FLinearColor::FromSRGBColor(FColor(0xF5, 0xF8, 0xF8));
+        const FLinearColor Body = FLinearColor::FromSRGBColor(FColor(0xC6, 0xD2, 0xD4));
+        const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(0x82, 0x95, 0x99));
+        const FLinearColor Lime = FLinearColor::FromSRGBColor(FColor(0xC0, 0xF6, 0x5B));
+        const FLinearColor Blue = FLinearColor::FromSRGBColor(FColor(0x4C, 0x9A, 0xF0));
+        const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor(0xF5, 0xA8, 0x49));
+        const FLinearColor Tomato = FLinearColor::FromSRGBColor(FColor(0xE6, 0x55, 0x41));
+        const FLinearColor Emerald = FLinearColor::FromSRGBColor(FColor(0x37, 0xBD, 0x86));
+        const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(0xF5, 0xCE, 0x4D));
+
+        class SPhoneScreen final : public SLeafWidget
+        {
+        public:
+            SLATE_BEGIN_ARGS(SPhoneScreen) {}
+            SLATE_END_ARGS()
+
+            void Construct(const FArguments&) {}
+
+            bool SetState(const FPhoneScreenState& Next)
+            {
+                if (bInit && Current == Next) return false;
+                Current = Next;
+                bInit = true;
+                Invalidate(EInvalidateWidgetReason::Paint);
+                return true;
+            }
+
+            virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(W, H); }
+
+            virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
+                                  FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+            {
+                const auto* WhiteBrush = FCoreStyle::Get().GetBrush("WhiteBrush");
+                const auto Box = [&](float X, float Y, float BW, float BH, FLinearColor Color, int32 L = 0)
+                {
+                    const auto G = Geometry.ToPaintGeometry(FVector2f(BW, BH), FSlateLayoutTransform(FVector2f(X, Y)));
+                    FSlateDrawElement::MakeBox(Out, Layer + L, G, WhiteBrush, ESlateDrawEffect::None, Color);
+                };
+                const auto Text = [&](const FString& Str, float X, float Y, float Size, FLinearColor Color, bool Bold = false, bool Center = false, float MaxW = 0.f)
+                {
+                    if (Str.IsEmpty()) return;
+                    const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(Bold ? "Bold" : "Regular", FMath::RoundToInt(Size));
+                    float DrawX = X;
+                    if (Center)
+                    {
+                        const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                        DrawX = X - float(Measure->Measure(Str, Font).X) * .5f;
+                    }
+                    const FVector2f BoxSize(MaxW > 0.f ? MaxW : 340.f, Size * 1.6f);
+                    const auto G = Geometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(FVector2f(DrawX, Y)));
+                    FSlateDrawElement::MakeText(Out, Layer + 3, G, Str, Font, ESlateDrawEffect::None, Color);
+                };
+
+                // Status bar & dynamic island.
+                Box(0.f, 0.f, W, H, Current.App == 0 ? WallTop : Ink);
+                if (Current.App == 0)
+                {
+                    // Soft subtle modern OS wallpaper gradient bands.
+                    for (int32 S = 0; S < 12; ++S)
+                    {
+                        const float T = S / 11.f;
+                        Box(0.f, T * H, W, H / 11.f + 1.f, FMath::Lerp(WallTop, WallBot, T));
+                    }
+                    Box(0.f, 430.f, W, 290.f, FLinearColor(0.05f, 0.14f, 0.11f, 0.28f));
+                    Box(132.f, 12.f, 96.f, 14.f, FLinearColor(0.008f, 0.010f, 0.012f), 1);
+                }
+                else
+                {
+                    Box(0.f, 0.f, W, 52.f, Panel);
+                    Box(132.f, 12.f, 96.f, 14.f, FLinearColor(0.008f, 0.010f, 0.012f), 1);
+                }
+                Text(Current.Clock.IsEmpty() ? TEXT("09:45") : Current.Clock, 22.f, 20.f, 16.f, White, true);
+                for (int32 B = 0; B < 3; ++B)
+                    Box(278.f + B * 7.f, 34.f - B * 4.f, 4.f, 7.f + B * 4.f, White.CopyWithNewOpacity(.88f), 1);
+                Box(306.f, 24.f, 28.f, 14.f, Rule, 1);
+                Box(308.f, 26.f, 20.f, 10.f, Lime, 2);
+                Box(335.f, 28.f, 3.f, 6.f, Rule, 1);
+
+                // -------------------- HOME SCREEN (APP GRID) --------------------
+                if (Current.App == 0)
+                {
+                    // Glanceable Lock/Home hero widget.
+                    Box(22.f, 62.f, W - 44.f, 92.f, FLinearColor(0.09f, 0.13f, 0.15f, 0.85f), 1);
+                    Box(22.f, 62.f, 4.f, 92.f, Lime, 2);
+                    Text(TEXT("CHERRY HILL FLATS"), 38.f, 74.f, 12.f, Lime, true);
+                    Text(FString::Printf(TEXT("$%d"), Current.Cash), 38.f, 96.f, 29.f, White, true);
+                    Text(FString::Printf(TEXT("HOME %d/7"), Current.UnpackedCount), 220.f, 76.f, 12.f, Body, true);
+                    Text(FString::Printf(TEXT("GOALS %d/6"), Current.GoalsDone), 220.f, 104.f, 12.f, Gold, true);
+
+                    // 2 x 3 App Grid with crisp vector glyph badges & notification dots!
+                    struct FAppTile { const TCHAR* Name; FLinearColor Tint; const TCHAR* Glyph; bool Badge; };
+                    const FAppTile Apps[6] = {
+                        {TEXT("Mail"),    Blue,    TEXT("@"),  Current.HasAlert},
+                        {TEXT("Orders"),  Amber,   TEXT("#"),  Current.HasDelivery},
+                        {TEXT("Slice"),   Tomato,  TEXT("P"),  Current.PizzaState == 2},
+                        {TEXT("Move-In"), Lime,    TEXT("+"),  Current.UnpackedCount < 7},
+                        {TEXT("Shop"),    Emerald, TEXT("$"),  Current.RailOwned < 3},
+                        {TEXT("Goals"),   Gold,    TEXT("*"),  Current.GoalsDone < 6},
+                    };
+
+                    for (int32 I = 0; I < 6; ++I)
+                    {
+                        const int32 Col = I % 3, Row = I / 3;
+                        const float AX = 32.f + Col * 106.f;
+                        const float AY = 192.f + Row * 136.f;
+                        const bool Sel = Current.HomeCursor == I;
+
+                        if (Sel)
+                        {
+                            Box(AX - 6.f, AY - 6.f, 96.f, 96.f, Lime.CopyWithNewOpacity(.92f), 1);
+                            Box(AX - 3.f, AY - 3.f, 90.f, 90.f, Ink, 1);
+                        }
+                        Box(AX, AY, 84.f, 84.f, Apps[I].Tint, 2);
+                        Box(AX, AY, 84.f, 14.f, White.CopyWithNewOpacity(.18f), 2);
+                        // Inner rounded glyph plate.
+                        Box(AX + 14.f, AY + 14.f, 56.f, 56.f, Ink.CopyWithNewOpacity(.22f), 2);
+                        Text(Apps[I].Glyph, AX + 42.f, AY + 24.f, 30.f, I == 3 || I == 5 ? Ink : White, true, true);
+                        Text(Apps[I].Name, AX + 42.f, AY + 94.f, 14.f, Sel ? Lime : White, true, true);
+                        if (Apps[I].Badge)
+                        {
+                            Box(AX + 66.f, AY - 6.f, 22.f, 22.f, Ink, 3);
+                            Box(AX + 69.f, AY - 3.f, 16.f, 16.f, Lime, 3);
+                        }
+                    }
+
+                    // Active dock bar at bottom.
+                    Box(24.f, 566.f, W - 48.f, 68.f, FLinearColor(0.08f, 0.12f, 0.14f, 0.90f), 1);
+                    Text(FString::Printf(TEXT("OPEN %s  [Enter]"), Apps[FMath::Clamp(Current.HomeCursor, 0, 5)].Name),
+                        W * .5f, 588.f, 16.f, Lime, true, true);
+                    Text(TEXT("Arrows/WASD pick  •  1-6 apps  •  Q close"), W * .5f, 668.f, 12.f, Body, true, true);
+                    Box(120.f, 700.f, 120.f, 6.f, White.CopyWithNewOpacity(.42f), 1);
+                    return Layer + 4;
+                }
+
+                // -------------------- OPEN APP HEADER BAR --------------------
+                const TCHAR* AppTitles[6] = {TEXT("Mail"), TEXT("Orders"), TEXT("Cherry Hill Slice"), TEXT("Move-In"), TEXT("Balcony Shop"), TEXT("Goals")};
+                const FLinearColor AppAccents[6] = {Blue, Amber, Tomato, Lime, Emerald, Gold};
+                const int32 AI = FMath::Clamp(Current.App - 1, 0, 5);
+                Box(0.f, 52.f, W, 56.f, Panel);
+                Box(0.f, 106.f, W, 2.f, AppAccents[AI], 1);
+                Box(16.f, 66.f, 58.f, 30.f, CardBg, 1);
+                Text(TEXT("< Home"), 45.f, 72.f, 12.f, Body, true, true);
+                Text(AppTitles[AI], 212.f, 68.f, 20.f, White, true, true);
+
+                // -------------------- APP 1: MAIL --------------------
+                if (Current.App == 1)
+                {
+                    Box(18.f, 126.f, W - 36.f, 132.f, CardBg, 1);
+                    Box(18.f, 126.f, 5.f, 132.f, Blue, 2);
+                    Text(Current.Sender, 34.f, 140.f, 21.f, White, true);
+                    Text(Current.Subject, 34.f, 174.f, 15.f, Body, false, false, 290.f);
+                    Text(TEXT("Reply & full inbox on home PC"), 34.f, 224.f, 12.f, Muted);
+
+                    Text(TEXT("CURRENT OBJECTIVE"), 22.f, 282.f, 12.f, Lime, true);
+                    Box(18.f, 306.f, W - 36.f, 120.f, CardBg, 1);
+                    Text(Current.NextStep, 34.f, 326.f, 16.f, White, true, false, 290.f);
+
+                    Box(18.f, 558.f, W - 36.f, 76.f, Panel, 1);
+                    Text(TEXT("STUDIO CASH"), 34.f, 572.f, 12.f, Muted, true);
+                    Text(FString::Printf(TEXT("$%d"), Current.Cash), 34.f, 594.f, 26.f, Lime, true);
+                }
+                // -------------------- APP 2: ORDERS --------------------
+                else if (Current.App == 2)
+                {
+                    const auto Row = [&](int32 Idx, const TCHAR* Name, const FString& Val, FLinearColor Tint)
+                    {
+                        const float RY = 128.f + Idx * 92.f;
+                        Box(18.f, RY, W - 36.f, 76.f, CardBg, 1);
+                        Box(18.f, RY, 5.f, 76.f, Tint, 2);
+                        Text(Name, 36.f, RY + 14.f, 17.f, White, true);
+                        Text(Val, 36.f, RY + 42.f, 14.f, Tint, true);
+                    };
+                    Row(0, TEXT("Workshop Gear"), Current.GearOrder, Current.GearOrder.Contains(TEXT("door")) ? Lime : Body);
+                    Row(1, TEXT("GPU Parts"), Current.GpuOrder, Current.GpuOrder.Contains(TEXT("door")) ? Lime : Body);
+                    Row(2, TEXT("Groceries"), Current.GroceryOrder, Current.GroceryOrder.Contains(TEXT("door")) ? Lime : Body);
+                    FString PizzaVal = TEXT("Order in Slice app");
+                    if (Current.PizzaState == 1) PizzaVal = FString::Printf(TEXT("Arriving in %d s"), Current.PizzaEta);
+                    else if (Current.PizzaState == 2) PizzaVal = TEXT("Hot at your front door!");
+                    else if (Current.PizzaState == 3) PizzaVal = TEXT("Carrying box");
+                    else if (Current.PizzaState == 4) PizzaVal = FString::Printf(TEXT("%d slices left"), Current.PizzaSlices);
+                    else if (Current.PizzaState == 5) PizzaVal = TEXT("Empty box on floor");
+                    Row(3, TEXT("Cherry Hill Slice"), PizzaVal, Current.PizzaState == 2 ? Lime : Current.PizzaState == 1 ? Amber : Muted);
+                }
+                // -------------------- APP 3: SLICE (PIZZA) --------------------
+                else if (Current.App == 3)
+                {
+                    const TCHAR* Names[3] = {TEXT("Classic Cheese"), TEXT("Pepperoni"), TEXT("Garden Veggie")};
+                    const TCHAR* Descs[3] = {TEXT("Blistered crust, mozzarella"), TEXT("Cupped crispy pepperoni"), TEXT("Peppers & kalamata olives")};
+                    const FLinearColor SwatchCol[3] = {Gold, Tomato, Emerald};
+                    for (int32 I = 0; I < 3; ++I)
+                    {
+                        const float RY = 128.f + I * 98.f;
+                        const bool Sel = Current.PizzaRow == I;
+                        Box(18.f, RY, W - 36.f, 84.f, Sel ? CardSel : CardBg, 1);
+                        Box(18.f, RY, 6.f, 84.f, Sel ? Lime : SwatchCol[I], 2);
+                        Text(Names[I], 38.f, RY + 16.f, 19.f, White, true);
+                        Text(Descs[I], 38.f, RY + 44.f, 13.f, Body);
+                        Text(TEXT("6 slices"), 256.f, RY + 18.f, 12.f, Lime, true);
+                    }
+                    const bool CanOrder = Current.PizzaState == 0 || Current.PizzaState == 5;
+                    Box(18.f, 444.f, W - 36.f, 64.f, CanOrder ? Lime : CardBg, 1);
+                    FString BtnLabel = TEXT("ORDER PIZZA  [Enter]");
+                    if (Current.PizzaState == 1) BtnLabel = FString::Printf(TEXT("EN ROUTE  %d s"), Current.PizzaEta);
+                    else if (Current.PizzaState == 2) BtnLabel = TEXT("AT FRONT DOOR!");
+                    else if (Current.PizzaState == 3) BtnLabel = TEXT("CARRYING BOX");
+                    else if (Current.PizzaState == 4) BtnLabel = FString::Printf(TEXT("%d SLICES LEFT"), Current.PizzaSlices);
+                    else if (Current.PizzaState == 5) BtnLabel = TEXT("ORDER AGAIN  [Enter]");
+                    Text(BtnLabel, W * .5f, 464.f, 18.f, CanOrder ? Ink : Lime, true, true);
+                    Text(TEXT("Move-In Promo • Free 15s delivery\nEat slices with E right out of the box"), W * .5f, 528.f, 13.f, Muted, false, true);
+                }
+                // -------------------- APP 4: MOVE-IN & PLACEMENT --------------------
+                else if (Current.App == 4)
+                {
+                    Text(TEXT("Unpack to drag & drop anywhere!"), W * .5f, 118.f, 12.f, Lime, true, true);
+                    for (int32 I = 0; I < 7; ++I)
+                    {
+                        const float RY = 144.f + I * 54.f;
+                        const bool Sel = Current.MoveRow == I;
+                        const bool Done = (Current.MoveInBits & (1u << I)) != 0;
+                        Box(18.f, RY, W - 36.f, 46.f, Sel ? CardSel : CardBg, 1);
+                        Box(18.f, RY, 5.f, 46.f, Done ? Lime : Sel ? Amber : Rule, 2);
+                        Text(MoveInBoxSpecs[I].Name, 34.f, RY + 12.f, 15.f, Done ? Lime : White, true);
+                        Text(Done ? TEXT("MOVE") : TEXT("PLACE"), 264.f, RY + 14.f, 12.f, Done ? Emerald : Amber, true);
+                    }
+                    Box(18.f, 536.f, W - 36.f, 46.f, Panel, 1);
+                    Text(TEXT("Enter: Unpack & Place   •   Shift+U: Unpack All"), W * .5f, 550.f, 12.f, Body, true, true);
+                }
+                // -------------------- APP 5: BALCONY SHOP (PAID!) --------------------
+                else if (Current.App == 5)
+                {
+                    Text(FString::Printf(TEXT("Available budget: $%d"), Current.ShopBudget), W * .5f, 122.f, 13.f, Emerald, true, true);
+                    struct FShopItem { const TCHAR* Name; const TCHAR* Desc; int32 Price; uint8 Bit; };
+                    const FShopItem Items[2] = {
+                        {TEXT("Balcony Telescope"), TEXT("21:00–05:00 sky & meteor nights\nRail-mounted optical tube"), 120, 1},
+                        {TEXT("Weather Station"), TEXT("Live wind mast + sill repeater\nReal outdoor gusts & rain"), 95, 2},
+                    };
+                    for (int32 I = 0; I < 2; ++I)
+                    {
+                        const float RY = 154.f + I * 166.f;
+                        const bool Owned = (Current.RailOwned & Items[I].Bit) != 0;
+                        const bool Sel = Current.ShopRow == I;
+                        const bool CanBuy = !Owned && Current.ShopBudget >= Items[I].Price;
+                        Box(18.f, RY, W - 36.f, 146.f, Sel ? CardSel : CardBg, 1);
+                        Box(18.f, RY, 5.f, 146.f, Owned ? Lime : CanBuy ? Emerald : Amber, 2);
+                        Text(Items[I].Name, 36.f, RY + 16.f, 19.f, White, true);
+                        Text(Items[I].Desc, 36.f, RY + 44.f, 12.f, Body);
+                        Box(34.f, RY + 92.f, W - 68.f, 40.f, Owned ? Panel : CanBuy ? Lime : Panel, 2);
+                        FString Btn = Owned ? TEXT("OWNED & MOUNTED") :
+                            CanBuy ? FString::Printf(TEXT("BUY FOR $%d  [Enter]"), Items[I].Price) :
+                            FString::Printf(TEXT("NEED $%d MORE"), Items[I].Price - Current.ShopBudget);
+                        Text(Btn, W * .5f, RY + 102.f, 14.f, Owned ? Lime : CanBuy ? Ink : Amber, true, true);
+                    }
+                    Text(TEXT("Protects your GPU parts reserve.\nEarn cash by shipping cards!"), W * .5f, 504.f, 12.f, Muted, false, true);
+                }
+                // -------------------- APP 6: GOALS & GPU RECORDS --------------------
+                else
+                {
+                    // Page selector strip: [ Goals ] [ Records ]
+                    Box(18.f, 118.f, 158.f, 34.f, Current.GoalsPage == 0 ? Lime : CardBg, 1);
+                    Box(184.f, 118.f, 158.f, 34.f, Current.GoalsPage == 1 ? Lime : CardBg, 1);
+                    Text(TEXT("Goals"), 97.f, 125.f, 14.f, Current.GoalsPage == 0 ? Ink : White, true, true);
+                    Text(TEXT("Records"), 263.f, 125.f, 14.f, Current.GoalsPage == 1 ? Ink : White, true, true);
+
+                    if (Current.GoalsPage == 1)
+                    {
+                        auto RecCard = [&](int32 Idx, const TCHAR* Label, const FString& Val, FLinearColor Accent)
+                        {
+                            const float RY = 166.f + Idx * 68.f;
+                            Box(18.f, RY, W - 36.f, 56.f, CardBg, 1);
+                            Box(18.f, RY, 5.f, 56.f, Accent, 2);
+                            Text(Label, 36.f, RY + 10.f, 12.f, Muted, true);
+                            Text(Val, 36.f, RY + 28.f, 18.f, White, true);
+                        };
+                        RecCard(0, TEXT("FASTEST BENCH FLYBY"), Current.FastestFPS > 0.f ? FString::Printf(TEXT("%.1f FPS"), Current.FastestFPS) : TEXT("Not set yet"), Lime);
+                        RecCard(1, TEXT("BEST EFFICIENCY"), Current.BestEfficiency > 0.f ? FString::Printf(TEXT("%.2f FPS/W"), Current.BestEfficiency) : TEXT("Not set yet"), Emerald);
+                        RecCard(2, TEXT("QUIETEST PASSING"), Current.QuietestDBA > 0.f ? FString::Printf(TEXT("%.1f dBA"), Current.QuietestDBA) : TEXT("Not set yet"), Blue);
+                        RecCard(3, TEXT("BEST ORDER PROFIT"), Current.BestProfitUSD > 0 ? FString::Printf(TEXT("$%d"), Current.BestProfitUSD) : TEXT("Not set yet"), Gold);
+
+                        Box(18.f, 444.f, W - 36.f, 74.f, CardBg, 1);
+                        Text(FString::Printf(TEXT("BONUSES EARNED: $%d"), Current.BonusEarnedUSD), 34.f, 456.f, 13.f, Gold, true);
+                        Text(Current.ActiveChallenge.IsEmpty() ? TEXT("Ship Eli's 4 GB to unlock tuning!") : Current.ActiveChallenge, 34.f, 480.f, 12.f, Body, false, false, 290.f);
+                        Text(TEXT("Left/Right switch page"), W * .5f, 540.f, 12.f, Muted, true, true);
+                    }
+                    else
+                    {
+                        const TCHAR* Rank = Current.GoalsDone >= 6 ? TEXT("CHERRY HILL FOUNDER") :
+                            Current.GoalsDone >= 4 ? TEXT("RISING BUILDER") :
+                            Current.GoalsDone >= 2 ? TEXT("HOMEBUILDER") : TEXT("MOVE-IN ROOKIE");
+                        Box(18.f, 162.f, W - 36.f, 62.f, CardBg, 1);
+                        Text(TEXT("STUDIO RANK"), 34.f, 171.f, 11.f, Muted, true);
+                        Text(Rank, 34.f, 190.f, 18.f, Gold, true);
+                        Box(18.f, 230.f, W - 36.f, 7.f, Panel, 1);
+                        Box(18.f, 230.f, (W - 36.f) * (Current.GoalsDone / 6.f), 7.f, Lime, 2);
+
+                        const struct { const TCHAR* Name; bool Done; } List[6] = {
+                            {TEXT("Unpack your first box"), Current.UnpackedCount >= 1},
+                            {TEXT("Fully furnish apartment"), Current.UnpackedCount >= 7},
+                            {TEXT("Order a Cherry Hill pizza"), Current.HasPizzaOrdered},
+                            {TEXT("Buy Balcony Telescope"), (Current.RailOwned & 1) != 0},
+                            {TEXT("Buy Weather Station"), (Current.RailOwned & 2) != 0},
+                            {TEXT("Ship Eli's 4 GB GPU"), Current.StarterDone},
+                        };
+                        for (int32 I = 0; I < 6; ++I)
+                        {
+                            const float RY = 250.f + I * 48.f;
+                            Box(18.f, RY, W - 36.f, 40.f, List[I].Done ? FLinearColor::FromSRGBColor(FColor(0x1B, 0x2F, 0x25)) : CardBg, 1);
+                            Box(30.f, RY + 11.f, 18.f, 18.f, List[I].Done ? Lime : Rule, 2);
+                            Text(List[I].Name, 58.f, RY + 10.f, 13.f, List[I].Done ? Lime : White, List[I].Done);
+                        }
+                        Text(TEXT("Left/Right for GPU Records"), W * .5f, 554.f, 12.f, Muted, true, true);
+                    }
+                }
+
+                if (!Current.Feedback.IsEmpty())
+                {
+                    Box(22.f, 608.f, W - 44.f, 38.f, Lime, 3);
+                    Text(Current.Feedback, W * .5f, 618.f, 13.f, Ink, true, true);
+                }
+
+                Text(TEXT("Backspace Home  •  Q Close"), W * .5f, 668.f, 12.f, Muted, true, true);
+                Box(120.f, 700.f, 120.f, 6.f, White.CopyWithNewOpacity(.42f), 1);
+                return Layer + 4;
+            }
+
+        private:
+            bool bInit = false;
+            FPhoneScreenState Current;
+        };
+
+        void BuildHandGrip(AActor* Owner, UMaterialInterface* Paint)
+        {
+            struct FSection { FVector At; double W, H; };
+            KitchenGeometry::FShape Skin, Nail, Sleeve;
+            auto Sweep = [](KitchenGeometry::FShape& Shape, std::initializer_list<FSection> Rows)
+            {
+                constexpr int32 Sides = 22;
+                const int32 Last = int32(Rows.size()) - 1;
+                const FSection* Row = Rows.begin();
+                FVector Axis = FVector::RightVector, Wide = FVector::ForwardVector;
+                for (int32 I = 0; I <= Last; ++I)
+                {
+                    const auto& A = Row[FMath::Max(0, I - 1)];
+                    const auto& B = Row[FMath::Min(Last, I + 1)];
+                    const FVector Delta = B.At - A.At;
+                    const FVector Next = Delta.GetSafeNormal();
+                    if (!Next.IsNearlyZero())
+                    {
+                        Wide = FQuat::FindBetweenNormals(Axis, Next).RotateVector(Wide);
+                        Axis = Next;
+                    }
+                    const FVector Across = Axis ^ Wide;
+                    for (int32 J = 0; J <= Sides; ++J)
+                    {
+                        const double Angle = J * 2. * UE_DOUBLE_PI / Sides;
+                        const double C = FMath::Cos(Angle), S = FMath::Sin(Angle);
+                        const FVector Rim = Wide * (C * Row[I].W) + Across * (S * Row[I].H);
+                        const FVector N = (Wide * (C * Row[I].H) + Across * (S * Row[I].W)).GetSafeNormal();
+                        Shape.Vertex(Row[I].At + Rim, N, Axis ^ N, J, Sides, I);
+                    }
+                }
+            };
+
+            // Sculpted ergonomic palm & wrist behind the chassis.
+            Sweep(Skin, {
+                {{1.35, 4.4, -3.9}, .35, .35},
+                {{1.75, 4.0, -3.7}, 1.30, 2.35},
+                {{2.00, 2.9, -4.4}, 1.65, 3.05},
+                {{2.15, 2.5, -6.2}, 1.75, 3.15},
+                {{2.25, 2.9, -8.8}, 1.90, 3.00},
+                {{2.45, 3.4, -11.4}, 2.05, 3.05},
+                {{2.75, 4.0, -14.2}, 2.25, 3.25}
+            });
+            // Natural dark-charcoal woven sleeve cuff entering from lower-right.
+            Sweep(Sleeve, {
+                {{2.65, 3.85, -13.2}, 2.55, 3.55},
+                {{3.05, 4.65, -16.8}, 2.95, 3.95},
+                {{3.65, 5.95, -22.8}, 3.45, 4.45}
+            });
+            // Smooth anatomical thumb resting neatly on the right titanium rail.
+            Sweep(Skin, {
+                {{0.05, 4.10, -2.55}, .16, .16},
+                {{0.02, 4.22, -2.88}, .64, .56},
+                {{0.15, 4.46, -3.45}, .76, .66},
+                {{0.35, 4.62, -4.05}, .72, .64},
+                {{0.62, 4.78, -4.75}, .86, .76},
+                {{1.10, 4.74, -5.55}, 1.02, .90},
+                {{1.72, 4.30, -6.40}, 1.22, 1.08}
+            });
+            Sweep(Nail, {
+                {{-0.52, 4.14, -2.56}, .05, .06},
+                {{-0.50, 4.26, -2.84}, .11, .34},
+                {{-0.44, 4.36, -3.12}, .09, .30},
+                {{-0.32, 4.42, -3.32}, .04, .10}
+            });
+            // Four smoothly tapered fingers with subtle knuckle swells cradling the left rail (-Y).
+            for (int32 F = 0; F < 4; ++F)
+            {
+                const double Z = 1.45 - F * 1.85;
+                const double R = 0.68 - F * 0.04;
+                Sweep(Skin, {
+                    {{-0.14, -3.86, Z - 0.06}, .12, .12},
+                    {{-0.05, -4.00, Z}, R * .80, R * .72},
+                    {{0.42, -4.12, Z}, R * .92, R * .82},
+                    {{0.95, -4.02, Z}, R * .84, R * .76},
+                    {{1.48, -3.52, Z}, R * .98, R * .88},
+                    {{1.92, -1.55, Z}, R * 1.02, R * .92},
+                    {{2.04, 1.15, Z - 0.28}, R * 1.08, R * .98},
+                    {{1.92, 3.05, Z - 0.65}, .22, .22}
+                });
+            }
+
+            // Guarantee zero skin/sleeve vertices cross into the OLED screen footprint.
+            for (FVector& P : Skin.Points)
+                if (FMath::Abs(P.Y) < 3.60 && FMath::Abs(P.Z) < 7.30 && P.X < 0.20) P.X = 0.20;
+            for (FVector& P : Nail.Points)
+                if (FMath::Abs(P.Y) < 3.60 && FMath::Abs(P.Z) < 7.30 && P.X < 0.20) P.X = 0.20;
+
+            KitchenGeometry::FBuilder Maker{Owner, Paint, nullptr};
+            auto Add = [&](const KitchenGeometry::FShape& Shape, FLinearColor Tone, float Rough, float Slot, float Detail = .08f, float Emit = 0.f)
+            {
+                auto* M = UMaterialInstanceDynamic::Create(Paint, Owner);
+                M->SetVectorParameterValue(TEXT("Color"), Tone);
+                M->SetScalarParameterValue(TEXT("Roughness"), Rough);
+                M->SetScalarParameterValue(TEXT("Detail"), Detail);
+                M->SetScalarParameterValue(TEXT("SurfaceSlot"), Slot);
+                M->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+                M->SetScalarParameterValue(TEXT("Emission"), Emit);
+                auto* Mesh = Maker.Skin(Owner->GetRootComponent(), M, Shape);
+                Mesh->SetCastShadow(false);
+                Mesh->SetLightingChannels(true, true, true);
+            };
+            Add(Skin, {.68f, .40f, .27f}, .58f, 11.f, .06f, .04f);
+            Add(Nail, {.78f, .52f, .40f}, .32f, 0.f, .04f, .02f);
+            Add(Sleeve, {.09f, .12f, .13f}, .88f, 0.f, .45f, 0.f);
+        }
+    }
+
+    void FPhone3DRig::Build(AActor* OwnerOffice, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint)
+    {
+        if (!OwnerOffice || !OwnerOffice->GetWorld() || !Cube || !Cylinder || !Paint) return;
+        Actor = OwnerOffice->GetWorld()->SpawnActor<AActor>();
+        if (!Actor) return;
+        auto* Root = NewObject<USceneComponent>(Actor);
+        Root->SetMobility(EComponentMobility::Movable);
+        Actor->SetRootComponent(Root);
+        Root->RegisterComponent();
+        Actor->SetActorHiddenInGame(true);
+
+        InteriorJoinery::FSurface Body, Glass, Trim;
+        Body.Housing({.05, 0., 0.}, {.85, 7.6, 15.4}, .36);
+        Body.Housing({.05, 3.85, 2.2}, {.24, .22, 1.8}, .06);
+        Body.Housing({.05, -3.85, 2.8}, {.24, .22, 1.5}, .06);
+        Body.Housing({.05, -3.85, .8}, {.24, .22, 1.5}, .06);
+        Glass.Housing({-.39, 0., 0.}, {.12, 7.25, 14.95}, .28);
+        Trim.Housing({.52, -1.8, 5.1}, {.28, 2.6, 2.9}, .25);
+        for (double Z : {5.8, 4.4}) Trim.Ring({.68, -2.0, Z}, .58, .08, 16);
+
+        KitchenGeometry::FBuilder Maker{Actor, Paint, nullptr};
+        auto AddPart = [&](InteriorJoinery::FSurface& Surf, FLinearColor Color, float Rough, float Metal)
+        {
+            auto* M = UMaterialInstanceDynamic::Create(Paint, Actor);
+            M->SetVectorParameterValue(TEXT("Color"), Color);
+            M->SetScalarParameterValue(TEXT("Roughness"), Rough);
+            M->SetScalarParameterValue(TEXT("Metallic"), Metal);
+            M->SetScalarParameterValue(TEXT("Detail"), .10f);
+            M->SetScalarParameterValue(TEXT("Emission"), 0.f);
+            auto* Mesh = Maker.Skin(Root, M, Surf);
+            Mesh->SetCastShadow(false);
+            Mesh->SetLightingChannels(true, true, true);
+        };
+        AddPart(Body, {.14f, .16f, .18f}, .28f, .90f);
+        AddPart(Glass, {.012f, .016f, .020f}, .08f, .15f);
+        AddPart(Trim, {.26f, .29f, .31f}, .22f, .92f);
+
+        PhoneUI::BuildHandGrip(Actor, Paint);
+
+        auto* Wgt = NewObject<UWidgetComponent>(Actor);
+        Wgt->SetupAttachment(Root);
+        Wgt->SetWidgetSpace(EWidgetSpace::World);
+        Wgt->SetRelativeLocationAndRotation(FVector(-.47, 0., 0.), FRotator(0., 180., 0.));
+        Wgt->SetDrawAtDesiredSize(false);
+        Wgt->SetDrawSize(FVector2D(PhoneUI::W, PhoneUI::H));
+        Wgt->SetRelativeScale3D(FVector(.019f));
+        Wgt->SetPivot(FVector2D(.5, .5));
+        Wgt->SetRenderTargetPixelsPerCentimeter(52.f);
+        Wgt->SetBlendMode(EWidgetBlendMode::Opaque);
+        Wgt->SetBackgroundColor(PhoneUI::Ink);
+        Wgt->SetCastShadow(false);
+        Wgt->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Wgt->SetGenerateOverlapEvents(false);
+        Wgt->SetCanEverAffectNavigation(false);
+        Wgt->SetWindowFocusable(false);
+        Wgt->SetManuallyRedraw(true);
+        Wgt->SetSlateWidget(SNew(PhoneUI::SPhoneScreen));
+        Wgt->RegisterComponent();
+        Wgt->SetTickMode(ETickMode::Disabled);
+        Screen = Wgt;
+    }
+
+    void FPhone3DRig::Update(UCameraComponent* Eyes, bool bOpen, double Now, float Delta, bool bReducedMotion, const FPhoneScreenState& State)
+    {
+        if (!Actor || !Eyes) return;
+        const float Target = bOpen ? 1.f : 0.f;
+        Raise = bReducedMotion ? Target : FMath::FInterpConstantTo(Raise, Target, FMath::Max(Delta, 0.f), 4.8f);
+        if (Raise <= 0.005f)
+        {
+            if (!Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
+            return;
+        }
+        if (Actor->GetRootComponent()->GetAttachParent() != Eyes)
+            Actor->AttachToComponent(Eyes, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+
+        const float Smooth = bReducedMotion ? Raise : Raise * Raise * (3.f - 2.f * Raise);
+        const double Lens = FMath::Tan(FMath::DegreesToRadians(double(Eyes->FieldOfView) * .5)) / .94896;
+        const double Sway = bReducedMotion ? 0. : FMath::Sin(Now * 1.4) * .10;
+        const double Bob = bReducedMotion ? 0. : FMath::Cos(Now * .9) * .08;
+
+        const FVector Lowered(25.0, 11.5 * Lens, -25.0 * Lens);
+        const FVector Held(23.0, 6.6 * Lens + Sway, -2.8 * Lens + Bob);
+        Actor->SetActorRelativeLocation(FMath::Lerp(Lowered, Held, Smooth));
+        const FRotator Angle(FMath::Lerp(-18.f, 6.0f, Smooth), FMath::Lerp(-28.f, -12.5f, Smooth), FMath::Lerp(-8.f, -1.8f, Smooth));
+        Actor->SetActorRelativeRotation(Angle);
+        if (Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
+
+        if (Screen)
+        {
+            const auto Face = StaticCastSharedPtr<PhoneUI::SPhoneScreen>(Screen->GetSlateWidget());
+            if (Face && (Face->SetState(State) || !Screen->IsVisible()))
+            {
+                Screen->SetVisibility(true);
+                Screen->RequestRenderUpdate();
+            }
+        }
+    }
+
+    bool FPhone3DRig::HitScreen(const FVector& RayOrigin, const FVector& RayDir, FVector2D& OutPixel) const
+    {
+        if (!Screen || !Actor || Actor->IsHidden() || Raise < 0.85f) return false;
+        const FTransform T = Screen->GetComponentTransform();
+        const FVector LocalO = T.InverseTransformPosition(RayOrigin);
+        const FVector LocalD = T.InverseTransformVectorNoScale(RayDir);
+        if (FMath::Abs(LocalD.X) < 1e-4) return false;
+        const double Dist = -LocalO.X / LocalD.X;
+        if (Dist <= 0.) return false;
+        const FVector Hit = LocalO + LocalD * Dist;
+        // WidgetComponent DrawSize is (360, 720) with pivot (0.5, 0.5) in component Y/Z local units.
+        const double U = 0.5 - (Hit.Y / PhoneUI::W);
+        const double V = 0.5 - (Hit.Z / PhoneUI::H);
+        if (U < 0. || U > 1. || V < 0. || V > 1.) return false;
+        OutPixel = FVector2D(U * PhoneUI::W, V * PhoneUI::H);
+        return true;
+    }
+}

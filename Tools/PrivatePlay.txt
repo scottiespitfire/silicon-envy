@@ -1,0 +1,36 @@
+SILICON ENVY  /  0.21.32
+Private Windows test for Scott and one friend
+
+Extract the entire ZIP to a short, writable path on each PC. Start Silicon Envy.exe in the top folder. Use matching builds. This is an unsigned Development build for Windows x64 with a DirectX 12 GPU, .NET Framework 4.8 and the Microsoft Visual C++ x64 runtime. Do not disable Windows protections to run it.
+
+Solo
+Choose Play solo. No Tailscale account is needed. Your test company stays on this PC under %LOCALAPPDATA%\SiliconEnvyPrivate. Continue opens an existing test company. Use a fresh slot for a new game.
+
+Before co-op
+Each player installs Tailscale and signs in with their own account.
+https://tailscale.com/docs/install/windows
+If your devices do not already share a private network, the host can share just the host PC with the friend from Machines in the Tailscale admin console. Review access first. Machine sharing can allow access to other services on that PC. Limit access to UDP 42783 on the host using your private network policy. Accept the private share before launching the game. Never forward a router port. Remove the share after testing.
+https://tailscale.com/docs/features/sharing
+
+Host
+1. Pick a co-op character or leave Automatic selected. Refresh PCs and select your friend's connected computer. Choose Host.
+2. In the game, open your company or start a new one. This starts a three-minute invitation window.
+3. Alt+Tab to the launcher, click Copy code and send it privately to the friend. Keep the code out of screenshots and group channels. Clear it from the clipboard after use. Return to the game.
+
+Guest
+1. Pick a character, refresh PCs, select the host PC, paste the one-use code and choose Join.
+2. Check the company name. Enter accepts and Esc declines. Your own save slots stay separate.
+3. WASD moves, mouse looks and E uses the item in reach. Esc leaves the session.
+
+For the first order, the host buys and places equipment and orders parts. The guest can open the carton, unpack parts and carry the organizer to the mat. Either player can use the mat. Look at it and press E. Only one person works at the mat at a time. Follow the tool prompts to stencil the board, seat the GPU and memory, reflow the solder, apply the thermal pads and paste, and install the cooler. Tighten all four screws in any order. For a guest, U backs out one screw at a time after disconnecting the leads. Attach the riser and any required power lead. Space starts the test. Esc stands up and frees the mat for the other player. Esc on foot leaves the visit as a guest.
+
+Once the card passes, look at the mat and press E to lift it, or R to review it. To set the card down again before packing, aim at the mat and press E. On the 8 GB order, seat the riser first and connect auxiliary power separately before testing. The guest can pack the card and handle the label. The host controls money, dispatch and saves. Use Discord to talk and share feedback.
+
+Host F9 closes co-op and continues solo. If the guest leaves, declines, loses the connection or misses the deadline, wait for the empty seat and press F5 on foot as host. That replaces the old code and copies a fresh three-minute invite. Send that clipboard text privately. The guest exits the old game and uses Join again. The launcher still shows the original code. Restart Host only if the host closed the workshop or exited. The host can continue the saved company. There is no host migration. If the other PC is missing or offline, check Tailscale sharing and access on both PCs. Keep Windows security enabled.
+
+Apartment and progression
+On the desktop, open Company Path or press P. The steps light up when customers approve deliveries. At the test monitor, compare two saved layouts at the second turn. Use F to find the lowest FPS in the whole flight.
+In solo play, aim at the desk chair and press B. Tab moves the preview between rooms. Face it into the open side of the desk to tuck it in. Place and apply to keep it. When your adopted cat is awake and leaning in, hold Shift and use E to toss a felt ball on a clear stretch of floor or quilt. These are the default keys.
+
+Test limits
+One host and one guest. A two-PC session across separate internet connections still needs confirmation. Each player sees a full-body partner. Both can use the desk fan, work lamp and TV. Character choice affects the other player's view. Some station actions are host-only. This is a private test, not a public release.

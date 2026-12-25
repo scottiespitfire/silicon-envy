@@ -1,0 +1,498 @@
+#include "VectraLab.h"
+#include "KitchenGeometry.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace
+{
+    enum EHarnessPart : int32
+    {
+        PlugHousing, PlugMetal, PlugIndicator, CableSleeve, CableCore, Grip, HarnessPartCount
+    };
+
+    // The removable harness is made of two leads. From the test port each
+    // one rests on the mat outside the board's swept radius before rising
+    // to meet the plug in the direction of the board's local X axis.
+    constexpr int32 MatSections = 32;
+    constexpr int32 LiftSections = 14;
+    constexpr int32 CordSides = 16;
+    constexpr int32 Rings = MatSections+LiftSections+1;
+    constexpr double MatTop = 81.;
+    constexpr double CordRadius = .38;
+    const FVector DefaultRigPort(0.,421.,82.);
+    constexpr double GripAngle=39.;
+    const FVector GripCentre(.21,0.,0.);
+
+    FVector HarnessCurve(FVector A,FVector B,FVector C,FVector D,double T)
+    {
+        const double U = 1.-T;
+        return A*(U*U*U) + B*(3.*U*U*T) + C*(3.*U*T*T) + D*(T*T*T);
+    }
+
+    // A single reusable ESD glove posed around the moulded cable boot.
+    // Local +X runs from the latch out to the wrist. The middle, ring and
+    // little fingers curl up behind the index so the pinching tips stay clear.
+    void BuildGrip(UProceduralMeshComponent* Mesh)
+    {
+        KitchenGeometry::FShape Shape;
+        struct FLoop { FVector At; double Width,Depth; };
+        const auto Sweep=[&](std::initializer_list<FLoop> Loops,bool Pinching=false)
+        {
+            constexpr int32 Sides=20;
+            TArray<FLoop,TInlineAllocator<24>> Row(Loops);
+            // The hand approaches from the side, but the two contact pads
+            // oppose each other across the boot. Untwist through the knuckle
+            // before computing each transported ring and its tangent frame.
+            if(Pinching)
+                for(FLoop& Joint:Row)
+                {
+                    const double Turn=GripAngle*(1.-FMath::SmoothStep(.70,4.3,Joint.At.Z));
+                    Joint.At=GripCentre+(Joint.At-GripCentre).RotateAngleAxis(Turn,FVector::UpVector);
+                }
+            FVector Axis=FVector::ForwardVector,Across=FVector::RightVector;
+            const int32 Last=int32(Loops.size())-1;
+            double Distance=0.;
+            for (int32 I=0; I<=Last; ++I)
+            {
+                if(I) Distance+=FVector::Distance(Row[I-1].At,Row[I].At);
+                const FLoop& A=Row[FMath::Max(0,I-1)];
+                const FLoop& B=Row[FMath::Min(Last,I+1)];
+                const FVector Next=(B.At-A.At).GetSafeNormal();
+                Across=FQuat::FindBetweenNormals(Axis,Next).RotateVector(Across);
+                Axis=Next;
+                const FVector Up=Axis^Across;
+                for (int32 J=0;J<=Sides;++J)
+                {
+                    const double Angle=J*2.*UE_DOUBLE_PI/Sides;
+                    const double C=FMath::Cos(Angle),S=FMath::Sin(Angle);
+                    const FVector Offset=Across*(C*Row[I].Width)+Up*(S*Row[I].Depth);
+                    const double Slope=(C*C*(B.Width-A.Width)+S*S*(B.Depth-A.Depth))/(B.At-A.At).Size();
+                    const FVector N=((Across*(C*Row[I].Depth)+Up*(S*Row[I].Width)).GetSafeNormal()-Axis*Slope).GetSafeNormal();
+                    Shape.Vertex(Row[I].At+Offset,N,Axis^N,J,Sides,I);
+                    // Keep the knit continuous through closely spaced cuff
+                    // ridges instead of repeating one texture row per loop.
+                    Shape.UV.Last().Y=Distance/12.;
+                }
+            }
+        };
+        Sweep({{{3.,.45,4.6},.01,.01},{{3.7,.45,4.9},2.9,1.3},{{5.4,.55,5.7},3.93,1.83},
+               {{8.,.35,6.05},4.,2.01},{{10.,.18,6.19},3.4,1.84},{{11.,.12,6.25},3.1,1.75},
+               {{11.7,.04,6.38},3.07,1.86},{{12.,.04,6.43},3.20,1.98},{{12.29,.03,6.44},3.03,1.83},
+               {{12.65,.01,6.46},3.17,1.97},{{13.,0.,6.5},3.,1.96},
+               {{13.4,0.,6.6},3.38,2.24},{{13.54,0.,6.63},3.42,2.27},{{13.63,0.,6.65},3.35,2.2},
+               {{13.72,0.,6.67},3.44,2.29},{{13.9,0.,6.7},3.43,2.28},{{14.07,0.,6.73},3.34,2.18},
+               {{14.16,0.,6.745},2.86,1.78}});
+        Sweep({{{.21,-1.91,-.57},.01,.01},{{.21,-1.91,-.18},.73,.7},{{.29,-1.99,.65},.9,.88},
+               {{1.2,-2.65,2.1},.99,1.04},{{2.9,-2.94,3.21},1.08,1.15},{{5.,-2.42,4.48},1.36,1.53},
+               {{7.7,-1.85,5.31},1.45,1.2},{{8.8,-1.5,5.53},.01,.01}},true);
+        for (int32 I=0; I<4; ++I)
+        {
+            const double X=I ? .22+I*1.61 : .36, Y=I ? 2.03+I*.57 : 1.90, Z=I ? 1.+I*.27 : 0.;
+            const double R=.84-I*.047;
+            Sweep({{{X,Y,Z-.59},.01,.01},{{X,Y,Z-.42},R*.60,R*.61},{{X,Y,Z-.25},R*.78,R*.81},
+                   {{X-.08,Y+.12,Z+.46},R,R},{{X-.06,Y+.25,Z+1.15},R*.92,R*.92},
+                   {{X-.03,Y+.31,Z+1.33},R*.99,R*.99},{{X+.03,Y+.36,Z+1.7},R*.94,R*.97},
+                   {{X+.54,Y+.41,Z+2.87},R*1.04,R},{{X+.68,Y+.42,Z+3.05},R*1.08,R*1.08},
+                   {{X+2.,Y-.12,Z+3.94},R,R},{{4.7+I*.84,-1.32+I*1.51,5.63},R*1.15,R*1.11},
+                   {{6.5+I*.58,-1.32+I*1.51,5.79},.01,.01}},I==0);
+        }
+        Shape.Write(Mesh);
+    }
+
+    // Continue under the rolled hem. Both sections stay in the glove's local
+    // frame so withdrawal, reduced motion and visibility need no extra state.
+    void BuildForearm(UProceduralMeshComponent* Mesh,UMaterialInterface* Surface)
+    {
+        const auto Point=[](double T,double A)
+        {
+            const double C=FMath::Cos(A),S=FMath::Sin(A);
+            const double Belly=FMath::Sin(UE_DOUBLE_PI*T);
+            const double Dorsal=FMath::Max(0.,S);
+            const double Tendons=.055*(1.-T)*Dorsal*Dorsal*FMath::Cos(10.*A+1.65*T);
+            // Leave clearance inside the lower-resolution knitted rim.
+            const double Compression=.20*(1.-FMath::SmoothStep(0.,.044,T));
+            const double Across=C*(3.03+1.92*T+.17*Belly-Compression)+.12*Belly;
+            const double Height=S*(2.+2.15*T+.14*Belly-.08*C-Compression)+Tendons;
+            return FVector(13.2+20.8*T-.164*Height,Across,6.58+3.42*T+.986*Height);
+        };
+        const auto Publish=[&](int32 Section,const KitchenGeometry::FShape& Geometry,
+                               FLinearColor Color,float Rough,float Slot)
+        {
+            auto* Finish=UMaterialInstanceDynamic::Create(Surface,Mesh);
+            Finish->SetVectorParameterValue(TEXT("Color"),Color);
+            Finish->SetScalarParameterValue(TEXT("SurfaceSlot"),Slot);
+            Finish->SetScalarParameterValue(TEXT("Roughness"),Rough);
+            Finish->SetScalarParameterValue(TEXT("Metallic"),0.f);
+            Finish->SetScalarParameterValue(TEXT("Fabric"),0.f);
+            Finish->SetScalarParameterValue(TEXT("Detail"),.085f);
+            Mesh->SetMaterial(Section,Finish);
+            Mesh->CreateMeshSection(Section,Geometry.Points,Geometry.Indices,Geometry.Normals,
+                Geometry.UV,TArray<FColor>(),Geometry.Tangents,false);
+        };
+        KitchenGeometry::FShape Skin,Fibres;
+        constexpr int32 Sides=40,Steps=22;
+        for (int32 I=0;I<=Steps;++I)
+        {
+            const double T=double(I)/Steps;
+            for (int32 J=0;J<=Sides;++J)
+            {
+                const double A=J*2.*UE_DOUBLE_PI/Sides;
+                const FVector Around=(Point(T,A+.001)-Point(T,A-.001)).GetSafeNormal();
+                const FVector Along=Point(T+.001,A)-Point(T-.001,A);
+                Skin.Vertex(Point(T,A),(Around^Along).GetSafeNormal(),Around,J,Sides,I);
+                Skin.UV.Last().Y=T;
+            }
+        }
+        Publish(1,Skin,{.515f,.216f,.112f},.49f,11.f);
+
+        // Short hairs lie toward the wrist. Embed roots in the surface and
+        // taper the tips. No masked cards or independent strand animation.
+        FRandomStream Groom(2291);
+        for (int32 I=0;I<284;++I)
+        {
+            const double T=.095+.9*Groom.FRand();
+            const double A=-.37+(UE_DOUBLE_PI+.74)*Groom.FRand();
+            const double Reach=.021+.037*Groom.FRand();
+            const double Sweep=.09*FMath::Cos(A)+.15*(Groom.FRand()-.5);
+            const double Lift=.083+.107*Groom.FRand();
+            const FVector N=FVector(-.164*FMath::Sin(A),FMath::Cos(A),.986*FMath::Sin(A));
+            for (int32 K=0;K<=3;++K)
+            {
+                const double U=K/3.;
+                const FVector P=Point(T-Reach*U,A+Sweep*U)+N*(Lift*U*(2.9-2.1*U)-.043);
+                const FVector Axis=(Point(T-Reach,A+Sweep)-Point(T,A)+N*(Lift*(2.9-4.2*U))).GetSafeNormal();
+                const FVector B=(N^Axis).GetSafeNormal(),H=Axis^B;
+                for (int32 J=0;J<=3;++J)
+                {
+                    const double Angle=J*2.*UE_DOUBLE_PI/3.;
+                    const FVector Radial=B*FMath::Cos(Angle)+H*FMath::Sin(Angle);
+                    Fibres.Vertex(P+Radial*(.014-.012*U),Radial,Axis^Radial,J,3,K);
+                }
+            }
+        }
+        Publish(2,Fibres,{.108f,.05f,.028f},.63f,9.f);
+    }
+
+    // The two leads share one indexed section. Transport each ring along
+    // the centreline so a steep lift cannot flip a fixed-axis cross section.
+    // The end rings sit flush against the wider, capped strain reliefs.
+    void SweepLead(KitchenGeometry::FShape& Mesh,const FVector (&Path)[Rings],FVector Out)
+    {
+        FVector Axis=FVector::RightVector;
+        FVector U=FVector::UpVector;
+        for (int32 I=0;I<Rings;++I)
+        {
+            if (I>0)
+            {
+                const FVector Next=I==Rings-1 ? -Out : (Path[I+1]-Path[I-1]).GetSafeNormal();
+                U=FQuat::FindBetweenNormals(Axis,Next).RotateVector(U);
+                Axis=Next;
+            }
+            const FVector V=Axis^U;
+            for (int32 J=0;J<=CordSides;++J)
+            {
+                const double A=2.*UE_DOUBLE_PI*J/CordSides;
+                const FVector N=U*FMath::Cos(A)+V*FMath::Sin(A);
+                Mesh.Vertex(Path[I]+N*CordRadius,N,Axis^N,J,CordSides,I);
+            }
+        }
+    }
+}
+
+// One independently cached section per loose plug. Work in the bay frame
+// throughout, including the test port and the curved approach to the boot.
+void AVectraLab::UpdatePickupLead(const FTransform& Connector,bool bAuxiliary)
+{
+    if (!Harness || !Office || !Surface || HarnessLinks.Num()!=HarnessPartCount) return;
+    const FTransform BayFrame=Harness->GetActorTransform();
+    const FTransform LocalPlug=Connector.GetRelativeTransform(BayFrame);
+    const double Side=bAuxiliary ? 1. : -1.;
+    const FVector Out=LocalPlug.GetRotation().RotateVector(FVector(Side,0.,0.));
+    const FVector RigPort=DefaultRigPort+Home.ToolDelta(DisplayedWorktop,Vectra::EquipComputer);
+    const FVector Start=RigPort+FVector(1.13*Side,-.05,0.);
+    const FVector End=LocalPlug.TransformPosition(FVector(2.96*Side,0.,0.));
+    const double Z=MatTop+CordRadius+.025;
+    const FVector Bend(bAuxiliary ? 23. : -12.,428.,Z);
+    FVector Path[Rings];
+    for (int32 I=0; I<=MatSections; ++I)
+        Path[I]=HarnessCurve(Start,Start+FVector(0.,3.,0.),Bend-Out*6.,Bend,
+            double(I)/MatSections);
+    for (int32 I=1; I<=LiftSections; ++I)
+        Path[MatSections+I]=HarnessCurve(Bend,Bend+Out*9.,End+Out*8.,End,double(I)/LiftSections);
+    KitchenGeometry::FShape Cord;
+    SweepLead(Cord,Path,Out);
+    if (!PickupLead)
+    {
+        PickupLead=NewObject<UProceduralMeshComponent>(Office.Get());
+        PickupLead->SetMobility(EComponentMobility::Movable);
+        PickupLead->SetupAttachment(Office->GetRootComponent());
+        PickupLead->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        PickupLead->SetCanEverAffectNavigation(false);
+        PickupLead->SetCastShadow(false);
+        PickupLead->SetVisibleInRayTracing(false);
+        auto* Insulation=CastChecked<UProceduralMeshComponent>(HarnessLinks[CableCore].Get())->GetMaterial(0);
+        PickupLead->SetMaterial(0,Insulation);
+        PickupLead->SetMaterial(1,Insulation);
+        PickupLead->RegisterComponent();
+    }
+    if (!PickupLead->GetComponentTransform().Equals(BayFrame,1.e-6))
+        PickupLead->SetWorldTransform(BayFrame);
+    const int32 Section=bAuxiliary ? 1 : 0;
+    if (const auto* Mesh=PickupLead->GetProcMeshSection(Section);
+        Mesh && Mesh->ProcVertexBuffer.Num()==Cord.Points.Num())
+        PickupLead->UpdateMeshSection(Section,Cord.Points,Cord.Normals,Cord.UV,TArray<FColor>(),Cord.Tangents);
+    else
+        PickupLead->CreateMeshSection(Section,Cord.Points,Cord.Indices,Cord.Normals,Cord.UV,TArray<FColor>(),Cord.Tangents,false);
+    if (!PickupLead->IsMeshSectionVisible(Section)) PickupLead->SetMeshSectionVisible(Section,true);
+    if (!PickupLead->IsVisible()) PickupLead->SetVisibility(true);
+}
+
+void AVectraLab::CreateHarness()
+{
+    if (!Office || !Board || !BoxMesh || !RoundMesh || !Surface) return;
+    Harness = GetWorld()->SpawnActor<AActor>();
+    if (!Harness) return;
+    auto* Root = NewObject<USceneComponent>(Harness.Get());
+    Root->SetMobility(EComponentMobility::Movable);
+    Harness->SetRootComponent(Root);
+    Root->RegisterComponent();
+    Harness->SetActorLocationAndRotation(Office->GetActorLocation()+Home.BayPoint(FVector::ZeroVector),Home.BayTurn());
+    Harness->SetActorHiddenInGame(true);
+
+    // Plug batches and cable geometry use the same actor and lighting.
+    const auto Install = [&](UMeshComponent* Group,FLinearColor Color,float Metallic=0.f,bool Textile=false)
+    {
+        Group->SetMobility(EComponentMobility::Movable);
+        Group->SetupAttachment(Root);
+        Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Group->SetCanEverAffectNavigation(false);
+        Group->SetCastShadow(true);
+        auto* Finish = UMaterialInstanceDynamic::Create(Surface,Group);
+        Finish->SetVectorParameterValue(TEXT("Color"),Color);
+        Finish->SetScalarParameterValue(TEXT("Roughness"),Textile ? .79f : Metallic>.5f ? .31f : .54f);
+        Finish->SetScalarParameterValue(TEXT("Metallic"),Metallic);
+        Finish->SetScalarParameterValue(TEXT("Detail"),Textile ? .09f : .22f);
+        Finish->SetScalarParameterValue(TEXT("Fabric"),Textile ? .68f : 0.f);
+        Group->SetMaterial(0,Finish);
+        Group->RegisterComponent();
+        HarnessLinks.Add(Group);
+    };
+    const auto Batch = [&](UStaticMesh* Mesh,FLinearColor Color,float Metallic=0.f)
+    {
+        auto* Group = NewObject<UInstancedStaticMeshComponent>(Harness.Get());
+        Group->SetStaticMesh(Mesh);
+        Install(Group,Color,Metallic);
+    };
+    Batch(BoxMesh,{.018f,.024f,.031f});
+    Batch(BoxMesh,{.23f,.27f,.28f},.74f);
+    Batch(BoxMesh,{.47f,.875f,.036f});
+    Batch(RoundMesh,{.048f,.056f,.060f});
+    Install(NewObject<UProceduralMeshComponent>(Harness.Get()),{.018f,.023f,.028f},0.f,true);
+    auto* Hand=NewObject<UProceduralMeshComponent>(Harness.Get());
+    Install(Hand,{.043f,.081f,.129f},0.f,true);
+    Hand->SetVisibility(false);
+    Hand->SetCastShadow(false);
+    Hand->SetVisibleInRayTracing(false);
+    BuildGrip(Hand);
+    BuildForearm(Hand,Surface);
+}
+
+void AVectraLab::UpdateHarness()
+{
+    if (!Harness || HarnessLinks.Num()!=HarnessPartCount || !Board || !Mode) return;
+    const auto& Sim = Mode->Simulation;
+    const bool Show = (bRigConnected || bRiserSeated) && !bExploded && Sim.Assembled() &&
+        Sim.Kit()==Vectra::EKit::AtBench && Sim.Dispatch()==Vectra::EDispatch::Bench;
+    if (!Show)
+    {
+        if (!Harness->IsHidden()) Harness->SetActorHiddenInGame(true);
+        return;
+    }
+
+    const FTransform Card=Board->GetComponentTransform().GetRelativeTransform(Harness->GetActorTransform());
+    const FQuat Q = Card.GetRotation();
+    const double Unit = Card.GetScale3D().X;
+    // The 60 W sample draws only from the slot. The second starter click
+    // inserts the auxiliary plug without replaying the seated riser.
+    const auto& Spec=Sim.GetOrder().Lab.Board();
+    const bool Power=bRigConnected && Spec.PowerWatts>75;
+    const bool HandleLeads=Sim.Starter() || Sim.Equipment().Mask!=Vectra::EquipmentLegacy;
+    const bool AuxiliaryOnly=Power && HandleLeads;
+    const int32 LeadCount=Power ? 2 : 1;
+    const double Age=bReducedMotion ? 1. : GetWorld()->GetTimeSeconds()-ConnectAt;
+    const double RiserTravel=AuxiliaryOnly ? 0. : 4.2*(1.-FMath::SmoothStep(HandleLeads ? .09 : 0.,.24,Age));
+    const double PowerTravel=!Power ? 0. : 3.8*(1.-FMath::SmoothStep(AuxiliaryOnly ? .09 : .12,AuxiliaryOnly ? .24 : .38,Age));
+    // The long finger ends at Y +2.30. Enclose both ends of the PCB tab
+    // while retaining the cable, hand and plug attachment coordinates.
+    const FTransform Riser(Q,Card.TransformPosition(FVector(-6.94-RiserTravel,-3.32,.43)),FVector(2.06,11.34,1.36)*(Unit*.01));
+    const FTransform Auxiliary(Q,Card.TransformPosition(FVector(6.83+PowerTravel,5.78,1.01)),FVector(2.36,3.33,1.63)*(Unit*.01));
+    // Withdraw independently of the cable cache once the plug stops.
+    auto* Hand=HarnessLinks[Grip].Get();
+    const bool Gripping=HandleLeads && View==EView::Lab && Age>=0. && Age<.42;
+    if (Gripping)
+    {
+        const double Away=1.-FMath::SmoothStep(0.,.09,Age)+FMath::SmoothStep(.24,.42,Age);
+        const double X=(AuxiliaryOnly ? 8.08+PowerTravel : 8.04+RiserTravel)+Away*24.;
+        const FVector Anchor(AuxiliaryOnly ? X : -X,AuxiliaryOnly ? 5.78 : -3.7,(AuxiliaryOnly ? 1.01 : .54)+Away*6.);
+        // The cable stays perpendicular to the socket. Reach diagonally over
+        // the mat, pivoting about the pinch instead of twisting the plug.
+        const double WristYaw=(AuxiliaryOnly ? 0. : 180.)-GripAngle;
+        // Release into a small wrist extension. Approach and withdrawal
+        // both have zero extra rotation for the whole insertion interval.
+        const FQuat Wrist=FRotator(8.*Away,WristYaw+5.*Away,-7.*Away).Quaternion();
+        // Centre the soft grip near the rear of the boot. The wide riser
+        // body starts just ahead of the thumb, past the index pad.
+        const FVector Contact=Anchor+FVector(AuxiliaryOnly ? .71 : -.71,0.,0.);
+        Hand->SetRelativeTransform(FTransform(Wrist,Contact-Wrist.RotateVector(GripCentre))*Card);
+    }
+    if (Hand->IsVisible()!=Gripping) Hand->SetVisibility(Gripping);
+    auto* Housing = CastChecked<UInstancedStaticMeshComponent>(HarnessLinks[PlugHousing].Get());
+    const auto* Sleeves=CastChecked<UInstancedStaticMeshComponent>(HarnessLinks[CableSleeve].Get());
+    // Both plug poses and the lead count must match. A still riser alone
+    // cannot distinguish an unfinished second click or a different sample.
+    FTransform Previous,PreviousAux;
+    const FVector RigPort=DefaultRigPort+Home.ToolDelta(DisplayedWorktop,Vectra::EquipComputer);
+    if (CachedRigPort==RigPort && RiserTravel==0. && PowerTravel==0. && Sleeves->GetInstanceCount()==LeadCount*6 &&
+        Housing->GetInstanceTransform(0,Previous,false) && Previous.Equals(Riser,.0001) &&
+        (!Power || (Housing->GetInstanceTransform(1,PreviousAux,false) && PreviousAux.Equals(Auxiliary,.0001))))
+    {
+        if (Harness->IsHidden()) Harness->SetActorHiddenInGame(false);
+        return;
+    }
+
+    CachedRigPort=RigPort;
+    TArray<FTransform> Pieces[CableCore];
+    Pieces[PlugHousing].Add(Riser);
+    if (Power) Pieces[PlugHousing].Add(Auxiliary);
+    const auto Socket = [&](int32 Style,FVector Center,FVector Dimensions)
+    {
+        Center.X+=Center.X<0. ? -RiserTravel : PowerTravel;
+        Pieces[Style].Emplace(Q,Card.TransformPosition(Center),Dimensions*(Unit*.01));
+    };
+    // PCIe riser encloses the exposed edge contacts. The second keyed plug
+    // sits on the opposite edge, under the overhang of the fan shroud.
+    Socket(PlugMetal,{-6.54,-3.32,1.18},{.64,10.97,.14});
+    for(double Y:{-8.71,2.07})
+    {
+        Socket(PlugHousing,{-6.60,Y,1.22},{1.18,.38,.23});
+        Socket(PlugMetal,{-7.33,Y,1.14},{.22,.26,.145});
+    }
+    // Comb through the inspection windows on top of the socket shell.
+    for(int32 I=0;I<16;++I)
+        Socket(PlugHousing,{-6.54,-8.12+I*.633,1.252},{.42,.31,.033});
+    Socket(PlugHousing,{-6.51,-6.95,1.258},{.69,.10,.064});
+    Socket(PlugHousing,{-8.04,-3.7,.54},{1.64,2.42,1.33});
+    Socket(PlugIndicator,{-7.51,-7.88,1.14},{.35,1.4,.10});
+    if (Power)
+    {
+        Socket(PlugHousing,{5.74,5.78,1.01},{.85,3.50,1.80});
+        Socket(PlugMetal,{6.72,5.78,1.86},{.89,2.94,.12});
+        Socket(PlugHousing,{8.08,5.78,1.01},{1.61,2.45,1.55});
+        Socket(PlugIndicator,{8.26,5.78,1.84},{.32,1.73,.12});
+        for(double Side:{-1.,1.})
+        {
+            Socket(PlugHousing,{6.73,5.78+Side*1.33,1.91},{1.02,.18,.12});
+            Socket(PlugMetal,{8.09,5.78+Side*1.02,1.78},{.68,.13,.09});
+        }
+        Socket(PlugHousing,{6.91,5.78,1.96},{1.21,.75,.11});
+        Socket(PlugMetal,{6.40,5.78,2.01},{.21,.62,.08});
+        for (int32 I=-1; I<=1; ++I)
+            Socket(PlugHousing,{7.54,5.78+I*.61,1.88},{.54,.29,.17});
+    }
+    for (int32 I=0; I<6; ++I)
+        Socket(PlugHousing,{-7.58,-1.98+I*.52,1.14},{.55,.22,.11});
+
+    Pieces[PlugHousing].Emplace(FQuat::Identity,RigPort+FVector(0,1.15,0),FVector(.047,.023,.018));
+    Pieces[PlugMetal].Emplace(FQuat::Identity,RigPort+FVector(0,.22,0),FVector(.049,.0044,.019));
+    Pieces[PlugIndicator].Emplace(FQuat::Identity,RigPort+FVector(0,1.44,.94),FVector(.029,.003,.001));
+
+    const auto Segment = [&](int32 Style,FVector A,FVector B,double Diameter)
+    {
+        const FVector Axis = B-A;
+        Pieces[Style].Emplace(FQuat::FindBetweenNormals(FVector::UpVector,Axis.GetSafeNormal()),
+            (A+B)*.5,FVector(Diameter,Diameter,Axis.Size()+.015)*.01);
+    };
+    const FVector Bench(0.,460.,MatTop+CordRadius+.025);
+    KitchenGeometry::FShape Leads;
+    const int32 Vertices=LeadCount*Rings*(CordSides+1);
+    Leads.Points.Reserve(Vertices);
+    Leads.Normals.Reserve(Vertices);
+    Leads.UV.Reserve(Vertices);
+    Leads.Tangents.Reserve(Vertices);
+    Leads.Indices.Reserve(LeadCount*(Rings-1)*CordSides*6);
+    for (double Side : {-1.,1.})
+    {
+        if (Side>0. && !Power) continue;
+        const FVector Out = Q.RotateVector(FVector(Side,0.,0.));
+        const FVector Plug = Card.TransformPosition(FVector((8.78+(Side<0. ? RiserTravel : PowerTravel))*Side,Side<0. ? -3.7 : 5.78,Side<0. ? .54 : 1.01));
+        const FVector End = Plug + Out*(2.0*Unit);
+        const FVector Start = RigPort+FVector(1.13*Side,3.91,0.);
+        Segment(CableSleeve,Start-FVector(0.,1.71,0.),Start,.99);
+        Segment(CableSleeve,Plug,End,Unit*1.06);
+        for (int32 I=0; I<4; ++I)
+        {
+            const FVector Rib = Plug+Out*((.16+I*.39)*Unit);
+            Segment(CableSleeve,Rib,Rib+Out*(.18*Unit),Unit*1.21);
+        }
+
+        // Feed both leads through the free space just past the PH1 handle.
+        // The guide stays fixed on the mat as the cradle turns. Starting the
+        // sweep at the port instead would pull it across the parked tools.
+        constexpr int32 FeedSections=10;
+        const FVector Guide=Bench+FVector(Side<0. ? -5.3 : -3.5,-21.4,0.);
+        FVector Path[Rings];
+        Path[0]=Start;
+        for (int32 I=1; I<=FeedSections; ++I)
+            Path[I]=HarnessCurve(Start,Start+FVector(0.,5.,0.),Guide-FVector(0.,4.,0.),Guide,
+                double(I)/FeedSections);
+
+        // Follow separate radii outside the board, then lift to the boot.
+        const FVector Approach = End + Out*12.;
+        const double StartAngle = FMath::Atan2(Guide.X,Bench.Y-Guide.Y);
+        const double Angle = FMath::Atan2(Approach.X,Bench.Y-Approach.Y);
+        const double Radius = Side<0. ? 20.2 : 18.8;
+        const double InitialRadius = (Guide-Bench).Size2D();
+        for (int32 I=FeedSections+1; I<=MatSections; ++I)
+        {
+            const double T = double(I-FeedSections)/(MatSections-FeedSections);
+            const double Phase = T*T*(3.-2.*T);
+            const double A = FMath::Lerp(StartAngle,Angle,Phase);
+            const double R = FMath::Lerp(InitialRadius,Radius,T*(1.7-.7*T));
+            Path[I]=FVector(R*FMath::Sin(A),Bench.Y-R*FMath::Cos(A),Bench.Z);
+        }
+        // When the card faces back across the feed, the two runs trade
+        // sides. Arch the riser over the power lead at the crossing.
+        if (Side<0. && Power && Angle>-.85)
+        {
+            const double Rise=1.18*FMath::SmoothStep(-.85,-.2,Angle);
+            for (int32 I=FeedSections-3; I<MatSections-1; ++I)
+            {
+                const double U=FMath::Min((I-FeedSections+4)/5.,(MatSections-1-I)/8.);
+                Path[I].Z+=Rise*FMath::SmoothStep(0.,1.,U);
+            }
+        }
+        const FVector Bend = Path[MatSections];
+        const FVector Tangent = (End-Bend).GetSafeNormal2D();
+        FVector NearPlug = End+Out*(3.15*Unit);
+        NearPlug.Z=FMath::Max(NearPlug.Z,Bench.Z+.06);
+        for (int32 I=1; I<=LiftSections; ++I)
+            Path[MatSections+I]=HarnessCurve(Bend,Bend+Tangent*3.5,NearPlug,End,double(I)/LiftSections);
+        SweepLead(Leads,Path,Out);
+    }
+    Leads.Write(CastChecked<UProceduralMeshComponent>(HarnessLinks[CableCore].Get()));
+    for (int32 I=0; I<CableCore; ++I)
+    {
+        auto* Group = CastChecked<UInstancedStaticMeshComponent>(HarnessLinks[I].Get());
+        if (Group->GetInstanceCount()!=Pieces[I].Num())
+        {
+            if (Group->GetInstanceCount()) Group->ClearInstances();
+            Group->AddInstances(Pieces[I],false,false,false);
+        }
+        else Group->BatchUpdateInstancesTransforms(0,Pieces[I],false,true,true);
+    }
+    if (Harness->IsHidden()) Harness->SetActorHiddenInGame(false);
+}

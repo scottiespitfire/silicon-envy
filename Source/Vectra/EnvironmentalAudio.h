@@ -1,0 +1,61 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "EnvironmentalAudio.generated.h"
+
+struct FEnvironmentStream;
+struct FEnvironmentBank;
+class AActor;
+class UAudioComponent;
+
+UCLASS(Transient)
+class UEnvironmentalWave final : public USoundWaveProcedural
+{
+    GENERATED_BODY()
+public:
+    void InitializeStream(TSharedPtr<FEnvironmentStream,ESPMode::ThreadSafe> InStream);
+    virtual Audio::EAudioMixerStreamDataFormat::Type GetGeneratedPCMDataFormat() const override
+    {
+        return Audio::EAudioMixerStreamDataFormat::Float;
+    }
+    virtual int32 GeneratePCMData(uint8* PCMData,const int32 SamplesNeeded) override;
+private:
+    TSharedPtr<FEnvironmentStream,ESPMode::ThreadSafe> Stream;
+};
+
+namespace Vectra
+{
+    struct FInWorldTime;
+
+    // Game thread only. Door, window and motor positions are fractions.
+    struct FEnvironmentalAudio
+    {
+        void Update(UWorld* World,FVector OfficeOrigin,FVector LocalEar,FVector LocalFan,
+                    const FInWorldTime& Time,float DoorOpen,float WindowOpen,float FanSpeed01,
+                    bool bMuted,bool bPaused,bool bRadioPlaying);
+        // Effects bus. Use the committed desk and desk-local printer center, even during previews.
+        void UpdatePrinter(AActor* Office,const FTransform& Desk,bool Feed,bool Peel,bool Muted,
+                           FVector PrinterSpot=FVector(-20.,53.,83.));
+        void SetPrinterPaused(bool Paused,bool Muted=false);
+#if !UE_BUILD_SHIPPING
+        UAudioComponent* PrinterVoice(bool Paper) const;
+        FTimerHandle PrinterCleanup(bool Paper) const;
+#endif
+        void Suspend();
+        void Stop();
+        int32 Voices() const;
+    private:
+        TSharedPtr<FEnvironmentBank> Bank;
+        struct FPrinterContact
+        {
+            TWeakObjectPtr<UAudioComponent> Voice;
+            TWeakObjectPtr<UWorld> World;
+            FTimerHandle Cleanup;
+            void Stop();
+        };
+        FPrinterContact PrinterMotor,PaperPeel;
+        bool bPrinterPaused=false;
+    };
+}

@@ -1,0 +1,28 @@
+diff --git a/Source/Vectra/KitchenAudio.cpp b/Source/Vectra/KitchenAudio.cpp
+--- a/Source/Vectra/KitchenAudio.cpp
++++ b/Source/Vectra/KitchenAudio.cpp
+@@ -139,7 +139,7 @@
+             // The narrow can needs splashes and air pockets. Borrow water from
+             // the cup take, leaving its ceramic rim out of this cue.
+             const TCHAR* Vessel=Tank ? TEXT("Tap") : Pan ? TEXT("Pan") : TEXT("Cup");
+-            if (!Layer(Vessel,Hit,Length,1.f,Tank ? .83f : Can ? .79f : 1.f,!Can) &&
++            if (!Layer(Vessel,Hit,Length,1.f,Tank ? .83f : Can ? .91f : 1.f,!Can) &&
+                 (Tank || !Layer(TEXT("Tap"),Hit,Length,1.f,Pan ? .92f : 1.04f,true)) &&
+                 !Layer(TEXT("Pour"),Hit,Length,1.f,Tank ? .83f : 1.f,true)) return false;
+             // A narrow opening deepens the pour in the watering can. The
+@@ -164,12 +164,13 @@
+                 Wave[I]=Body*(1.f-.23f*U)+WallGain*Echo;
+             }
+             // Keep the common valve and airborne stream behind the splash.
+-            Layer(TEXT("Tap"),.003f,Length,Can ? .43f : .25f,Can ? .89f : 1.f,true);
++            Layer(TEXT("Tap"),.003f,Length,Can ? .82f : .25f,Can ? .95f : 1.f,true);
+             if (Can)
+             {
+                 // The thin shell rings briefly when empty. Let the last
+                 // drops settle after the handle shuts, before the lift.
+-                Layer(TEXT("WaterPlant"),Hit,.29f,.31f,.89f);
++                Layer(TEXT("WaterPlant"),Hit,.37f,.34f,.98f);
++                Layer(TEXT("Spray"),Hit,.79f,.38f,.94f);
+                 Ring(Hit,631.f,43.f,.115f,.044f);
+                 Ring(Hit+.006f,246.f,47.f,.128f,.066f);
+                 Ring(Length+.132f,653.f,-184.f,.053f,.045f);

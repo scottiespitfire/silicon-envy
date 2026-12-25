@@ -1,0 +1,432 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "CompanySimulation.h"
+#include "CompanySave.h"
+#include "WorkshopDelivery.h"
+#include "SecondSpinProp.h"
+#include "WorkshopShipping.h"
+#include "Kitchen.h"
+#include "PatioCourt.h"
+#include "YardLife.h"
+#include "HomeControls.h"
+#include "Entertainment.h"
+#include "LayoutPresets.h"
+#include "Neighborhood.h"
+#include "RealismGraphics.h"
+#include "EnvironmentalAudio.h"
+#include "MoveInProps.h"
+#include "Phone3D.h"
+#include "CarryHands.h"
+#include "CoopBot.h"
+#include "MarketTrend.h"
+#include "PizzaBoxProp.h"
+#include "VectraLab.generated.h"
+
+class UStaticMesh;
+class UMaterialInterface;
+class USceneComponent;
+class ACameraActor;
+class AWorkshopPawn;
+class UAudioComponent;
+class UWidgetComponent;
+class UTextRenderComponent;
+
+UCLASS()
+class AVectraGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+
+public:
+    AVectraGameMode();
+    virtual void Tick(float DeltaSeconds) override;
+    Vectra::FCompanySimulation Simulation;
+    bool bCompanyPaused = false;
+    bool bBotBenchAssist = false;
+};
+
+// One prototype moves between the bench, the player and the outbound box.
+// The studio is constructed at play time. No external sample packs are required.
+UCLASS()
+class AVectraLab : public AHUD
+{
+    GENERATED_BODY()
+
+public:
+    AVectraLab();
+    virtual void BeginPlay() override;
+    virtual void DrawHUD() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+    friend class FVectraDrag;
+    TSharedPtr<class FVectraDrag> Drag;
+    UPROPERTY() TObjectPtr<UStaticMesh> BoxMesh;
+    UPROPERTY() TObjectPtr<UStaticMesh> RoundMesh;
+    UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Surface;
+    UPROPERTY() TObjectPtr<USceneComponent> Pivot;
+    UPROPERTY() TObjectPtr<USceneComponent> Shroud;
+    UPROPERTY() TObjectPtr<USceneComponent> Board;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> Fans;
+    UPROPERTY() TObjectPtr<USceneComponent> GpuDie;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> MemoryBanks;
+    UPROPERTY() TObjectPtr<USceneComponent> Cooler;
+    double FitAt = -10.;
+    // Full memory layout, reflowed, padded, then pasted. A fitted cooler
+    // implies a prepared card. Only a partially prepared PCB needs saving.
+    uint8 Prep[Vectra::BoardCount]{};
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> HeatPads;
+    UPROPERTY() TObjectPtr<USceneComponent> ThermalPaste;
+    double ReflowUntil=-10., ConnectAt=-10.;
+    int32 ReflowDesign=INDEX_NONE;
+    bool PreparingBoard() const;
+    bool NeedsStencil() const;
+    bool bToolHeld=false, bDriverPicked=false;
+    bool bStenciled[Vectra::BoardCount]{};
+    Vectra::FPadRun PlacedPads[Vectra::BoardCount]{};
+    float ToolCharge=0.f;
+    float PrintProgress() const;
+    double PrintAt=-10.;
+    void RefreshParts(bool bAnimate);
+    static FVector MemoryPad(int32 Index);
+    FTransform BenchPose() const;
+
+    UPROPERTY() TObjectPtr<ACameraActor> ViewCamera;
+    UPROPERTY() TObjectPtr<AActor> Office;
+    UPROPERTY() TObjectPtr<USceneComponent> HarborRotor;
+    bool bHarborOn = false;
+    float HarborSpeed = 0.f;
+    float HarborAngle = 0.f;
+    UPROPERTY() TObjectPtr<AWorkshopPawn> Walker;
+    UPROPERTY() TObjectPtr<AActor> ReferenceRig;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> ReferenceMemoryBanks;
+    UPROPERTY() TObjectPtr<AActor> Parcel;
+    UPROPERTY() TObjectPtr<AActor> OpenCarton;
+    UPROPERTY() TObjectPtr<AActor> BoxContents;
+    UPROPERTY() TObjectPtr<AActor> Stock;
+    UPROPERTY() TObjectPtr<ACameraActor> TransferCamera;
+    bool bCartonOpen = false;
+    Vectra::FDeliveryPieces DeliveryPieces;
+    int32 DisplayedPieces = -1;
+    int32 DisplayedMemory = -1;
+    int32 DisplayedBench = -1;
+    bool bPiecesOpen = false;
+    bool bRepeatUnpack = false;
+    double UnpackAt = -10.;
+    int32 DropSound = -1;
+
+    UPROPERTY() TObjectPtr<AActor> RadioRig;
+    UPROPERTY() TObjectPtr<UAudioComponent> RadioChannel;
+    UPROPERTY() TObjectPtr<UAudioComponent> BenchVoice;
+    Vectra::FEnvironmentalAudio Environment;
+    int32 RadioStation = 1;
+    int32 MusicLevel = 7;
+    int32 RadioVolume=10;
+    int32 DisplayedEquipment=-2;
+    Vectra::FSecondSpinProp SpinProp;
+    bool bSpinApp=false, bSpinPending=false;
+    int32 SpinQuote=0;
+    double SpinDue=0.;
+    uint8 SpinPlace=0, SpinLit=0;
+    bool BuySpinLamp(int32 Price);
+    uint8 SpinTarget(FVector Eye,FVector Direction) const;
+    FTransform SpinPose(uint8 Spot) const;
+    Vectra::FEquipmentDelivery WaitingEquipment;
+    int32 ArrivedEquipment=0;
+#if !UE_BUILD_SHIPPING
+    int32 DeliveryVisits=0;
+#endif
+    UPROPERTY() TObjectPtr<AActor> GearBox;
+    UPROPERTY() TObjectPtr<AActor> PrinterBox;
+    char PendingModel[21]{};
+    uint8 PendingFinish=0;
+    bool bWorkshopApp=false, bGroceryPending=false;
+    int32 GearRow=0;
+    bool bMusicDrag = false;
+    void TuneRadio(int32 Station);
+    void MixRadio();
+    int32 ShopRow = 0;
+    bool bHouseholdShop=false;
+    int32 HouseholdRow=0;
+    double LastLeafSound=-10.;
+    bool bMailOpen = false;
+    bool bSettings = false;
+    bool bSettingsKeys = false;
+    bool bSettingsGraphics = false;
+    int32 GraphicsRow=0, LastZone=INDEX_NONE;
+    bool bSettingsAudio=false;
+    int32 AudioRow=0, AudioDrag=INDEX_NONE;
+    TWeakObjectPtr<UAudioComponent> AudioPreview;
+    FVector2D GraphicsKeyPointer=FVector2D(-1.,-1.);
+    FRealismGraphics Graphics;
+    double NextReflexCheck=0.;
+    double FPSStart=0.;
+    int32 FPSCount=0, MeasuredFPS=0;
+    void ApplyGraphics();
+    bool bTitle = false;
+    bool bSaveFailed = false;
+    enum class EPrompt { None, Replace, Menu, Exit, FailedExit, FailedMenu, DiscardExit, DiscardMenu };
+    EPrompt Confirmation = EPrompt::None;
+    int32 ActiveSlot = INDEX_NONE;
+    int32 SelectedSlot = 0;
+    int32 TitleCursor=0;
+    int32 TitleLastSlot=0;
+    bool bTitleSlots=false, bTitleNew=false;
+    double TitleFocusAt=-1.;
+    FVector2D TitlePointer=FVector2D(-1.,-1.);
+    Vectra::FCompanySave Slots[3];
+    Vectra::ESaveStatus SlotStatus[3]{};
+    double NextSaveAt = 0.;
+    unsigned LastSaveRevision = 0;
+    FString MenuNotice;
+    void OpenTitle();
+    void StartSlot(bool bNew);
+    bool SaveProgress(bool bForce);
+    Vectra::FCompanySave CaptureCompany();
+    void EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool Visiting);
+    friend struct FCompanyVisit;
+    TSharedPtr<struct FCompanyVisit> CompanyVisit;
+    bool bRemoteHands=false;
+    void StartVisit();
+    bool TickVisit();
+    void ShowPartnerCargo();
+    bool VisitBlocksWork() const;
+    enum class EMatOp : uint8 { None, Stencil, Part, Heat, Pad, Paste, Screw, Lead, Test, Pin, Undo, Select, Stand, Count };
+    bool GuestMat() const;
+    bool IsCoopGuest() const;
+    bool WaitingForMat() const;
+    bool RequestMat(EMatOp Op,int32 Detail=0);
+    void FinishSession(bool bQuit);
+    void Ask(EPrompt Request);
+    bool bSpeedDrag = false;
+    uint8 ReadMail = 0;
+    bool bReducedMotion = false;
+    bool bAutomated = false;
+    bool bRouteAudio = false;
+    bool bHoldingPart = false;
+    bool bDropPart = false;
+    bool bPartLatched = false;
+    bool bOrdersTab = false;
+    bool bSupplierTab = false;
+    void UpdateBrandStripe();
+    void UpdateEditionPrint();
+    TWeakObjectPtr<UTextRenderComponent> SampleModel[2], SampleMaker[2], BoxModel, BoxMaker;
+    FString PrintedModel, PrintedMaker;
+    int32 PrintedMemory=0;
+    bool bPairView=true, bPairReady=false, bBrandView=false, bBrandSelect=true;
+    int32 PairChoice=INDEX_NONE, BrandField=0;
+    Vectra::FProductIdentity BrandDraft;
+    char CatNameDraft[21]{};
+    FString BrandError;
+    bool bDesktop = true;
+    bool bMarketTab = false;
+    int32 MarketRange = 0;
+    bool bCashStatement = false;
+    int32 VisualStudy=0;
+    int32 LastVisualStage=-1;
+    void RefreshVisualStage();
+    bool bCalendar = false;
+    bool bAdvanceDay = false;
+    bool bAdvanceHour = false;
+    bool bWaitForDusk = false;
+    Vectra::FYardLife YardLife;
+    Vectra::FPatioCourt Court;
+    Vectra::FKitchen Kitchen;
+    Vectra::FHomeControls Home;
+    Vectra::FEntertainment Entertainment;
+    Vectra::FNeighborhood Neighborhood;
+    bool bPatioOpen = false;
+    Vectra::FRailSetup InstrumentSetup{},PreviousRail{};
+    bool bPhoneOpen=false;
+    int32 PhoneTab=0; // 0 Home, 1 Mail, 2 Orders, 3 Slice, 4 Move-In, 5 Shop, 6 Goals/Records
+    int32 PhoneHomeCursor=0, PhonePizzaRow=0, PhoneGearRow=0, PhoneShopRow=0, PhoneGoalsPage=0;
+    uint8 MoveInBits=0x7F;
+    uint8 PizzaState=0, PizzaKind=0, PizzaSlices=0;
+    bool bPizzaEverOrdered=false;
+    double PizzaDue=0.;
+    Vectra::FGpuTuning ActiveTuning=Vectra::FGpuTuning::Stock();
+    Vectra::FGpuTuning LastPassingTuning=Vectra::FGpuTuning::Stock();
+    Vectra::FGpuTuning LastTestedTuning=Vectra::FGpuTuning::Stock();
+    bool HasLastPassing=false;
+    bool bEvalPendingAfterRun=false;
+    bool bBotChatEscConsumed=false;
+    bool bBinnedDie=false;
+    double DriverPer=.21;
+    Vectra::FPersonalRecords PersonalRecords{};
+    uint8 MasteryFlags=0;
+    uint16 BonusEarnedUSD=0;
+    int32 LastRecordedBenchScore=0;
+    FString PhoneFeedbackText, ToastText;
+    double PhoneFeedbackUntil=-10., ToastUntil=-10.;
+    void ShowToast(const FString& Message,float Duration=2.8f);
+    void UnpackAndPlace(int32 BoxIndex);
+    Vectra::FMoveInProps MoveInProps;
+    Vectra::FPhone3DRig Phone3D;
+    Vectra::FCarryHandsRig CarryHands;
+    Vectra::FCoopBot CoopBot;
+    Vectra::FPizzaBoxProp PizzaBox;
+    bool bRailUndo=false, bInspectWeather=false;
+    int32 SlidingRail=0, RailPreview=0;
+    double LastRailAim=0., CupAngle=0.;
+    int32 RailReadout=INDEX_NONE;
+    TWeakObjectPtr<USceneComponent> RailParts[5];
+    void UpdateInstruments();
+    bool HandleInstruments(bool Allowed);
+    bool bWindowOpen = false;
+    float DoorOpen = 0.f;
+    float WindowOpen = 0.f;
+    UPROPERTY() TObjectPtr<AActor> Cigarette;
+    double BreakStarted = -1.;
+    float CigaretteUsed = 0.f;
+    float Breath = 0.f;
+    float Puff = 0.f;
+    bool bInhaling = false;
+    double ExhaleAt = -10.;
+    void DrawBreath(double Now);
+    Vectra::FShippingProps Shipping;
+    Vectra::EDispatch PreviousDispatch = Vectra::EDispatch::Bench;
+    void UpdateApartment();
+    int32 InboxRow = 0;
+    float LookSpeed = 1.f;
+    double StationReadyAt = 0.;
+    FVector2D PartPointer = FVector2D::ZeroVector;
+    void ToggleSettings();
+    void CloseDecor(bool Apply);
+    bool CanMoveTools() const;
+    bool CanMoveItem(int32 Item) const;
+    void StartToolMove(int32 Item=0);
+    void FrameWorktop(FVector& Position,FRotator& Facing) const;
+    int32 ToolItem=0;
+    FVector2D ToolOffset=FVector2D::ZeroVector, WorkCursor{-1.,-1.};
+    bool bFollowTool=false;
+    FVector2D WorkGrip=FVector2D::ZeroVector;
+    WorkshopMovement::FSeats DisplayedWorktop;
+    FVector CachedRigPort=FVector::ZeroVector;
+    FString WorktopWarning;
+    void StartPrinterMove();
+    bool CanMovePrinter() const;
+    bool AimPrinter(FVector Local,FVector Aim) const;
+    void FramePrinter(FVector& Position,FRotator& Facing) const;
+    void InstallEquipment(int32 Item);
+    bool bMovePrinter=false;
+    Vectra::FLayoutPresets Presets{};
+    bool bLayoutShelf=false;
+    int32 LayoutSlot=0,LayoutOverwrite=INDEX_NONE,PotItem=INDEX_NONE;
+    FString LayoutMessage;
+    FVector PotPreview=FVector::ZeroVector;
+    FVector2D PotMouse{-1.,-1.};
+    void StartPlantMove(int32 Index);
+    Vectra::FLayoutPreset CaptureLayout() const;
+    bool RecallLayout(int32 Index);
+    bool StoreLayout(int32 Index);
+    void CloseArcade();
+    FVector PrinterPreview{-20.,53.,83.};
+    FVector2D PrinterMouse{-1.,-1.};
+    FVector FreeRug{-80.,0.,0.}, RugPreview{}, RugGrip=FVector::ZeroVector;
+    FVector2D RugMouse=FVector2D::ZeroVector;
+    bool bRugMove=false, bRugGrid=true, bRugEye=false, bRugNorth=false;
+    bool bMoveBay=false,bMoveSofa=false,bMoveChair=false,bMoveConsole=false,bMoveDesk=false;
+    const TCHAR* SeatBlock=nullptr;
+    void StartSeatMove(bool Sofa,bool Console=false,bool Desk=false);
+    double RugOrbit=0.;
+    void ApplyRug(FVector Pose);
+    FVector RugDraft() const;
+    void SavePreferences();
+    UPROPERTY() TObjectPtr<AActor> BenchKit;
+    UPROPERTY() TObjectPtr<AActor> Carry;
+    Vectra::EKit PreviousKit = Vectra::EKit::Empty;
+    enum class EView { Desk, Lab, Walk, Test };
+    EView View = EView::Walk;
+    bool bOnSofa = false;
+    bool bTVDecor=false, bTVFocus=false;
+    void FrameTVPreview(FVector& Position,FRotator& Facing) const;
+    UPROPERTY() TObjectPtr<AVectraGameMode> Mode;
+    double ArrivedAt = 0;
+    double AllowClickAt = 0;
+    float FanAngle = 0;
+    bool bMuted = false;
+    bool bExploded = false;
+    bool bDragging = false;
+    float Gap = 0.0f;
+    float PreviousX = 0.0f;
+    float PreviousY = 0.0f;
+    float Tilt = 0.0f;
+    bool bRigConnected = false;
+    bool bRiserSeated=false, bBenchGuide=false;
+    bool bBenchKeyPart=false, bBenchKeyTool=false, bBenchEnterDown=false;
+    double PadAt=-10., PasteAt=-10.;
+    UPROPERTY() TObjectPtr<USceneComponent> ReflowHead;
+    UPROPERTY() TObjectPtr<USceneComponent> PasteTool;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> BenchPickups;
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> PickupLead;
+    void ShowBenchTool(int32 Kind,FVector2D At);
+    void UpdatePickupLead(const FTransform& Connector,bool bAuxiliary);
+    bool bTestLog = false;
+    int32 LogLayout = 0;
+    float LogPosition = .62f;
+    bool bBuyerReplied = false;
+    UPROPERTY() TObjectPtr<USceneComponent> BenchDriver;
+    uint8 ScrewCount[Vectra::BoardCount]{};
+    int32 TurnFirst=0, TurnLast=0;
+    uint8 ScrewOrder[Vectra::BoardCount]={0xe4,0xe4,0xe4};
+    double DriverStart=-1.;
+    double SettingsStart=-1.;
+    void PauseInteractions(bool Paused,bool Muted);
+    static FVector ScrewPosition(int32 Index);
+    void TurnDriver(bool All,bool Reverse=false);
+    void UpdateDriver();
+    bool IsSecured() const;
+    int32 PlotIndex = 0;
+    UPROPERTY() TObjectPtr<AActor> Harness;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> HarnessLinks;
+    void CreateHarness();
+    void UpdateHarness();
+    void ConnectRig();
+    bool SeatRigLead();
+    void StartTest();
+    void ViewTest();
+    void DrawRigDisplay();
+    UPROPERTY() TObjectPtr<UWidgetComponent> BenchWidget;
+    void SyncBenchWidget();
+    void DragBoard(float X, float Y);
+    float Turn = 0.0f;
+    FVector LabCenter = FVector::ZeroVector;
+    UPROPERTY() TArray<TObjectPtr<AActor>> BayLights;
+    FVector LastWalkPosition = FVector::ZeroVector;
+    double StepDistance = 0.;
+    int32 StepIndex = 0;
+    bool bWalkHints = false;
+    bool bDeskVisited = false;
+    void SyncWorkshop();
+    double ShowResultUntil = 0.;
+    void DrawWalk();
+    void CreateStage();
+    void CreateCard();
+    void UpdateCard();
+    void UpdateFans();
+    void SetView(EView Next);
+    void OfficeCamera();
+    void Cue(int32 Kind);
+#if !UE_BUILD_SHIPPING
+    void TestOrder(bool bSkip);
+    void TestWalk();
+    void TestGraphics();
+    void TestLife();
+    void TestFounder();
+    void TestStarter();
+    void TestHome();
+    void TestNeighborhood();
+    void TestMonitorPilot();
+    void TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<bool> Passed);
+    bool ShippedPropsMatch(int32 Chips) const;
+    void TestWorkshopMix();
+    void TestCompanySaves();
+    bool bTestPointer = false;
+    bool bTestPress = false;
+    bool bTestHeld = false;
+    FVector2D TestPointer;
+#endif
+};

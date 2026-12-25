@@ -1,0 +1,95 @@
+diff --git a/Source/Vectra/KitchenAudio.cpp b/Source/Vectra/KitchenAudio.cpp
+--- a/Source/Vectra/KitchenAudio.cpp
++++ b/Source/Vectra/KitchenAudio.cpp
+@@ -136,12 +136,10 @@
+             const float Length=Pan ? 2.f : Can ? 1.57f : 1.65f;
+             // The reservoir has a hollow, damped plastic wall. Excite it
+             // with the stream itself, shortening the echo as the air gap falls.
+-            // The pour take has 100 ms of lead-in. Align its attack with
+-            // the first water to hit the can, without wrapping the take or
+-            // playing two unrelated streams from the same faucet.
+-            const TCHAR* Vessel=Tank ? TEXT("Tap") : Pan ? TEXT("Pan") : Can ? TEXT("Pour") : TEXT("Cup");
+-            const float Start=Can ? Hit-.108f : Hit;
+-            if (!Layer(Vessel,Start,Can ? Length+.108f : Length,1.f,Tank ? .83f : Can ? .92f : 1.f,!Can) &&
++            // The narrow can needs splashes and air pockets. Borrow water from
++            // the cup take, leaving its ceramic rim out of this cue.
++            const TCHAR* Vessel=Tank ? TEXT("Tap") : Pan ? TEXT("Pan") : TEXT("Cup");
++            if (!Layer(Vessel,Hit,Length,1.f,Tank ? .83f : Can ? .79f : 1.f,!Can) &&
+                 (Tank || !Layer(TEXT("Tap"),Hit,Length,1.f,Pan ? .92f : 1.04f,true)) &&
+                 !Layer(TEXT("Pour"),Hit,Length,1.f,Tank ? .83f : 1.f,true)) return false;
+             // A narrow opening deepens the pour in the watering can. The
+@@ -152,7 +150,7 @@
+             for (int32 I=First;I<Wave.Num();++I)
+             {
+                 const float U=FMath::Min(1.f,(I-First)/(Length*RecordingRate));
+-                Low+=(Tank ? .20f : Pan ? .43f : Can ? .24f : .72f)*(Wave[I]-Low);
++                Low+=(Tank ? .20f : Pan ? .43f : Can ? .32f : .72f)*(Wave[I]-Low);
+                 const float Delay=Can ? 251.f-106.f*U*U :
+                     (Tank ? 205.f : Pan ? 144.f : 50.f)*(1.f-.32f*U);
+                 const int32 Gap=int32(Delay);
+@@ -160,17 +158,18 @@
+                 // moving delays so each one-sample jump doesn't tick.
+                 const float Echo=Cue==E::FillCup ? Wave[I-Gap] :
+                     FMath::Lerp(Wave[I-Gap],Wave[I-Gap-1],Delay-Gap);
+-                const float WallGain=Tank ? .51f : Pan ? .24f : Can ? .43f-.27f*U : .14f;
++                const float WallGain=Tank ? .51f : Pan ? .24f : Can ? .18f-.12f*U : .14f;
+                 const float Body=Tank ? Low : Pan ? .47f*Low+.53f*Wave[I] :
+-                    Can ? .78f*Low+.22f*Wave[I] : Wave[I]-.22f*Low;
++                    Can ? .84f*Low+.16f*Wave[I] : Wave[I]-.22f*Low;
+                 Wave[I]=Body*(1.f-.23f*U)+WallGain*Echo;
+             }
+             // Keep the common valve and airborne stream behind the splash.
+-            Layer(TEXT("Tap"),.003f,Length,Can ? .31f : .25f,Can ? .87f : 1.f,true);
++            Layer(TEXT("Tap"),.003f,Length,Can ? .43f : .25f,Can ? .89f : 1.f,true);
+             if (Can)
+             {
+                 // The thin shell rings briefly when empty. Let the last
+                 // drops settle after the handle shuts, before the lift.
++                Layer(TEXT("WaterPlant"),Hit,.29f,.31f,.89f);
+                 Ring(Hit,631.f,43.f,.115f,.044f);
+                 Ring(Hit+.006f,246.f,47.f,.128f,.066f);
+                 Ring(Length+.132f,653.f,-184.f,.053f,.045f);
+@@ -782,21 +781,29 @@
+     FVector Point(-84.,168.,67.25);
+     if (Cue==E::Apple)
+     {
+-        // Skin breaks first. Short groups of uneven fractures die away
+-        // as the bite compresses, with a softer second crunch.
++        // Separate the skin breaking, the jaw closing and a smaller bite.
++        // Short clusters leave space between fractures at the original gain.
+         Room=nullptr;
+-        S.Layer(TEXT("Cloth"),.015f,.154f,.34f,1.04f);
+-        S.Ring(.010f,329.f,133.f,.087f,.067f);
+-        for(float T=.006f;T<.152f;T+=S.Random.FRandRange(.003f,.013f))
+-        {
+-            const float Force=(1.f-4.6f*T)*S.Random.FRandRange(.15f,.34f);
+-            S.Rustle(T,S.Random.FRandRange(.005f,.021f),Force,.10f,.62f);
+-            S.Ring(T,S.Random.FRandRange(630.f,1870.f),270.f,.015f,Force*.30f);
+-        }
+-        const float Chew=S.Random.FRandRange(.213f,.261f);
+-        S.Layer(TEXT("Cloth"),Chew,.16f,.41f,.69f);
+-        S.Rustle(Chew,.055f,.098f,.037f,.31f);
+-        S.Ring(Chew+.018f,224.f,81.f,.081f,.039f);
++        S.Layer(TEXT("Bag"),.005f,.091f,.46f,.83f);
++        S.Layer(TEXT("Cloth"),.041f,.155f,.43f,.90f);
++        const auto Bite=[&S](float At, float Scale, int32 Count)
++        {
++            S.Ring(At,311.f,135.f,.073f,.083f*Scale);
++            S.Rustle(At,.039f,.125f*Scale,.018f,.125f);
++            for (int32 I=0;I<Count;++I)
++            {
++                const float Force=Scale*S.Random.FRandRange(.46f,1.f);
++                const float T=At+S.Random.FRandRange(.001f,.041f);
++                S.Rustle(T,S.Random.FRandRange(.003f,.011f),.20f*Force,.042f,.29f);
++                S.Ring(T,S.Random.FRandRange(715.f,2650.f),304.f,.011f,.064f*Force);
++            }
++        };
++        Bite(.009f,1.f,11);
++        Bite(S.Random.FRandRange(.058f,.081f),.69f,7);
++        Bite(S.Random.FRandRange(.123f,.159f),.41f,4);
++        const float Chew=S.Random.FRandRange(.227f,.275f);
++        S.Layer(TEXT("Cloth"),Chew,.141f,.28f,.73f);
++        Bite(Chew,.43f,5);
+         Level=.014f;
+     }
+     else if (Cue==E::Juice)

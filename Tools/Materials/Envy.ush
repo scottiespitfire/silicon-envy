@@ -1,0 +1,94 @@
+// Metres in the scan become centimetres on each dominant surface.
+// Keep gradients continuous across the repeated tile, including distant mips.
+float3 p=(float3)PositionCM;
+float3 n=abs(cross(ddx(p),ddy(p)));
+float2 plane=(n.z>max(n.x,n.y)) ? p.xy : (n.x>n.y ? p.yz : p.xz);
+bool timber=WoodAmount>.09;
+if (timber && (n.z<max(n.x,n.y) || (p.z>70 && p.z<80))) plane=plane.yx;
+float slot=timber ? 0. : ClothAmount>.05 ? 2. : RockAmount>.36 ? 3. : 1.;
+slot=MetalAmount>.48 ? 6. : (FixedMapping<.1 && !timber && ClothAmount<.05 && RockAmount<.05) ? 7. : slot;
+slot=SurfaceSlot>=0. ? SurfaceSlot : slot;
+// Preserve the broad colour, silhouette and wet state at every research
+// stage. Only fine relief, fibres and finish variation grow with detail.
+float strength=lerp(.25,1.,saturate(DetailTier));
+// Sunlit midrib and secondary veins use the original bowed blade UVs.
+BRANCH
+if (slot==8.)
+{
+    bool grass=UV0.x>1.5;
+    float x=grass ? UV0.x-2. : UV0.x, y=abs(UV0.y-.5);
+    float2 lx=ddx(UV0)*.44,ly=ddy(UV0)*.44;
+    float footprint=max(length(lx),length(ly));
+    float fade=strength*(1.-smoothstep(.002,.011,footprint));
+    // Do not feed the next atlas cell into the base colour at a distant
+    // mip or at a steep viewing angle. The root-to-tip gradient survives.
+    float2 leafUV=clamp(float2(x,UV0.y)*.44+.018,.018,.482);
+    float vein=exp(-y*46.)+exp(-30.*abs(frac((x-y*.36)*8.)-.5))*.55;
+    if(grass) vein=exp(-y*28.)+.38*cos(28.*y+x);
+    float mottle=Texture2DSampleGrad(Fields,FieldsSampler,leafUV,lx,ly).b-.5;
+    float ridge=(vein*.26+mottle*.62)*fade;
+    if(grass) return float4((.5-UV0.y)*.25*fade,mottle*.13*fade,clamp(.57+ridge+x*.73,.45,1.54),-.07*vein*fade-.15*Moisture);
+    return float4((.5-UV0.y)*.18*fade,mottle*.21*fade,clamp(.85+ridge+x*.22,.55,1.35),-.11*vein*fade-.16*Moisture);
+}
+// Directional fibres follow the animal UVs. Explicit gradients keep fine
+// striations filtered on the far side of the garden and during motion.
+BRANCH
+if(slot>=9.)
+{
+    float2 u=UV0;
+    float pix=max(length(ddx(u)),length(ddy(u)));
+    float2 grainUV=(slot==11.) ? u*float2(2.4,2.1) : float2(u.x*.37,u.y*2.8+.19*sin(u.x*6.283));
+    float2 dq=ddx(grainUV)*.48,dr=ddy(grainUV)*.48;
+    float footprint=max(length(dq),length(dr));
+    float guard=clamp(2.*footprint,.01,.12);
+    float fade=strength*(1.-smoothstep(.004,.033,pix))*(1.-smoothstep(.03,.06,footprint));
+    float2 fibreUV=clamp(.01+.48*frac(grainUV),guard,.5-guard);
+    float4 grain=Texture2DSampleGrad(Works,WorksSampler,.5+fibreUV,dq,dr)-.5;
+    float2 bump=grain.rg;
+    if(slot==11.)
+    {
+        float hue=grain.b*.14+grain.a*.045;
+        return float4(bump*.14*fade,1.+hue*fade,grain.a*.17*fade);
+    }
+    float rachis=1.-smoothstep(.008,.047,abs(u.y-.5));
+    float barb=cos(174.*(u.x-.42*abs(u.y-.5)));
+    float ribbon=slot==10. ? .16*rachis+.06*barb : .09*sin(46.*u.y+cos(18.*u.x));
+    return float4((bump*.32+float2(ribbon*.12,grain.b*.3))*fade,1.+(ribbon+.62*grain.b)*fade,.19*grain.a*fade);
+}
+float span=slot==0.? 106.:slot==1.? 112.:slot==2.? 37.:slot==3.? 152.:slot==4.? 82.:slot==5.? 249.: 31.;
+float2 uv=lerp(UV0,plane/span,FixedMapping);
+if (slot==4.) uv=UV0*float2(.88,1.62);
+if (slot==6.) uv*=float2(.79,1.45);
+float2 cell=float2(fmod(slot,2.),fmod(floor(slot*.5),2.));
+float2 dx=ddx(uv)*.5,dy=ddy(uv)*.5;
+float pad=clamp(max(length(dx),length(dy))*2.,.0008,.22);
+float2 q=.5*(cell+clamp(frac(uv),pad,1.-pad));
+float4 data;
+BRANCH
+if (slot<4.) data=Texture2DSampleGrad(Fields,FieldsSampler,q,dx,dy);
+else data=Texture2DSampleGrad(Works,WorksSampler,q,dx,dy);
+float2 d=data.rg-.5;
+float variation=slot==0. ? .95 : slot==1. ? .32 : slot==2. ? .81 : slot==3. ? .97 : slot==4. ? 1.68 : slot==5. ? 1.23 : slot==6. ? .57 : .19;
+float relief=slot==0.? .48:slot==1.? .33:slot==2.? .68:slot==3.? .68:slot==4.? 1.:slot==5.? .93:slot==6.? .47:.16;
+float use=slot==7. ? saturate(PlasterAmount*1.65) : slot==1. ? saturate(PlasterAmount*1.4) : 1.;
+float v=(data.b-.5)*variation*strength*use;
+if (slot==0.) v*=clamp(WoodAmount*1.48,.26,1.);
+float spread=(data.a-.5)*(slot==6.?.61:.47)*use;
+// Only the two local worktops explicitly select tile 0. UV.v increases
+// towards their near edge. A soft, rubbed satin strip follows both wrists
+// when the desk turns. The edge banding and walls keep their own finish.
+BRANCH
+if(SurfaceSlot==0. && FixedMapping<.1 && timber)
+{
+    float lip=smoothstep(.745,.844,uv.y)*(1.-smoothstep(.855,.873,uv.y));
+    float hand=1.-smoothstep(.10,.25,abs(abs(uv.x-.5)-.255));
+    float polished=lip*(.32+.68*hand);
+    spread=spread*.64-.088*polished;
+    relief*=.85-.25*polished;
+}
+float2 macro=plane*.023;
+float pool=saturate(Moisture)*smoothstep(.17,.76,.48+.21*sin(macro.x+sin(macro.y*1.8))+.17*cos(macro.y-.45*macro.x)-v*.75);
+float wet=saturate(Moisture*.22+.78*pool);
+float2 micro=clamp(d*relief*strength*use*(1.-.82*wet),-.47,.47);
+float albedo=clamp(1.+v-.15*wet,.42,1.55);
+return float4(micro,albedo,clamp(spread*strength-.23*wet,-.31,.20));

@@ -1,0 +1,267 @@
+diff --git a/Source/Vectra/FirstOrderScreen.cpp b/Source/Vectra/FirstOrderScreen.cpp
+--- a/Source/Vectra/FirstOrderScreen.cpp
++++ b/Source/Vectra/FirstOrderScreen.cpp
+@@ -2,6 +2,7 @@
+ #include "LoftLighting.h"
+ #include "VisualResearch.h"
+ #include "Components/MeshComponent.h"
++#include "EngineUtils.h"
+ #include "Materials/MaterialInstanceDynamic.h"
+ #include "Misc/CommandLine.h"
+ #include "HAL/IConsoleManager.h"
+@@ -179,17 +180,28 @@
+     // Change finish fidelity on the physical installation only. Rendering
+     // options, camera comfort, performance budgets and company data stay intact.
+     TSet<UMaterialInstanceDynamic*> Changed;
+-    TArray<UMeshComponent*> Components;
+-    Office->GetComponents(Components);
+-    for (auto* Part:Components)
+-    {
+-        auto* Finish=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+-        if (!Finish || Changed.Contains(Finish) || Finish->GetMaterial()!=Surface->GetMaterial()) continue;
+-        Finish->SetScalarParameterValue(TEXT("DetailTier"),Stage>0 ? 1.f : 0.f);
+-        Changed.Add(Finish);
++    int32 MeshCount=0;
++    // The two card rigs, shipping props and radio are independent actors.
++    // Visit this world only, on transitions. Some sections receive an override
++    // before their geometry exists. A fan or monitor can have several slots.
++    for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
++    {
++        TInlineComponentArray<UMeshComponent*> Components(*Actor);
++        MeshCount+=Components.Num();
++        for (auto* Part:Components)
++        {
++            const int32 SlotCount=FMath::Max(Part->GetNumMaterials(),Part->GetNumOverrideMaterials());
++            for (int32 Index=0;Index<SlotCount;++Index)
++            {
++                auto* Finish=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Index));
++                if (!Finish || Changed.Contains(Finish) || Finish->GetMaterial()!=Surface->GetMaterial()) continue;
++                Finish->SetScalarParameterValue(TEXT("DetailTier"),Stage>0 ? 1.f : 0.f);
++                Changed.Add(Finish);
++            }
++        }
+     }
+     YardLife.SetFidelity(Stage,Graphics.Atmosphere,Graphics.Shadows);
+-    UE_LOG(LogTemp,Display,TEXT("ENVY_SURFACES evolution=%d tier=%d finishes=%d meshes=%d"),int32(Graphics.bEvolution),Stage,Changed.Num(),Components.Num());
++    UE_LOG(LogTemp,Display,TEXT("ENVY_SURFACES evolution=%d tier=%d finishes=%d meshes=%d"),int32(Graphics.bEvolution),Stage,Changed.Num(),MeshCount);
+ }
+ 
+ void AVectraLab::ApplyGraphics()
+diff --git a/Source/Vectra/TimberTop.h b/Source/Vectra/TimberTop.h
+new file mode 100644
+--- /dev/null
++++ b/Source/Vectra/TimberTop.h
+@@ -0,0 +1,70 @@
++#pragma once
++
++#include "KitchenGeometry.h"
++
++namespace Vectra
++{
++    // Bake the 106 cm wood tile in the plank's own coordinates. Even a
++    // diagonal move must carry its grain and normal basis with the mesh.
++    // Caps use the length of the plank. Edge tape follows the perimeter.
++    inline void InstallTimberTop(AActor* Owner,UMaterialInterface* Surface,FName Tag,
++        FVector Centre,FVector Size,double Radius,FLinearColor Tint,float Grain,
++        float Roughness,float Detail,bool RoomLight)
++    {
++        KitchenGeometry::FShape Top;
++        constexpr int32 Sides=28;
++        constexpr double Tile=106.;
++        const FVector Half=Size*.5;
++        const double Edge=FMath::Min(Radius*.36,Half.Z*.46);
++        const FVector2D Core(Half.X-Radius,Half.Y-Radius);
++        // Bottom bevel, two vertical rims, top bevel. Duplicate the seam.
++        for(int32 Row=0;Row<6;++Row)
++        {
++            const double Sign=Row<3 ? -1. : 1.;
++            const int32 Band=Row<3 ? Row : 5-Row;
++            const double R=Radius-(Band==2 ? 0. : Band==1 ? .293 : 1.)*Edge;
++            const double Z=Sign*(Half.Z-(Band==2 ? 1. : Band==1 ? .293 : 0.)*Edge);
++            double Run=0.;
++            for(int32 J=0;J<=Sides;++J)
++            {
++                const int32 K=J%Sides,Corner=K/7;
++                const double A=.5*UE_DOUBLE_PI*(Corner+(K%7)/6.);
++                const FVector Radial(FMath::Cos(A),FMath::Sin(A),0.);
++                const FVector Offset((Corner==0 || Corner==3) ? Core.X : -Core.X,Corner<2 ? Core.Y : -Core.Y,Z);
++                const FVector P=Centre+Offset+Radial*R;
++                if(J) Run+=(P-Top.Points.Last()).Size();
++                const FVector N=Band==2 ? Radial : Band==0 ? FVector::UpVector*Sign :
++                    (Radial+FVector::UpVector*Sign).GetSafeNormal();
++                Top.Vertex(P,N,{-Radial.Y,Radial.X,0.},J,Sides,Row);
++                Top.UV.Last()={Run/Tile,(Z+Half.Z)/Tile+.16};
++            }
++        }
++        for(int32 Face=0;Face<2;++Face)
++        {
++            const double Sign=Face ? 1. : -1.;
++            const int32 Base=Top.Points.Num();
++            const int32 Ring=Face ? 5*(Sides+1) : 0;
++            for(int32 J=-1;J<Sides;++J)
++            {
++                const FVector P=J<0 ? Centre+FVector(0.,0.,Sign*Half.Z) : Top.Points[Ring+J];
++                Top.Vertex(P,{0.,0.,Sign},{0.,1.,0.},0,1,0);
++                Top.UV.Last()={.5+(P.Y-Centre.Y)/Tile,.5-Sign*(P.X-Centre.X)/Tile};
++            }
++            for(int32 J=0;J<Sides;++J)
++            {
++                const int32 A=Base+1+J,B=Base+1+(J+1)%Sides;
++                Top.Indices.Append({Base,Face ? B : A,Face ? A : B});
++            }
++        }
++        KitchenGeometry::FBuilder Maker{Owner,Surface,nullptr};
++        auto* Finish=Maker.Finish(Tint,Roughness);
++        Finish->SetScalarParameterValue(TEXT("World"),0.f);
++        Finish->SetScalarParameterValue(TEXT("Grain"),Grain);
++        Finish->SetScalarParameterValue(TEXT("Detail"),Detail);
++        auto* Mesh=Maker.Skin(Owner->GetRootComponent(),Finish,Top);
++        Mesh->SetLightingChannels(true,RoomLight,false);
++        Mesh->SetCastShadow(true);
++        Mesh->ComponentTags.Add(Tag);
++        Mesh->ComponentTags.Add(TEXT("LocalTimberTop"));
++    }
++}
+diff --git a/Source/Vectra/FirstOffice.cpp b/Source/Vectra/FirstOffice.cpp
+--- a/Source/Vectra/FirstOffice.cpp
++++ b/Source/Vectra/FirstOffice.cpp
+@@ -1,5 +1,6 @@
+ #include "FirstOffice.h"
+ #include "InteriorJoinery.h"
++#include "TimberTop.h"
+ 
+ #include "CoreMinimal.h"
+ #include "Components/InstancedStaticMeshComponent.h"
+@@ -63,7 +64,6 @@
+     auto* Alloy = Finish({.45f,.49f,.53f},false,true,0.f,.38f,1.f,true);
+     auto* Felt = Finish({.047f,.061f,.068f});
+     auto* Bone = Finish({.68f,.63f,.53f});
+-    auto* Oak = Finish({.194f,.105f,.055f},false,true,.97f,.39f);
+     auto* Grain = Finish({.245f,.102f,.046f},false,false);
+     auto* Knob = Finish({.55f,.57f,.6f},true,true,0.f,.4f,1.f,true);
+     auto* Black = Finish({.009f,.013f,.019f},true);
+@@ -87,7 +87,7 @@
+     const FName DeskTag(TEXT("HomeOfficeGroup"));
+     // Split window and sill meshes from the desk before registering its parts.
+     Felt=Finish({.047f,.061f,.068f});
+-    for(auto* Batch : {Frame,Ink,Oak,Knob,Grain,Felt}) Batch->ComponentTags.Add(DeskTag);
++    for(auto* Batch : {Frame,Ink,Knob,Grain,Felt}) Batch->ComponentTags.Add(DeskTag);
+ 
+     // Recessed apron and powder-coated square tube legs. The open sides
+     // let the floor show through. Keep the feet within the old footprint.
+@@ -104,7 +104,8 @@
+         }
+         Put(Knob,{-33.15,Y,69},{1.5,1.5,.3},0,90);
+     }
+-    Put(Oak,{0,0,73.5},{79,180,3});
++    InstallTimberTop(Rig,Paint,DeskTag,{0,0,73.5},{79,180,3},.78,
++        {.194f,.105f,.055f},.97f,.39f,.27f,false);
+     Put(Grain,{-39.52,0,73.2},{.06,180,.26});
+     // Leave the right side clear for the mailer and label printer.
+     InteriorJoinery::FSurface Pottery,Coffee,Trim,Paper,Chrome;
+@@ -169,7 +170,7 @@
+ 
+     Pottery.Install(Rig,Cream->GetMaterial(0),true,DeskTag);
+     Pottery=InteriorJoinery::FSurface{};
+-    Oak=Finish({.194f,.105f,.055f},false,true,.97f,.39f);
++    auto* Oak=Finish({.194f,.105f,.055f},false,true,.97f,.39f);
+     Frame=Finish({.092f,.112f,.128f},false,true,0.f,.48f,0.f,true);
+     // Sill extension supports the planter and clears the desk fan.
+     Put(Oak,{37.,-121.,78.25},{14.,32.,2.5});
+diff --git a/Source/Vectra/WorkshopRooms.cpp b/Source/Vectra/WorkshopRooms.cpp
+--- a/Source/Vectra/WorkshopRooms.cpp
++++ b/Source/Vectra/WorkshopRooms.cpp
+@@ -3,6 +3,7 @@
+ #include "ModularBay.h"
+ #include "WorkshopMovement.h"
+ #include "InteriorJoinery.h"
++#include "TimberTop.h"
+ 
+ #include "CoreMinimal.h"
+ #include "Components/InstancedStaticMeshComponent.h"
+@@ -1026,11 +1027,9 @@
+             Group=Vectra::EquipBench;
+             // Z 80 worktop, Z 81 mat. Keep the inspection camera and the
+             // entire swept space of the movable card free of fixed geometry.
+-            InteriorJoinery::FSurface Top,Mat,Seals;
+-            // Loft wood mapping switches axes at world Z=80. Keep the entire
+-            // working face clear of the threshold, without moving the mat.
+-            Top.Housing({.15,460.,78.03},{79.7,190.,4.06},1.9);
+-            Top.Install(Owner,Oak->GetMaterial(0),true,GearTag[0]);
++            InteriorJoinery::FSurface Mat,Seals;
++            Vectra::InstallTimberTop(Owner,Paint,GearTag[0],{.15,460.,78.03},{79.7,190.,4.06},1.9,
++                {.328f,.163f,.083f},.67f,.54f,.37f,true);
+             constexpr double MatY = 465.;
+             auto* Rubber = Finish({.022f,.033f,.038f},{.Roughness=.84f,.Detail=.94f});
+             Mat.Housing({0.,MatY,80.5},{73.,86.,1.},2.1);
+diff --git a/Source/Vectra/GraphicsPlayback.cpp b/Source/Vectra/GraphicsPlayback.cpp
+--- a/Source/Vectra/GraphicsPlayback.cpp
++++ b/Source/Vectra/GraphicsPlayback.cpp
+@@ -4,6 +4,7 @@
+ #include "StudioRecordings.h"
+ #include "Camera/CameraComponent.h"
+ #include "ProceduralMeshComponent.h"
++#include "Materials/MaterialInstanceDynamic.h"
+ #include "Engine/World.h"
+ #include "Components/PostProcessComponent.h"
+ #include "GameFramework/PlayerController.h"
+@@ -112,6 +113,59 @@
+     };
+     const auto Advanced=[this,Value,Verify,FoliageApplied]()
+     {
++        // The title intentionally shows full detail. During gameplay the two
++        // card actors and secondary monitor slots must follow the same tier.
++        if (!bTitle)
++        {
++            int32 Tops=0;
++            for(auto* Part:Office->GetComponentsByTag(UProceduralMeshComponent::StaticClass(),TEXT("LocalTimberTop")))
++            {
++                auto* Top=CastChecked<UProceduralMeshComponent>(Part);
++                auto* Mat=Cast<UMaterialInstanceDynamic>(Top->GetMaterial(0));
++                auto* Sec=Top->GetProcMeshSection(0);
++                const bool OfficeDesk=Top->ComponentHasTag(TEXT("HomeOfficeGroup"));
++                Verify(OfficeDesk || Top->ComponentHasTag(TEXT("EquipBench")),TEXT("worktop moves with furniture"));
++                Verify(Sec && Mat && Mat->K2_GetScalarParameterValue(TEXT("World"))==0.f &&
++                    Mat->K2_GetScalarParameterValue(TEXT("Grain"))>.09f,TEXT("local oak mapping"));
++                if(!Sec) continue;
++                const FVector Extent=Sec->SectionLocalBox.GetSize();
++                Verify(Extent.Equals(OfficeDesk ? FVector(79,180,3) : FVector(79.7,190,4.06),.001),TEXT("timber dimensions"));
++                Verify(FMath::IsNearlyEqual(Sec->SectionLocalBox.Max.Z,OfficeDesk ? 75. : 80.06,.001),TEXT("worktop height"));
++                const auto& V=Sec->ProcVertexBuffer;
++                const auto& Tri=Sec->ProcIndexBuffer;
++                bool Valid=Tri.Num()>0;
++                for(int32 I=0; I+2<Tri.Num(); I+=3)
++                {
++                    const auto& A=V[Tri[I]];
++                    const auto& B=V[Tri[I+1]];
++                    const auto& C=V[Tri[I+2]];
++                    const FVector Cross=(B.Position-A.Position)^(C.Position-A.Position);
++                    const FVector2D U=B.UV0-A.UV0,W=C.UV0-A.UV0;
++                    Valid &= (Cross | A.Normal)<-1.e-8 && FMath::Abs(U.X*W.Y-U.Y*W.X)>1.e-12;
++                }
++                Verify(Valid,TEXT("nondegenerate timber faces and UVs"));
++                Tops|=OfficeDesk ? 1 : 2;
++            }
++            Verify(Tops==3,TEXT("home and workbench wood"));
++            const float ExpectedTier=LastVisualStage>0 ? 1.f : 0.f;
++            int32 Cards=0,Secondary=0,Wrong=0;
++            for (AActor* Root:{Office.Get(),Pivot ? Pivot->GetOwner() : nullptr,ReferenceRig.Get(),RadioRig.Get()})
++            {
++                if (!Root) continue;
++                TInlineComponentArray<UMeshComponent*> Meshes(Root);
++                for (auto* Mesh:Meshes)
++                    for (int32 Slot=0;Slot<Mesh->GetNumMaterials();++Slot)
++                    {
++                        auto* Finish=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
++                        if (!Finish || Finish->GetMaterial()!=Surface->GetMaterial()) continue;
++                        if (Root==ReferenceRig.Get() || (Pivot && Root==Pivot->GetOwner())) ++Cards;
++                        if (Slot>0) ++Secondary;
++                        if (Finish->K2_GetScalarParameterValue(TEXT("DetailTier"))!=ExpectedTier) ++Wrong;
++                    }
++            }
++            UE_LOG(LogTemp,Display,TEXT("ENVY_FINISH_CHECK tier=%d cardSlots=%d secondary=%d wrong=%d"),LastVisualStage,Cards,Secondary,Wrong);
++            Verify(LastVisualStage==0 && Cards>0 && Secondary>0 && Wrong==0,TEXT("Evolution card rigs and secondary slots"));
++        }
+         const auto* Eyes=Walker ? Walker->FindComponentByClass<UCameraComponent>() : nullptr;
+         Verify(Graphics.bEvolution && Graphics.Temporal==2 && Graphics.Lens==3 &&
+             Graphics.Textures==0 && Graphics.Filtering==0 && Graphics.Foliage==0 &&

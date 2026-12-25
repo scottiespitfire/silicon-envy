@@ -1,0 +1,25 @@
+// The four channels are linear height fields. Select one local map per finish.
+// Y and Z walls take vertical grain. Worktops run along the desk length.
+float3 p = (float3) PositionCM;
+float3 g = abs(cross(ddx(p),ddy(p)));
+float2 planar = (g.z > max(g.x,g.y)) ? p.xy : ((g.x > g.y) ? p.yz : p.xz);
+if (WoodAmount>0.05 && (g.z < max(g.x,g.y) || (p.z>70 && p.z<80))) planar=planar.yx;
+float2 worldUV = planar * lerp(1.0/72.,1.0/181.,saturate(WoodAmount*2));
+worldUV = lerp(worldUV,planar/49.,ClothAmount);
+float2 uv = lerp(UV0,worldUV,FixedMapping);
+float4 w=float4(WoodAmount,PlasterAmount*(1.-saturate(WoodAmount+ClothAmount+RockAmount)),ClothAmount,RockAmount);
+float4 field=Texture2DSample(Fields,FieldsSampler,uv)-.5;
+float4 up=Texture2DSample(Fields,FieldsSampler,uv+float2(0,1./2048.))-.5;
+float4 rt=Texture2DSample(Fields,FieldsSampler,uv+float2(1./2048.,0))-.5;
+float4 fine=Texture2DSample(Fields,FieldsSampler,uv*float2(3.2,5.07)+.311)-.5;
+float4 broad=Texture2DSample(Fields,FieldsSampler,uv*.46+.163)-.5;
+float grainVariation=dot(field*w,float4(1.73,.44,.98,.94))+
+                   dot(fine*w,float4(.55,.22,.30,.18))+dot(broad*w,float4(.37,.14,.15,.55));
+float coat=MetalAmount*PlasterAmount;
+float brush=Texture2DSample(Fields,FieldsSampler,UV0*float2(.42,1.95)).r-.5;
+float4 relief=w*float4(.84,.78,.74,1.17);
+float2 slope=float2(dot(field-rt,relief),dot(field-up,relief));
+float2 micro=clamp(slope,float2(-.38,-.38),float2(.38,.38));
+float albedo=clamp(1.+grainVariation+brush*(.12*MetalAmount+.40*coat),.34,1.56);
+float roughShift=clamp(-.24*grainVariation-.15*dot(fine,w)+brush*(.18*MetalAmount+.62*coat),-.16,.18);
+return float4(micro,albedo,roughShift);

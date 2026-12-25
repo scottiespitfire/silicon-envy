@@ -1,0 +1,44 @@
+diff --git a/Source/Vectra/VectraLab.cpp b/Source/Vectra/VectraLab.cpp
+--- a/Source/Vectra/VectraLab.cpp
++++ b/Source/Vectra/VectraLab.cpp
+@@ -272,6 +272,40 @@
+     if (FParse::Param(FCommandLine::Get(), TEXT("VectraAudio"))) TestWorkshopMix();
+     if (FParse::Param(FCommandLine::Get(), TEXT("VectraSmoke")))
+     {
++        if (Walker && Office && ViewCamera && Surface && Pivot)
++        {
++            View=EView::Lab;
++            ViewCamera->SetActorRotation(FRotator(-70.,0.,0.));
++            if(ReflowHead) ReflowHead->SetVisibility(false,true);
++            if(PasteTool) PasteTool->SetVisibility(false,true);
++            for(bool Evolution:{true,false})
++            {
++                Graphics.bEvolution=Evolution;
++                RefreshVisualStage();
++                int32 Count=0,Wrong=0,Tools=0;
++                for (int32 Kind:{1,3,4,5,6})
++                {
++                    ShowBenchTool(Kind,{800.,450.});
++                    if(!BenchPickups.IsValidIndex(Kind) || !BenchPickups[Kind]) continue;
++                    ++Tools;
++                    for(USceneComponent* Child:BenchPickups[Kind]->GetAttachChildren())
++                        if(auto* Part=Cast<UMeshComponent>(Child))
++                            for(int32 Idx=0;Idx<Part->GetNumMaterials();++Idx)
++                                if (auto* M=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Idx)))
++                                {
++                                    ++Count;
++                                    Wrong+=int(M->K2_GetScalarParameterValue(TEXT("DetailTier"))!=(Evolution ? 0.f : 1.f));
++                                }
++                }
++                UE_LOG(LogTemp,Display,TEXT("SE_DELAYED_TOOLS stage=%d tools=%d slots=%d wrong=%d"),LastVisualStage,Tools,Count,Wrong);
++                if(Tools!=5 || Count<5 || Wrong)
++                {
++                    UE_LOG(LogTemp,Error,TEXT("Tool test failed"));
++                    FPlatformMisc::RequestExit(false);
++                    return;
++                }
++            }
++        }
+         if (Office && Walker && ViewCamera && Pivot && Shroud && Board && Mode->Simulation.GetOrder().Lab.Board().MemoryGB == 16)
+         {
+             UE_LOG(LogTemp, Display, TEXT("VECTRA_SMOKE_PASS"));
