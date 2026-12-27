@@ -6,7 +6,7 @@ from pathlib import Path
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
-from multiplayer_server import authority as core
+import authority as core
 
 
 def endpoint(handler):
