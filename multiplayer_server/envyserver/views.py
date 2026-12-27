@@ -73,7 +73,8 @@ def chunk(request, upload_id):
 def finish(request, upload_id):
     method(request, ("POST",))
     sha = request.headers.get("X-Save-SHA256", "")
-    return result(core.finish_upload(str(upload_id), token(request), sha), 201)
+    return result(core.finish_upload(str(upload_id), token(request), sha,
+                                     request.headers.get("X-Player-Name", "Host")), 201)
 
 
 @endpoint
@@ -87,7 +88,8 @@ def join_code(request):
     method(request, ("POST",))
     payload = body_json(request)
     return result(core.join_by_code(payload.get("invite_code", ""),
-                                    request.META.get("REMOTE_ADDR", "unknown")), 201)
+                                    request.META.get("REMOTE_ADDR", "unknown"),
+                                    payload.get("player_name", "")), 201)
 
 
 @endpoint
@@ -95,7 +97,8 @@ def join(request, sid):
     method(request, ("POST",))
     payload = body_json(request)
     return result(core.join(str(sid), payload.get("invite_code", ""),
-                            request.META.get("REMOTE_ADDR", "unknown")), 201)
+                            request.META.get("REMOTE_ADDR", "unknown"),
+                            payload.get("player_name", "")), 201)
 
 
 @endpoint
