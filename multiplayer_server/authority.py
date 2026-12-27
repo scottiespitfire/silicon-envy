@@ -341,24 +341,27 @@ def renew(sid, token, rid):
         return {"type": "lease_renewed", "resource": rid, "lease_seconds": LEASE_SECONDS}
 
 
-def update_object(sid, token, rid, expected_revision, value):
+def update_object(sid, token, rid, expected_revision, value, release_after=False):
+    # A commit+release is atomic: nobody can claim before the state is stored.
     with GUARD:
         session, pid = authenticate(sid, token)
-        require(session["status"] == "running", "Session not running", 409)
+        require(session['status'] == 'running', 'Session not running', 409)
         expire_leases(session)
-        lock = session["locks"].get(rid)
-        require(lock is not None and lock["owner"] == pid, "Lease not held", 409)
-        require(isinstance(value, dict) and len(json.dumps(value)) <= 65536, "Invalid object state")
-        old = session["objects"].get(rid, {"revision": 0, "state": {}})
-        require(old["revision"] == expected_revision, "Stale object revision", 409)
-        result = {"revision": old["revision"] + 1, "state": value}
-        session["objects"][rid] = result
-        session["revision"] += 1
-        session["updated"] = time.time()
+        lock = session['locks'].get(rid)
+        require(lock is not None and lock['owner'] == pid, 'Lease not held', 409)
+        require(isinstance(value, dict) and len(json.dumps(value)) <= 65536, 'Invalid object state')
+        old = session['objects'].get(rid, {'revision': 0, 'state': {}})
+        require(old['revision'] == expected_revision, 'Stale object revision', 409)
+        record = {'revision': old['revision'] + 1, 'state': value}
+        session['objects'][rid] = record
+        session['revision'] += 1
+        session['updated'] = time.time()
         persist(session)
-        return {"type": "object_state", "resource": rid, "owner": pid,
-                "revision": result["revision"], "session_revision": session["revision"],
-                "state": value}
+        if release_after:
+            session['locks'].pop(rid)
+        return {'type': 'object_state', 'resource': rid, 'owner': pid,
+                'revision': record['revision'], 'session_revision': session['revision'],
+                'state': value, 'released': bool(release_after)}
 
 
 def release(sid, token, rid):
@@ -370,21 +373,37 @@ def release(sid, token, rid):
         return {"type": "released", "resource": rid, "player_id": pid}
 
 
-def disconnect(sid, token):
+def disconnect(sid, token, connection_id=None):
     with GUARD:
         session, pid = authenticate(sid, token)
-        session["players"][pid]["online"] = False
-        for rid, lock in list(session["locks"].items()):
-            if lock["owner"] == pid:
-                session["locks"].pop(rid)
-        session["poses"].pop(pid, None)
+        player = session['players'][pid]
+        if connection_id is not None and player.get('connection_id') != connection_id:
+            return None, []  # superseded WebSocket; preserve newer session leases
+        player['online'] = False
+        player.pop('connection_id', None)
+        released = []
+        for rid, lock in list(session['locks'].items()):
+            if lock['owner'] == pid:
+                session['locks'].pop(rid)
+                released.append(rid)
+        session['poses'].pop(pid, None)
+        return pid, released
+
+
+def online(sid, token, connection_id=None):
+    with GUARD:
+        session, pid = authenticate(sid, token)
+        session['players'][pid]['online'] = True
+        if connection_id is not None:
+            session['players'][pid]['connection_id'] = connection_id
         return pid
 
 
-def online(sid, token):
+def verify_connection(sid, token, connection_id):
     with GUARD:
         session, pid = authenticate(sid, token)
-        session["players"][pid]["online"] = True
+        require(session['players'][pid].get('connection_id') == connection_id,
+                'Stale WebSocket connection', 409)
         return pid
 
 
