@@ -132,8 +132,10 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
                     Ordered.Emplace(Entry.Key,Entry.Value->AsObject());
             Ordered.Sort([](const auto& A,const auto& B)
             {
-                return A.Value->GetIntegerField(TEXT("session_revision")) <
-                       B.Value->GetIntegerField(TEXT("session_revision"));
+                double RevisionA=0.,RevisionB=0.;
+                A.Value->TryGetNumberField(TEXT("session_revision"),RevisionA);
+                B.Value->TryGetNumberField(TEXT("session_revision"),RevisionB);
+                return RevisionA<RevisionB;
             });
             for (const auto& Entry:Ordered)
             {
@@ -142,8 +144,9 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
                 StateEvent->SetStringField(TEXT("type"),TEXT("object_state"));
                 StateEvent->SetStringField(TEXT("resource"),Entry.Key);
                 StateEvent->SetNumberField(TEXT("revision"),Value->GetIntegerField(TEXT("revision")));
-                StateEvent->SetNumberField(TEXT("session_revision"),
-                                           Value->GetIntegerField(TEXT("session_revision")));
+                double Sequence=0.;
+                Value->TryGetNumberField(TEXT("session_revision"),Sequence);
+                StateEvent->SetNumberField(TEXT("session_revision"),Sequence);
                 StateEvent->SetObjectField(TEXT("state"),Value->GetObjectField(TEXT("state")));
                 HandleOnlineEvent(StateEvent);
             }
