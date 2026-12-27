@@ -379,6 +379,51 @@ void AVectraLab::OfficeCamera()
 void AVectraLab::SetView(EView Next)
 {
     if (!Walker || !PlayerOwner) return;
+    if (OnlineSession.IsValid() && OnlineSession->Connected() && !bOnlineGrantBypass)
+    {
+        const FString Required=Next==EView::Desk ? TEXT("computer:office") :
+            (Next==EView::Lab || Next==EView::Test) ? TEXT("bench:main") : FString();
+        if (!Required.IsEmpty() && !OnlineLeases.Contains(Required))
+        {
+            if (!bOnlinePendingClaim)
+            {
+                bOnlinePendingClaim=true;
+                const EView Previous=View;
+                TWeakObjectPtr<AVectraLab> Weak(this);
+                OnlineSession->ClaimResource(Required,
+                    [Weak,Required,Next,Previous](bool Granted)
+                    {
+                        AVectraLab* HUD=Weak.Get();
+                        if (!HUD) return;
+                        HUD->bOnlinePendingClaim=false;
+                        if (!Granted)
+                        {
+                            HUD->MenuNotice=TEXT("Station occupied by another player.");
+                            return;
+                        }
+                        HUD->OnlineLeases.Add(Required);
+                        if (HUD->View!=Previous || HUD->bTitle)
+                        {
+                            HUD->OnlineSession->ReleaseResource(Required);
+                            HUD->OnlineLeases.Remove(Required);
+                            return;
+                        }
+                        HUD->bOnlineGrantBypass=true;
+                        HUD->SetView(Next);
+                        HUD->bOnlineGrantBypass=false;
+                    });
+            }
+            return; // No camera movement/entry animation until server grants lease.
+        }
+        for (auto It=OnlineLeases.CreateIterator();It;++It)
+        {
+            if (*It!=Required)
+            {
+                OnlineSession->ReleaseResource(*It);
+                It.RemoveCurrent();
+            }
+        }
+    }
     bOnSofa=false;
     Entertainment.Console.Close();
     if(Next!=EView::Test) RelayPanel39={};
@@ -2838,6 +2883,7 @@ void AVectraLab::DrawHUD()
     Super::DrawHUD();
     if (!Mode || !Canvas || !PlayerOwner || !ViewCamera || !Office || !Pivot || !GEngine ||
         Canvas->SizeX <= 0 || Canvas->SizeY <= 0) { return; }
+    TickOnline();
     if(CompanyVisit && TickVisit()) return;
     if (!bTitle)
     {
