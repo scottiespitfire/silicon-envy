@@ -41,6 +41,10 @@ shared transactional state and a shared channel layer.
    archived. At most three failed-ACK saves are preserved. Partial uploads
    expire after 15 min.
 
+Host and guests can choose display names (up to 24 safe characters). Lock events
+include owner_name so clients show "Alice is currently using this." When another
+player joins, the initial state snapshot contains all active locks and names.
+
 Invites are pronounceable generated CVCVC syllables rather than dictionary
 words. Possession of a code permits joining, but all further requests use
 separate opaque bearer tokens. Maximum four players including host.
@@ -54,10 +58,18 @@ Claim a device:
     {"type":"claim","resource":"bench:main","request_id":"unique request id"}
 Wait for claim_result with granted=true before showing the interaction.
 Renew held locks at least every 5 seconds; leases expire after 10 seconds.
+The server broadcasts every granted claim, committed release, socket-disconnect
+release, and lease timeout, including the occupying player name.
 On station exit publish revised state under the lease:
     {"type":"object_state","resource":"bench:main",
      "expected_revision":0,"state":{"...":"..."}}
-Then release:
+Use commit_release instead of separate object_state + release when leaving:
+    {"type":"commit_release","resource":"bench:main",
+     "expected_revision":0,"state":{"gpu":"built"}}
+The server atomically saves the state and releases the lease before broadcasting
+object_state with released=true, then lease_update with used_by=null.
+No second player can acquire the interactable between the save and release.
+An explicit release is reserved for abandoned, unmodified interactions:
     {"type":"release","resource":"bench:main"}
 
 Send poses with monotonic sequence numbers and x/y/z/yaw/pitch. Unreal sends
