@@ -229,6 +229,21 @@ class AuthorityTests(unittest.TestCase):
         self.assertEqual(event["name"], "Charlie")
         self.assertEqual(self.store.snapshot(sid, host["token"])["locks"]["bench:main"]["owner_name"], "Charlie")
 
+    def test_full_view_is_stored_once_at_exit_and_replayed_on_late_join(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        self.store.grant(sid, host["token"], "bench:main", "req-12345678")
+        state = {"company_state_b64": "A" * 180000, "stage": "complete"}
+        committed = self.store.update_object(sid, host["token"], "bench:main", 0,
+                                             state, release_after=True)
+        self.assertEqual(committed["session_revision"], 1)
+        late = self.store.join(sid, host["invite_code"], name="Late")
+        snapshot = self.store.snapshot(sid, late["token"])
+        obj = snapshot["objects"]["bench:main"]
+        self.assertEqual(obj["state"], state)
+        self.assertEqual(obj["session_revision"], 1)
+        self.assertNotIn("bench:main", snapshot["locks"])
+
     def test_restart_drops_ephemeral_leases_preserves_save(self):
         host, _ = self.create()
         self.store.grant(host["session_id"], host["token"], "bench:one", "req-12345678")
