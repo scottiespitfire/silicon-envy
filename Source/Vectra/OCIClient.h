@@ -44,6 +44,7 @@ public:
     void RenewLease(const FString& Resource);
     bool Connected() const { return Socket.IsValid() && Socket->IsConnected(); }
     void Disconnect();
+    void Reconnect();
 
 private:
     using FHttpDone = TFunction<void(bool,int32,const TArray<uint8>&,const TSharedPtr<FJsonObject>&)>;
@@ -68,4 +69,5 @@ private:
     int32 Generation = 0;
     uint32 PoseSequence = 0;
     double LastPoseTime = 0.;
+    double NextReconnectAt = 0.;
 };
