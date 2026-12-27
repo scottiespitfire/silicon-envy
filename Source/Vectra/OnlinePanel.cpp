@@ -40,7 +40,7 @@ void AVectraLab::OpenOnlinePanel(bool bHost)
     };
     bInviteVisible=false;
 
-    TSharedPtr<SEditableTextBox> ServerInput,CodeInput;
+    TSharedPtr<SEditableTextBox> ServerInput,CodeInput,NameInput;
     TSharedRef<SVerticalBox> Contents=SNew(SVerticalBox);
 
     Contents->AddSlot().AutoHeight().Padding(12)
@@ -59,6 +59,16 @@ void AVectraLab::OpenOnlinePanel(bool bHost)
         SAssignNew(ServerInput,SEditableTextBox)
         .HintText(FText::FromString(TEXT("192.0.2.10:8765")))
         .MinDesiredWidth(420.f)
+    ];
+    Contents->AddSlot().AutoHeight().Padding(12)
+    [
+        SNew(STextBlock).Text(FText::FromString(TEXT("Player name")))
+    ];
+    Contents->AddSlot().AutoHeight().Padding(12)
+    [
+        SAssignNew(NameInput,SEditableTextBox)
+        .HintText(FText::FromString(TEXT("Player")))
+        .MinDesiredWidth(180.f)
     ];
     if (!bHost)
     {
@@ -102,8 +112,10 @@ void AVectraLab::OpenOnlinePanel(bool bHost)
         [
             SNew(SButton)
             .Text(FText::FromString(TEXT("Create server session and upload save")))
-            .OnClicked_Lambda([this,ServerInput]()
+            .OnClicked_Lambda([this,ServerInput,NameInput]()
             {
+                if (OnlineSession.IsValid()) OnlineSession->PlayerName=NameInput->GetText().ToString().TrimStartAndEnd();
+                if (OnlineSession.IsValid() && OnlineSession->PlayerName.IsEmpty()) OnlineSession->PlayerName=TEXT("Host");
                 if (!OnlineSession.IsValid() || ActiveSlot==INDEX_NONE || OnlineSession->bHosting)
                     return FReply::Handled();
                 TArray<uint8> Save;
@@ -161,9 +173,11 @@ void AVectraLab::OpenOnlinePanel(bool bHost)
         [
             SNew(SButton)
             .Text(FText::FromString(TEXT("Join using invite code")))
-            .OnClicked_Lambda([this,ServerInput,CodeInput]()
+            .OnClicked_Lambda([this,ServerInput,CodeInput,NameInput]()
             {
                 if (!OnlineSession.IsValid()) return FReply::Handled();
+                OnlineSession->PlayerName=NameInput->GetText().ToString().TrimStartAndEnd();
+                if (OnlineSession->PlayerName.IsEmpty()) OnlineSession->PlayerName=TEXT("Guest");
                 OnlineSession->Join(ServerInput->GetText().ToString(),
                     CodeInput->GetText().ToString(),
                     [this](bool Joined,const FString&,const TArray<uint8>& Bytes)
