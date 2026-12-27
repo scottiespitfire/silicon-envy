@@ -1,4 +1,5 @@
 #include "VectraLab.h"
+#include "OCIClient.h"
 #include "BenchHeatAudio.h"
 #include "BenchFeel39.h"
 #include "AfterHoursPhoto.h"
