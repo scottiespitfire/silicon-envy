@@ -267,6 +267,33 @@ private:
     int32 HouseholdRow=0;
     double LastLeafSound=-10.;
     bool bMailOpen = false;
+    // Optional OCI co-op. The original solo and private-Tailscale paths are unchanged.
+    TSharedPtr<class FOCIClient> OnlineSession;
+    TSharedPtr<class SBorder> OnlinePanel;
+    bool bInviteVisible=false;
+    void OpenOnlinePanel(bool bHost);
+    void CloseOnlinePanel();
+    void CopyOnlineInvite();
+
+    struct FOnlineRemotePose
+    {
+        FVector PreviousEye=FVector::ZeroVector, CurrentEye=FVector::ZeroVector;
+        FRotator PreviousLook=FRotator::ZeroRotator, CurrentLook=FRotator::ZeroRotator;
+        double PreviousTime=0., CurrentTime=0.;
+        bool Ready=false;
+    };
+    TMap<FString,FOnlineRemotePose> OnlinePoses;
+    TMap<FString,TSharedPtr<struct FVisitFounder>> OnlineBodies;
+    TSet<FString> OnlineLeases;
+    TSet<FString> OnlineReleasing;
+    TMap<FString,int32> OnlineObjectRevisions;
+    double NextOnlineLeaseRenew=0.;
+    bool bOnlineGrantBypass=false, bOnlinePendingClaim=false, bOnlineDeferredUse=false;
+    FString OnlineDeferredResource;
+    void HandleOnlineEvent(const TSharedPtr<class FJsonObject>& Event);
+    void TickOnline();
+    void CommitOnlineLease(const FString& Resource);
+
     bool bSettings = false;
     bool bSettingsKeys = false;
     bool bSettingsGraphics = false;

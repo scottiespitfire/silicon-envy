@@ -94,6 +94,34 @@ if (bSettings)
     Round(1249,724,58,30,5,StudioInk.CopyWithNewOpacity(.14f));
     Text(TEXT("Esc"),1278,729,19,StudioInk,.5f,true);
 
+    if (!bTitle && !bSettingsAudio && !bSettingsGraphics && !bSettingsKeys)
+    {
+        const bool HostHot=Over(678,713,168,52);
+        const bool JoinHot=Over(855,713,168,52);
+        Round(677,712,170,54,8,HostHot ? StudioLime : StudioRule);
+        Round(678,713,168,52,7,StudioInk);
+        Text(TEXT("Host Game"),762,727,21,HostHot ? StudioLime : SettingsText,.5f,true);
+        Round(854,712,170,54,8,JoinHot ? StudioLime : StudioRule);
+        Round(855,713,168,52,7,StudioInk);
+        Text(TEXT("Join Game"),939,727,21,JoinHot ? StudioLime : SettingsText,.5f,true);
+        if (Click && HostHot) { OpenOnlinePanel(true); return; }
+        if (Click && JoinHot) { OpenOnlinePanel(false); return; }
+        if (OnlineSession.IsValid() && !OnlineSession->InviteCode.IsEmpty())
+        {
+            const bool EyeHot=Over(1138,646,45,31);
+            const bool CopyHot=Over(1191,646,112,31);
+            Text(FString::Printf(TEXT("Invite: %s"),bInviteVisible ?
+                 *OnlineSession->InviteCode : TEXT("*****")),930,654,20,StudioLime,0,true);
+            Round(1138,646,45,31,5,EyeHot ? Lit : Raised);
+            Text(TEXT("◉"),1160,653,17,SettingsText,.5f);
+            if (!bInviteVisible) StrokeUI(1148,670,1173,650,StudioLime,2.f);
+            Round(1191,646,112,31,5,CopyHot ? Lit : Raised);
+            Text(TEXT("Copy"),1247,652,18,SettingsText,.5f,true);
+            if (Click && EyeHot) bInviteVisible=!bInviteVisible;
+            if (Click && CopyHot) CopyOnlineInvite();
+        }
+    }
+
     if (bSettingsAudio)
     {
         struct FMixChannel

@@ -1,4 +1,5 @@
 #include "VectraLab.h"
+#include "OCIClient.h"
 #include "BenchHeatAudio.h"
 #include "BenchFeel39.h"
 #include "AfterHoursPhoto.h"
@@ -378,6 +379,50 @@ void AVectraLab::OfficeCamera()
 void AVectraLab::SetView(EView Next)
 {
     if (!Walker || !PlayerOwner) return;
+    if (OnlineSession.IsValid() && !OnlineSession->SessionId.IsEmpty() &&
+        !OnlineSession->Connected()) return;
+    if (OnlineSession.IsValid() && OnlineSession->Connected())
+    {
+        const FString Required=Next==EView::Desk ? TEXT("computer:office") :
+            (Next==EView::Lab || Next==EView::Test) ? TEXT("bench:main") : FString();
+        if (!bOnlineGrantBypass && !Required.IsEmpty() && !OnlineLeases.Contains(Required))
+        {
+            if (!bOnlinePendingClaim)
+            {
+                bOnlinePendingClaim=true;
+                const EView Previous=View;
+                TWeakObjectPtr<AVectraLab> Weak(this);
+                OnlineSession->ClaimResource(Required,
+                    [Weak,Required,Next,Previous](bool Granted,const FString& OwnerName)
+                    {
+                        AVectraLab* HUD=Weak.Get();
+                        if (!HUD) return;
+                        HUD->bOnlinePendingClaim=false;
+                        if (!Granted)
+                        {
+                            HUD->MenuNotice=OwnerName.IsEmpty() ? TEXT("Station unavailable") :
+                                OwnerName+TEXT(" is currently using this.");
+                            return;
+                        }
+                        HUD->OnlineLeases.Add(Required);
+                        if (HUD->View!=Previous || HUD->bTitle)
+                        {
+                            HUD->OnlineSession->ReleaseResource(Required);
+                            HUD->OnlineLeases.Remove(Required);
+                            return;
+                        }
+                        HUD->bOnlineGrantBypass=true;
+                        HUD->SetView(Next);
+                        HUD->bOnlineGrantBypass=false;
+                    });
+            }
+            return; // No camera movement/entry animation until server grants lease.
+        }
+        TArray<FString> ToCommit;
+        for (const FString& Resource:OnlineLeases)
+            if (Resource!=Required) ToCommit.Add(Resource);
+        for (const FString& Resource:ToCommit) CommitOnlineLease(Resource);
+    }
     bOnSofa=false;
     Entertainment.Console.Close();
     if(Next!=EView::Test) RelayPanel39={};
@@ -2304,8 +2349,80 @@ void AVectraLab::DrawWalk()
         Prompt.Reset();
         Status=TEXT("Partner handling this order");
     }
-    if (!Prompt.IsEmpty() && (Pressed || Continue || Sit))
+    const FString Job=FString::FromInt(Sim.JobIndex());
+    const FString OnlineResource=Receiving ? TEXT("box:inbound:")+Job :
+        (PickingUp || (UseBench && Kit==EKit::Carried)) ? TEXT("item:organizer:")+Job :
+        (Pack || Stage) ? TEXT("box:shipping:")+Job :
+        (Lift || ReturnToMat) ? TEXT("item:graphicscard:")+Job :
+        Door ? TEXT("room:patio") : Window ? TEXT("room:window") :
+        Book ? TEXT("device:courier") : FString();
+    if (OnlineSession.IsValid() && !OnlineSession->SessionId.IsEmpty() &&
+        !OnlineSession->Connected())
     {
+        Status=TEXT("Connection lost. Interactions paused.");
+        return;
+    }
+    if (OnlineSession.IsValid() && OnlineSession->Connected())
+    {
+        const FString Station=UsePC ? TEXT("computer:office") :
+            (UseBench || UseMonitor) ? TEXT("bench:main") : FString();
+        for (const FString& Resource : {OnlineResource,Station})
+        {
+            if (!Resource.IsEmpty() && !OnlineLeases.Contains(Resource))
+            {
+                const FString Name=OnlineSession->OccupantName(Resource);
+                if (!Name.IsEmpty()) Status=Name+TEXT(" is currently using this.");
+            }
+        }
+    }
+    TArray<FString> Completed;
+    for (const FString& Held:OnlineLeases)
+    {
+        const bool IsBox=Held.StartsWith(TEXT("box:inbound:"));
+        const bool IsItem=Held.StartsWith(TEXT("item:organizer:")) ||
+                          Held.StartsWith(TEXT("item:graphicscard:"));
+        if ((IsBox && Held!=OnlineResource) ||
+            (IsItem && Held!=OnlineResource && Kit!=EKit::Carried &&
+             Dispatch!=EDispatch::Carrying))
+            Completed.Add(Held);
+    }
+    for (const FString& Held:Completed) CommitOnlineLease(Held);
+    const bool DeferredNow=bOnlineDeferredUse && OnlineDeferredResource==OnlineResource;
+    if (bOnlineDeferredUse && !DeferredNow)
+    {
+        if (OnlineSession.IsValid())
+            OnlineSession->ReleaseResource(OnlineDeferredResource);
+        OnlineLeases.Remove(OnlineDeferredResource);
+        bOnlineDeferredUse=false;
+    }
+    if (!Prompt.IsEmpty() && (Pressed || Continue || Sit || DeferredNow))
+    {
+        if (OnlineSession.IsValid() && OnlineSession->Connected() &&
+            !OnlineResource.IsEmpty() && !OnlineLeases.Contains(OnlineResource))
+        {
+            if (!bOnlinePendingClaim)
+            {
+                bOnlinePendingClaim=true;
+                TWeakObjectPtr<AVectraLab> Weak(this);
+                OnlineSession->ClaimResource(OnlineResource,[Weak,OnlineResource](bool Granted,const FString& OwnerName)
+                {
+                    AVectraLab* HUD=Weak.Get();
+                    if (!HUD) return;
+                    HUD->bOnlinePendingClaim=false;
+                    if (!Granted)
+                    {
+                        HUD->MenuNotice=OwnerName.IsEmpty() ? TEXT("Object unavailable") :
+                            OwnerName+TEXT(" is currently using this.");
+                        return;
+                    }
+                    HUD->OnlineLeases.Add(OnlineResource);
+                    HUD->OnlineDeferredResource=OnlineResource;
+                    HUD->bOnlineDeferredUse=true;
+                });
+            }
+            return; // Prevent pickup/animation until exclusive server grant.
+        }
+        bOnlineDeferredUse=false;
         const unsigned Revision = Sim.Revision();
         if (Break)
         {
@@ -2385,6 +2502,14 @@ void AVectraLab::DrawWalk()
         }
         else if (Kit==EKit::AtBench) { SetView(EView::Lab); Cue(Vectra::UiInstrument); }
         SyncWorkshop();
+        if (OnlineSession.IsValid() && OnlineSession->Connected() &&
+            !OnlineResource.IsEmpty() && OnlineLeases.Contains(OnlineResource))
+        {
+            const bool KeepLeased=Receiving ||
+                (OnlineResource.StartsWith(TEXT("item:organizer:")) && Kit==EKit::Carried) ||
+                (OnlineResource.StartsWith(TEXT("item:graphicscard:")) && Dispatch==EDispatch::Carrying);
+            if (!KeepLeased) CommitOnlineLease(OnlineResource);
+        }
         return;
     }
 
@@ -2837,6 +2962,7 @@ void AVectraLab::DrawHUD()
     Super::DrawHUD();
     if (!Mode || !Canvas || !PlayerOwner || !ViewCamera || !Office || !Pivot || !GEngine ||
         Canvas->SizeX <= 0 || Canvas->SizeY <= 0) { return; }
+    TickOnline();
     if(CompanyVisit && TickVisit()) return;
     if (!bTitle)
     {
