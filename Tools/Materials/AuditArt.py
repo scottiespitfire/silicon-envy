@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "Design/ArtInventory.csv"
+OUT = ROOT / "Design/LocalOnly/ArtInventory.csv"
 FIELDS = ("Path", "Bytes", "SHA256", "Class", "Use", "Origin", "Rights", "Credit",
           "Distribution", "Evidence", "Bindings", "Materials", "Parameters", "Refs")
 
@@ -183,6 +183,7 @@ def main():
             print("Inventory differs from local files. Check changed source and optional scan caches.")
             return 1
     else:
+        OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_bytes(data.encode("utf-8"))
     print(len(paths), "files indexed.", len(unknown), "to classify.")
     for key in unknown:

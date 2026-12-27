@@ -25,7 +25,7 @@ Use `--uhd` in place of `--res 1920x1080` for a 4K replay. A restore verifies a 
 
 ## Milestone checks
 
-When the project version changes, match the title in Play-VectraReal.cmd, then run `.\Tools\CheckLauncher.ps1 -Sync` on the studio PC. The launcher check below is read-only. The art registry check requires a local inventory generated with `python -I -B Tools/Materials/AuditArt.py` on the same workstation. Contributors without the studio's audio banks can run the [source checkout tests](../REPOSITORY.md) independently.
+When the project version changes, match the title in Play-VectraReal.cmd, then run `.\Tools\CheckLauncher.ps1 -Sync` on the studio PC. The launcher check below is read-only. The art registry check requires a local inventory generated with `python -I -B Tools/Materials/AuditArt.py` on the same workstation. This writes the ignored Design/LocalOnly/ArtInventory.csv file. The earlier public inventory is historical. Contributors without the studio's audio banks can run the [source checkout tests](../REPOSITORY.md) independently.
 
 ```powershell
 .\Tools\CheckLauncher.ps1

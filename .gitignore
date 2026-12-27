@@ -41,5 +41,8 @@ __pycache__/
 /Content/WorkshopAudio/Rooms.pcm
 **/Hardware.pcm
 /Design/DotDispatch.md
+/Design/LocalOnly/
+/Design/History/
+/Design/StudioStandards.md
 /Content/WorkshopAudio/Craft.pcm
 /Content/WorkshopAudio/Rewards.pcm

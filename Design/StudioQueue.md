@@ -8,6 +8,10 @@ Read [Windows setup](../REPOSITORY.md) before your first build. Work on the shar
 
 The studio desktop shortcut and tooltip identify **Silicon Envy 0.21.39 - GPU Tycoon**. Confirm the same number in the main menu. The next performance investigation should compare native 4K Quality render thread and GPU times against the run below, holding settings constant. Agree on one owner for any shared file before edits.
 
+## First session to check
+
+Start with a new company. Build Eli's 4 GB card, test it and ship exactly once. Check the payout against the offer. Look at the installation photo, put it on the apartment wall, then reload and check that the print, cash and research agree with the saved company. Compare a second buyer in Foundry before ordering. Include the build number, what you tried, what you expected and what happened in feedback.
+
 ## Player route and ownership
 
 - Player Research and Blender. Print solder, seat components, check peak joint heat, fit pads or apply compound first, lift a pad to correct it, finish the cooler and seat both leads where required. Tool registration, held and seated pad dimensions, rework feedback, heat bands, gap indicators, latch travel and stroke audio share the desk state. Ambiguous or occupied pad targets must never fill a neighbor. BenchTools.py and the baked BenchToolGeometry.inl carry the new pad, film and jaws. The older editable .blend remains intact.

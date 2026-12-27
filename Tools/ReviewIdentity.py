@@ -44,7 +44,9 @@ def source_check(archive):
                 f"Incorrect ICO layer {size}")
     print(f"PASS  {len(expected)} Logo 03 assets match the kit, Windows icon matches all seven sizes")
 
-    with (ROOT / "Design/ArtInventory.csv").open(encoding="utf-8-sig", newline="") as inventory:
+    local = ROOT / "Design/LocalOnly/ArtInventory.csv"
+    source = local if local.is_file() else ROOT / "Design/ArtInventory.csv"
+    with source.open(encoding="utf-8-sig", newline="") as inventory:
         hashes = {row["Path"]: row["SHA256"] for row in csv.DictReader(inventory)}
     for path in [IDENTITY / r for r in RUNTIME[:4]] + [SPLASH]:
         require(sha256((ROOT / path).read_bytes()).hexdigest() == hashes.get(path.as_posix()),

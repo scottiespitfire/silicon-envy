@@ -1,6 +1,6 @@
 # Silicon Envy studio
 
-**Active project.** Work from this directory. The folder suffix is a historical label. Check `ProjectVersion` in [DefaultGame.ini](Config/DefaultGame.ini) and read [StudioQueue](Design/StudioQueue.md) from the top. The sibling VectraReal and Vectra checkouts are historical. Keep the audio dependencies at their existing paths.
+**Active project.** Work from this directory. The folder suffix is a historical label. Check `ProjectVersion` in [DefaultGame.ini](Config/DefaultGame.ini) and read [StudioQueue](Design/StudioQueue.md) from the top. The sibling VectraReal and Vectra checkouts are historical. On the studio machine, Design/LocalOnly contains the complete playtest and handbook records. Keep those files local. Keep the audio dependencies at their existing paths.
 
 **Desktop handoff.** Maintain one **Silicon Envy VERSION - GPU Tycoon** shortcut to this project's `Play-VectraReal.cmd` with Logo 03 from `Build/Windows/Application.ico`. For each handoff, sync the launcher title with ProjectVersion, then run `.\Tools\CheckLauncher.ps1 -Sync` to rename the existing shortcut and refresh its tooltip. Run `.\Tools\CheckLauncher.ps1` on the studio PC and `python -I -B Tools/Vectra.py check` before handoff. Reuse the installed shortcut for future milestones.
 
@@ -8,7 +8,7 @@
 
 Scott starts each playtest with **New Game**. Use a fresh company in an isolated profile for the main test route. Leave his personal slots alone and skip routine checksums, backups and reports on them. Use disposable test saves for persistence and migration checks when relevant.
 
-The permanent visual standard is [Round 22](Design/RealismDirective.md). Read the [current review](Design/RealismReview.md), [coverage checklist](Design/RealismCoverage.md), [art inventory](Design/ArtInventory.csv) and [surface register](Design/SurfaceAssets.csv). Include fur, hair, feathers, grass, leaves, water and skin in every review. Check the view in motion at walking height and at interaction distance, with weather, shadows, temporal reconstruction, reduced motion, contact sounds and the low preset. Verify silhouettes as well as materials. Test both visual progression modes against the same jobs and saves.
+The permanent visual standard is [Round 22](Design/RealismDirective.md). Read the [current review](Design/RealismReview.md), [coverage checklist](Design/RealismCoverage.md), local art inventory (generate with `python -I -B Tools/Materials/AuditArt.py`) and [surface register](Design/SurfaceAssets.csv). Include fur, hair, feathers, grass, leaves, water and skin in every review. Check the view in motion at walking height and at interaction distance, with weather, shadows, temporal reconstruction, reduced motion, contact sounds and the low preset. Verify silhouettes as well as materials. Test both visual progression modes against the same jobs and saves.
 
 Keep experimental providers confined to RenderingLab. Keep native and TSR usable. No purchases or new subscriptions without Scott's approval. Archive working sources and verify isolated saves before delivery. Report native, upscaled and generated rates separately. Record the exact build, device, profile, weather and 1% low. Remove no production safety workaround without regression evidence.
 
