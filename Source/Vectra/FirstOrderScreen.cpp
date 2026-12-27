@@ -2349,10 +2349,11 @@ void AVectraLab::DrawWalk()
         Prompt.Reset();
         Status=TEXT("Partner handling this order");
     }
-    const FString OnlineResource=Receiving ? TEXT("box:inbound") :
-        PickingUp ? TEXT("item:organizer") :
-        (Pack || Stage) ? TEXT("box:shipping") :
-        (Lift || ReturnToMat) ? TEXT("item:graphicscard") :
+    const FString Job=FString::FromInt(Sim.JobIndex());
+    const FString OnlineResource=Receiving ? TEXT("box:inbound:")+Job :
+        (PickingUp || (UseBench && Kit==EKit::Carried)) ? TEXT("item:organizer:")+Job :
+        (Pack || Stage) ? TEXT("box:shipping:")+Job :
+        (Lift || ReturnToMat) ? TEXT("item:graphicscard:")+Job :
         Door ? TEXT("room:patio") : Window ? TEXT("room:window") :
         Book ? TEXT("device:courier") : FString();
     const bool DeferredNow=bOnlineDeferredUse && OnlineDeferredResource==OnlineResource;
@@ -2372,14 +2373,15 @@ void AVectraLab::DrawWalk()
             {
                 bOnlinePendingClaim=true;
                 TWeakObjectPtr<AVectraLab> Weak(this);
-                OnlineSession->ClaimResource(OnlineResource,[Weak,OnlineResource](bool Granted)
+                OnlineSession->ClaimResource(OnlineResource,[Weak,OnlineResource](bool Granted,const FString& OwnerName)
                 {
                     AVectraLab* HUD=Weak.Get();
                     if (!HUD) return;
                     HUD->bOnlinePendingClaim=false;
                     if (!Granted)
                     {
-                        HUD->MenuNotice=TEXT("That item is already being used.");
+                        HUD->MenuNotice=OwnerName.IsEmpty() ? TEXT("Object unavailable") :
+                            OwnerName+TEXT(" is currently using this.");
                         return;
                     }
                     HUD->OnlineLeases.Add(OnlineResource);
@@ -2479,9 +2481,10 @@ void AVectraLab::DrawWalk()
             State->SetBoolField(TEXT("carton_open"),bCartonOpen);
             State->SetBoolField(TEXT("patio_open"),bPatioOpen);
             State->SetBoolField(TEXT("window_open"),bWindowOpen);
-            OnlineSession->UpdateObject(OnlineResource,OnlineObjectRevisions.FindRef(OnlineResource),State);
-            OnlineSession->ReleaseResource(OnlineResource);
-            OnlineLeases.Remove(OnlineResource);
+            const bool KeepLeased=Receiving ||
+                (OnlineResource.StartsWith(TEXT("item:organizer:")) && Kit==EKit::Carried) ||
+                (OnlineResource.StartsWith(TEXT("item:graphicscard:")) && Dispatch==EDispatch::Carrying);
+            if (!KeepLeased) CommitOnlineLease(OnlineResource);
         }
         return;
     }
