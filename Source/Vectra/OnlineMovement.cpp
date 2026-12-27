@@ -11,6 +11,18 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
     if (!Event.IsValid() || !OnlineSession.IsValid()) return;
     FString Kind;
     if (!Event->TryGetStringField(TEXT("type"),Kind)) return;
+    if (Kind==TEXT("lease_update"))
+    {
+        FString Resource;
+        if (Event->TryGetStringField(TEXT("resource"),Resource))
+        {
+            FString Holder;
+            if (!Event->TryGetStringField(TEXT("used_by"),Holder) ||
+                Holder!=OnlineSession->PlayerId)
+                OnlineLeases.Remove(Resource);
+        }
+        return;
+    }
     if (Kind==TEXT("player_left"))
     {
         const FString Id=Event->GetStringField(TEXT("player_id"));
@@ -78,6 +90,12 @@ void AVectraLab::TickOnline()
         OnlineSession->SendPose(Walker->EyeLocation(),Facing.Yaw,Facing.Pitch);
     }
     const double Now=FPlatformTime::Seconds();
+    if (Now>=NextOnlineLeaseRenew)
+    {
+        NextOnlineLeaseRenew=Now+4.;
+        for (const FString& Resource : OnlineLeases)
+            OnlineSession->RenewLease(Resource);
+    }
     for (auto& Entry : OnlinePoses)
     {
         const auto& P=Entry.Value;
