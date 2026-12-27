@@ -184,6 +184,7 @@ void FOCIClient::FinishHost(int32 Attempt)
     Status=TEXT("Server validating uploaded save...");
     auto Headers=Bearer(UploadToken);
     Headers.Add(TEXT("X-Save-SHA256"),Sha256(UploadSave));
+    Headers.Add(TEXT("X-Player-Name"),PlayerName);
     Request(TEXT("POST"),TEXT("/api/uploads/")+UploadId+TEXT("/finish"),{},Headers,
         [Self=AsShared(),Attempt](bool Ok,int32 Code,
             const TArray<uint8>&,const TSharedPtr<FJsonObject>& Json)
@@ -234,6 +235,7 @@ void FOCIClient::Join(const FString& Input,const FString& Code,FJoinReply Done)
     JoinDone=MoveTemp(Done);
     TSharedPtr<FJsonObject> Payload=MakeShared<FJsonObject>();
     Payload->SetStringField(TEXT("invite_code"),Clean);
+    Payload->SetStringField(TEXT("player_name"),PlayerName);
     Status=TEXT("Joining session...");
     Request(TEXT("POST"),TEXT("/api/join"),Json(Payload),
             {{TEXT("Content-Type"),TEXT("application/json")}},
@@ -291,6 +293,9 @@ void FOCIClient::OpenSocket()
             auto Auth=Message(TEXT("auth"));
             Auth->SetStringField(TEXT("token"),Self->Token);
             Self->SendJson(Auth);
+            auto Name=Message(TEXT("set_name"));
+            Name->SetStringField(TEXT("name"),Self->PlayerName);
+            Self->SendJson(Name);
             Self->Status=TEXT("Connected to multiplayer authority");
         }
     });
@@ -309,7 +314,9 @@ void FOCIClient::OpenSocket()
             {
                 FClaimReply Notify=MoveTemp(*Callback);
                 Self->Claims.Remove(Id);
-                Notify(Event->GetBoolField(TEXT("granted")));
+                FString OwnerName;
+                Event->TryGetStringField(TEXT("owner_name"),OwnerName);
+                Notify(Event->GetBoolField(TEXT("granted")),OwnerName);
             }
         }
         else if (Kind==TEXT("snapshot") || Kind==TEXT("object_state"))
@@ -342,7 +349,7 @@ void FOCIClient::SendJson(const TSharedPtr<FJsonObject>& Object)
 
 void FOCIClient::ClaimResource(const FString& Resource,FClaimReply Callback)
 {
-    if (!Connected()) { Callback(false); return; }
+    if (!Connected()) { Callback(false,TEXT("Server offline")); return; }
     FString RequestId=FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphens);
     Claims.Add(RequestId,MoveTemp(Callback));
     auto Payload=Message(TEXT("claim"));
