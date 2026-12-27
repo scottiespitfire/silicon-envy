@@ -285,6 +285,7 @@ private:
     TMap<FString,FOnlineRemotePose> OnlinePoses;
     TMap<FString,TSharedPtr<struct FVisitFounder>> OnlineBodies;
     TSet<FString> OnlineLeases;
+    TSet<FString> OnlineReleasing;
     TMap<FString,int32> OnlineObjectRevisions;
     double NextOnlineLeaseRenew=0.;
     bool bOnlineGrantBypass=false, bOnlinePendingClaim=false, bOnlineDeferredUse=false;
