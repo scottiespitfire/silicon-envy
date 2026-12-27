@@ -83,6 +83,14 @@ def cancel(request, upload_id):
 
 
 @endpoint
+def join_code(request):
+    method(request, ("POST",))
+    payload = body_json(request)
+    return result(core.join_by_code(payload.get("invite_code", ""),
+                                    request.META.get("REMOTE_ADDR", "unknown")), 201)
+
+
+@endpoint
 def join(request, sid):
     method(request, ("POST",))
     payload = body_json(request)
