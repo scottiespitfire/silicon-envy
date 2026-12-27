@@ -23,6 +23,24 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
         }
         return;
     }
+    if (Kind==TEXT("object_state"))
+    {
+        const FString Resource=Event->GetStringField(TEXT("resource"));
+        const int32 Updated=Event->GetIntegerField(TEXT("revision"));
+        OnlineObjectRevisions.Add(Resource,Updated);
+        const TSharedPtr<FJsonObject>* State=nullptr;
+        if (Event->TryGetObjectField(TEXT("state"),State) && State && State->IsValid())
+        {
+            bool Flag=false;
+            if (Resource==TEXT("box:inbound") && (*State)->TryGetBoolField(TEXT("carton_open"),Flag))
+                bCartonOpen=Flag;
+            if (Resource==TEXT("room:patio") && (*State)->TryGetBoolField(TEXT("patio_open"),Flag))
+                bPatioOpen=Flag;
+            if (Resource==TEXT("room:window") && (*State)->TryGetBoolField(TEXT("window_open"),Flag))
+                bWindowOpen=Flag;
+        }
+        return;
+    }
     if (Kind==TEXT("player_left"))
     {
         const FString Id=Event->GetStringField(TEXT("player_id"));
@@ -58,6 +76,22 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
         return;
     }
     if (Kind==TEXT("snapshot"))
+    {
+        const TSharedPtr<FJsonObject>* Objects=nullptr;
+        if (Event->TryGetObjectField(TEXT("objects"),Objects) && Objects && Objects->IsValid())
+        {
+            for (const auto& Entry : (*Objects)->Values)
+            {
+                const TSharedPtr<FJsonObject> Value=Entry.Value->AsObject();
+                if (!Value.IsValid()) continue;
+                auto StateEvent=MakeShared<FJsonObject>();
+                StateEvent->SetStringField(TEXT("type"),TEXT("object_state"));
+                StateEvent->SetStringField(TEXT("resource"),Entry.Key);
+                StateEvent->SetNumberField(TEXT("revision"),Value->GetIntegerField(TEXT("revision")));
+                StateEvent->SetObjectField(TEXT("state"),Value->GetObjectField(TEXT("state")));
+                HandleOnlineEvent(StateEvent);
+            }
+        }
     {
         // Late join: after credentials are accepted the server supplies all
         // active poses and resource leases. The game supplies the full save
