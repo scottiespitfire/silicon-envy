@@ -1,10 +1,10 @@
 # 0.21.39 | Engineering, Testing & Profit | solo gameplay verified December 27
 
-This update includes the checkpoint and replay tools from 0.21.38. Solo UE 5.9. Co-op and distribution remain on hold. The 0.21.30 directory suffix is historical. The single Logo 03 desktop shortcut launches this source workspace. See [ownership](Architecture.md), [acceptance](Acceptance.md) and [open work](#open-work).
+This update includes the checkpoint and replay tools from 0.21.38. Solo UE 5.9. Co-op remains on hold. Scott approved public Windows playtests on GitHub. The 0.21.30 directory suffix is historical. The single Logo 03 desktop shortcut launches this source workspace. See [ownership](Architecture.md), [acceptance](Acceptance.md) and [open work](#open-work).
 
 ## Contributor handoff
 
-Read [Windows setup](../REPOSITORY.md) before your first build. Work on the shared main branch. The 0.21.39 editor compiled and passed the smoke test in a separate workspace using only tracked files and local copies of the ten verified Git LFS objects. Private audio remains local. Keep raw media, saves and recorded tests out of the public repository.
+Read [Windows setup](../REPOSITORY.md) before your first build. Work on the shared main branch. The 0.21.39 editor compiled and passed the smoke test in a separate workspace using only tracked files and local copies of the ten verified Git LFS objects. The public Windows launcher uses Tools/WindowsRelease.py with a clean licensed Win64 stage. Keep the game and launcher version in sync. Publish SiliconEnvy.exe under a matching vMAJOR.MINOR.PATCH release after verifying the packaged build. The launcher checks GitHub when opened, and players choose whether to download updates. Private audio banks ship only inside the integrated game pak. Keep raw media, saves and recorded tests out of the public repository.
 
 The studio desktop shortcut and tooltip identify **Silicon Envy 0.21.39 - GPU Tycoon**. Confirm the same number in the main menu. The next performance investigation should compare native 4K Quality render thread and GPU times against the run below, holding settings constant. Agree on one owner for any shared file before edits.
 

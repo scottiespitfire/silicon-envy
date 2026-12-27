@@ -4,6 +4,14 @@ I'm making a first-person tycoon game where you start a graphics card company fr
 
 Order parts, assemble GPUs by hand, diagnose faults, tune and benchmark cards, and ship them to customers. As your business grows, the plan is to move into a garage, a lab, and eventually your own manufacturing campus.
 
+## Play on Windows
+
+[Download SiliconEnvy.exe](https://github.com/scottiespitfire/silicon-envy/releases/latest/download/SiliconEnvy.exe) · [Release notes and checksum](https://github.com/scottiespitfire/silicon-envy/releases/latest)
+
+Open the EXE and choose **Play**. The first launch unpacks the game. Keep the EXE and open it again to play or check for a newer Windows build. You can play offline. Updates open on GitHub for you to download.
+
+This unsigned solo playtest is for 64-bit Windows with DirectX 12. You don't need Unreal Editor. Saves live in `%LOCALAPPDATA%\SiliconEnvy\Player`, separate from the game files in `%LOCALAPPDATA%\SiliconEnvy\Builds`.
+
 ## What's playable
 
 - Move into and customize your apartment and workshop.

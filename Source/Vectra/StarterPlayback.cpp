@@ -955,12 +955,20 @@ void AVectraLab::TestStarter()
         return ReflowDesign==INDEX_NONE && Prep[0]==1 && Docks(true,true) &&
             BenchPickups[2] && BenchPickups[2]->IsVisible() && BenchToolMeshes::Sections(2)>0 && BenchPickups[2]->GetAttachChildren().Num()==BenchToolMeshes::Sections(2);
     });
+    // This fixture starts with clean contacts and the cooler film already off.
+    // The pad-first route must still start with a bare die. A pre-painted die
+    // correctly skips the separate paste step when the final pad lands.
+    At(24.04f,[this](){
+        ClearPasteCanvas(0);
+        RecomputePasteStats(0);
+    });
     Shot(24.06f,TEXT("StarterPads.png"));
     // Pointer starts on the far socket. Keys target the first free socket.
     const int FirstPad=KeysOnly ? 0 : 1;
     Stroke(24.18f,MemoryPad(FirstPad)+FVector(0.,0.,-1.37),.40f);
     Check(24.74f,TEXT("one pad only"),[this,FirstPad](){
-        return Prep[0]==1 && PlacedPads[0].Count()==1 && PlacedPads[0].Has(FirstPad);
+        return Prep[0]==1 && PlacedPads[0].Count()==1 && PlacedPads[0].Has(FirstPad) &&
+            !AssemblyDefects[0].bThermalPasteApplied && AssemblyDefects[0].ThermalPasteCoverage==0.f;
     });
     Check(24.78f,TEXT("reopen Eli with one committed pad"),[this,&Sim,FirstPad](){
         constexpr int32 PadSlot=1;
