@@ -32,7 +32,7 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
         if (Event->TryGetObjectField(TEXT("state"),State) && State && State->IsValid())
         {
             bool Flag=false;
-            if (Resource==TEXT("box:inbound") && (*State)->TryGetBoolField(TEXT("carton_open"),Flag))
+            if (Resource.StartsWith(TEXT("box:inbound:")) && (*State)->TryGetBoolField(TEXT("carton_open"),Flag))
                 bCartonOpen=Flag;
             if (Resource==TEXT("room:patio") && (*State)->TryGetBoolField(TEXT("patio_open"),Flag))
                 bPatioOpen=Flag;
@@ -77,6 +77,17 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
     }
     if (Kind==TEXT("snapshot"))
     {
+        OnlineLeases.Reset();
+        const TSharedPtr<FJsonObject>* Locks=nullptr;
+        if (Event->TryGetObjectField(TEXT("locks"),Locks) && Locks && Locks->IsValid())
+            for (const auto& Entry:(*Locks)->Values)
+            {
+                const TSharedPtr<FJsonObject> L=Entry.Value->AsObject();
+                FString Owner;
+                if (L.IsValid() && L->TryGetStringField(TEXT("owner"),Owner) &&
+                    Owner==OnlineSession->PlayerId)
+                    OnlineLeases.Add(Entry.Key);
+            }
         const TSharedPtr<FJsonObject>* Objects=nullptr;
         if (Event->TryGetObjectField(TEXT("objects"),Objects) && Objects && Objects->IsValid())
         {
@@ -92,7 +103,6 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
                 HandleOnlineEvent(StateEvent);
             }
         }
-    {
         // Late join: after credentials are accepted the server supplies all
         // active poses and resource leases. The game supplies the full save
         // from the initial-save endpoint before applying live updates.
@@ -112,6 +122,26 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
             }
         }
     }
+}
+
+void AVectraLab::CommitOnlineLease(const FString& Resource)
+{
+    if (!OnlineLeases.Contains(Resource) || !OnlineSession.IsValid() ||
+        !OnlineSession->Connected() || !Mode) return;
+    const auto& Sim=Mode->Simulation;
+    TSharedPtr<FJsonObject> State=MakeShared<FJsonObject>();
+    State->SetNumberField(TEXT("simulation_revision"),double(Sim.Revision()));
+    State->SetNumberField(TEXT("job"),double(Sim.JobIndex()));
+    State->SetNumberField(TEXT("kit"),double(int32(Sim.Kit())));
+    State->SetNumberField(TEXT("dispatch"),double(int32(Sim.Dispatch())));
+    State->SetNumberField(TEXT("cash"),double(Sim.Cash()));
+    State->SetNumberField(TEXT("chips"),double(Sim.ChipsFitted()));
+    State->SetBoolField(TEXT("carton_open"),bCartonOpen);
+    State->SetBoolField(TEXT("patio_open"),bPatioOpen);
+    State->SetBoolField(TEXT("window_open"),bWindowOpen);
+    OnlineSession->CommitAndRelease(Resource,OnlineObjectRevisions.FindRef(Resource),State);
+    // The server's commit and release are one atomic operation.
+    OnlineLeases.Remove(Resource);
 }
 
 void AVectraLab::TickOnline()
