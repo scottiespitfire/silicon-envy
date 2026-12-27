@@ -26,19 +26,33 @@ class SessionConsumer(AsyncJsonWebsocketConsumer):
         self.token = ""
         self.player_id = ""
         self.last_pose_sent = 0.0
+        self.lease_task = None
         self.authorize_deadline = asyncio.get_running_loop().call_later(
             10.0, lambda: asyncio.create_task(self.close(code=4401)) if not self.player_id else None)
         await self.accept()
 
+    async def expire_loop(self):
+        while True:
+            await asyncio.sleep(1.0)
+            try:
+                for rid in core.expire_session_locks(self.sid):
+                    await self.broadcast({"type": "lease_update", "resource": rid,
+                                          "used_by": None, "owner_name": None})
+            except core.SessionError:
+                break
+
     async def disconnect(self, code):
         self.authorize_deadline.cancel()
+        if self.lease_task is not None:
+            self.lease_task.cancel()
         if self.player_id:
             try:
-                pid = core.disconnect(self.sid, self.token)
-                await self.channel_layer.group_send(self.group, {
-                    "type": "room_message",
-                    "payload": {"type": "player_left", "player_id": pid},
-                })
+                pid, released = core.disconnect(self.sid, self.token, self.channel_name)
+                if pid:
+                    for rid in released:
+                        await self.broadcast({"type": "lease_update", "resource": rid,
+                                              "used_by": None, "owner_name": None})
+                    await self.broadcast({"type": "player_left", "player_id": pid})
             except core.SessionError:
                 pass
             await self.channel_layer.group_discard(self.group, self.channel_name)
@@ -50,13 +64,25 @@ class SessionConsumer(AsyncJsonWebsocketConsumer):
             if not self.player_id:
                 core.require(kind == "auth", "Authenticate first", 401)
                 self.token = str(content.get("token", ""))
-                self.player_id = core.online(self.sid, self.token)
+                self.player_id = core.online(self.sid, self.token, self.channel_name)
                 await self.channel_layer.group_add(self.group, self.channel_name)
+                self.lease_task = asyncio.create_task(self.expire_loop())
                 await self.send_json({"type": "snapshot", **core.snapshot(self.sid, self.token)})
                 await self.channel_layer.group_send(self.group, {
                     "type": "room_message",
                     "payload": {"type": "player_joined", "player_id": self.player_id},
                 })
+                return
+
+            core.verify_connection(self.sid, self.token, self.channel_name)
+            if kind == "set_name":
+                event = core.rename(self.sid, self.token, str(content.get("name", "")))
+                await self.broadcast(event)
+                for rid, lock in core.snapshot(self.sid, self.token)["locks"].items():
+                    if lock["owner"] == self.player_id:
+                        await self.broadcast({"type": "lease_update", "resource": rid,
+                                              "used_by": self.player_id,
+                                              "owner_name": lock["owner_name"]})
                 return
 
             if kind == "ping":
@@ -70,7 +96,8 @@ class SessionConsumer(AsyncJsonWebsocketConsumer):
                 await self.send_json(response)
                 if response["granted"]:
                     await self.broadcast({"type": "lease_update",
-                                          "resource": rid, "used_by": self.player_id})
+                                          "resource": rid, "used_by": self.player_id,
+                                          "owner_name": response["owner_name"]})
                 return
 
             if kind == "renew":
@@ -81,14 +108,17 @@ class SessionConsumer(AsyncJsonWebsocketConsumer):
             if kind == "release":
                 response = core.release(self.sid, self.token, str(content.get("resource", "")))
                 await self.broadcast({"type": "lease_update", "resource": response["resource"],
-                                      "used_by": None})
+                                      "used_by": None, "owner_name": None})
                 return
 
-            if kind == "object_state":
+            if kind == "object_state" or kind == "commit_release":
                 response = core.update_object(self.sid, self.token,
                     str(content.get("resource", "")), content.get("expected_revision", -1),
-                    content.get("state"))
+                    content.get("state"), release_after=kind == "commit_release")
                 await self.broadcast(response)
+                if response["released"]:
+                    await self.broadcast({"type": "lease_update", "resource": response["resource"],
+                                          "used_by": None, "owner_name": None})
                 return
 
             if kind == "pose":
