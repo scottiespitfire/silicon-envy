@@ -285,6 +285,7 @@ private:
     TMap<FString,FOnlineRemotePose> OnlinePoses;
     TMap<FString,TSharedPtr<struct FVisitFounder>> OnlineBodies;
     TSet<FString> OnlineLeases;
+    double NextOnlineLeaseRenew=0.;
     bool bOnlineGrantBypass=false, bOnlinePendingClaim=false, bOnlineDeferredUse=false;
     FString OnlineDeferredResource;
     void HandleOnlineEvent(const TSharedPtr<class FJsonObject>& Event);
