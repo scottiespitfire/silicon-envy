@@ -2350,8 +2350,47 @@ void AVectraLab::DrawWalk()
         Prompt.Reset();
         Status=TEXT("Partner handling this order");
     }
-    if (!Prompt.IsEmpty() && (Pressed || Continue || Sit))
+    const FString OnlineResource=Receiving ? TEXT("box:inbound") :
+        PickingUp ? TEXT("item:organizer") :
+        (Pack || Stage) ? TEXT("box:shipping") :
+        (Lift || ReturnToMat) ? TEXT("item:graphicscard") :
+        Door ? TEXT("room:patio") : Window ? TEXT("room:window") :
+        Book ? TEXT("device:courier") : FString();
+    const bool DeferredNow=bOnlineDeferredUse && OnlineDeferredResource==OnlineResource;
+    if (bOnlineDeferredUse && !DeferredNow)
     {
+        if (OnlineSession.IsValid())
+            OnlineSession->ReleaseResource(OnlineDeferredResource);
+        OnlineLeases.Remove(OnlineDeferredResource);
+        bOnlineDeferredUse=false;
+    }
+    if (!Prompt.IsEmpty() && (Pressed || Continue || Sit || DeferredNow))
+    {
+        if (OnlineSession.IsValid() && OnlineSession->Connected() &&
+            !OnlineResource.IsEmpty() && !OnlineLeases.Contains(OnlineResource))
+        {
+            if (!bOnlinePendingClaim)
+            {
+                bOnlinePendingClaim=true;
+                TWeakObjectPtr<AVectraLab> Weak(this);
+                OnlineSession->ClaimResource(OnlineResource,[Weak,OnlineResource](bool Granted)
+                {
+                    AVectraLab* HUD=Weak.Get();
+                    if (!HUD) return;
+                    HUD->bOnlinePendingClaim=false;
+                    if (!Granted)
+                    {
+                        HUD->MenuNotice=TEXT("That item is already being used.");
+                        return;
+                    }
+                    HUD->OnlineLeases.Add(OnlineResource);
+                    HUD->OnlineDeferredResource=OnlineResource;
+                    HUD->bOnlineDeferredUse=true;
+                });
+            }
+            return; // Prevent pickup/animation until exclusive server grant.
+        }
+        bOnlineDeferredUse=false;
         const unsigned Revision = Sim.Revision();
         if (Break)
         {
@@ -2431,6 +2470,20 @@ void AVectraLab::DrawWalk()
         }
         else if (Kit==EKit::AtBench) { SetView(EView::Lab); Cue(Vectra::UiInstrument); }
         SyncWorkshop();
+        if (OnlineSession.IsValid() && OnlineSession->Connected() &&
+            !OnlineResource.IsEmpty() && OnlineLeases.Contains(OnlineResource))
+        {
+            auto State=MakeShared<FJsonObject>();
+            State->SetNumberField(TEXT("simulation_revision"),int32(Sim.Revision()));
+            State->SetNumberField(TEXT("kit"),int32(Sim.Kit()));
+            State->SetNumberField(TEXT("dispatch"),int32(Sim.Dispatch()));
+            State->SetBoolField(TEXT("carton_open"),bCartonOpen);
+            State->SetBoolField(TEXT("patio_open"),bPatioOpen);
+            State->SetBoolField(TEXT("window_open"),bWindowOpen);
+            OnlineSession->UpdateObject(OnlineResource,OnlineObjectRevisions.FindRef(OnlineResource),State);
+            OnlineSession->ReleaseResource(OnlineResource);
+            OnlineLeases.Remove(OnlineResource);
+        }
         return;
     }
 
