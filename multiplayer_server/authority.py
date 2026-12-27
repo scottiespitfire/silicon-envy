@@ -452,4 +452,32 @@ def archive_unconfirmed(sid):
         return {"archived": True}
 
 
+def sweep():
+    """Expire abandoned partial uploads and close saves that were never acknowledged."""
+    with GUARD:
+        now = time.time()
+        for sid, session in list(SESSIONS.items()):
+            if (session["status"] == "closing" and session["exit_started"] and
+                    now - session["exit_started"] > 30 * 60):
+                archive_unconfirmed(sid)
+        for uid, record in list(UPLOADS.items()):
+            if time.monotonic() - record["started"] > 15 * 60:
+                UPLOADS.pop(uid, None)
+                (ROOT / "uploads" / (uid + ".part")).unlink(missing_ok=True)
+        prune_failed()
+
+
+def _janitor():
+    while True:
+        time.sleep(60)
+        try:
+            sweep()
+        except Exception:
+            # One failed cleanup pass must never terminate the service janitor.
+            import logging
+            logging.exception("Silicon Envy session cleanup failed")
+
+
 load()
+if os.environ.get("ENVY_ENABLE_JANITOR", "1") == "1":
+    threading.Thread(target=_janitor, name="envy-session-janitor", daemon=True).start()
