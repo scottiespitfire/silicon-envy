@@ -241,6 +241,16 @@ def join(sid, code, ip="unknown"):
                 "save_sha256": session["save_sha"]}
 
 
+def join_by_code(code, ip="unknown"):
+    with GUARD:
+        matches = [s["id"] for s in SESSIONS.values()
+                   if s["status"] == "running" and
+                   hmac.compare_digest(s["code"], str(code).upper())]
+        # Avoid disclosing whether a particular code exists.
+        require(bool(matches), "Invalid invite code", 403)
+        return join(matches[0], code, ip)
+
+
 def snapshot(sid, token):
     with GUARD:
         session, pid = authenticate(sid, token)
