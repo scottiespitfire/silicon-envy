@@ -2362,11 +2362,18 @@ void AVectraLab::DrawWalk()
         Status=TEXT("Connection lost. Interactions paused.");
         return;
     }
-    if (OnlineSession.IsValid() && OnlineSession->Connected() &&
-        !OnlineResource.IsEmpty() && !OnlineLeases.Contains(OnlineResource))
+    if (OnlineSession.IsValid() && OnlineSession->Connected())
     {
-        const FString Name=OnlineSession->OccupantName(OnlineResource);
-        if (!Name.IsEmpty()) Status=Name+TEXT(" is currently using this.");
+        const FString Station=UsePC ? TEXT("computer:office") :
+            (UseBench || UseMonitor) ? TEXT("bench:main") : FString();
+        for (const FString& Resource : {OnlineResource,Station})
+        {
+            if (!Resource.IsEmpty() && !OnlineLeases.Contains(Resource))
+            {
+                const FString Name=OnlineSession->OccupantName(Resource);
+                if (!Name.IsEmpty()) Status=Name+TEXT(" is currently using this.");
+            }
+        }
     }
     TArray<FString> Completed;
     for (const FString& Held:OnlineLeases)
