@@ -161,6 +161,74 @@ class AuthorityTests(unittest.TestCase):
         self.assertNotIn(host["session_id"], self.store.SESSIONS)
         self.assertEqual(len(list((Path(self.temp.name) / "failed").glob("*.bin"))), 1)
 
+    def test_name_is_visible_in_locked_object_and_late_join_snapshot(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        self.store.rename(sid, host["token"], "Alice")
+        bob = self.store.join(sid, host["invite_code"], name="Bob")
+        granted = self.store.grant(sid, host["token"], "computer:office", "alice-claim-01")
+        self.assertEqual(granted["owner_name"], "Alice")
+        blocked = self.store.grant(sid, bob["token"], "computer:office", "bob-claim-0001")
+        self.assertFalse(blocked["granted"])
+        self.assertEqual(blocked["owner_name"], "Alice")
+        snap = self.store.snapshot(sid, bob["token"])
+        self.assertEqual(snap["locks"]["computer:office"]["owner_name"], "Alice")
+        self.assertEqual(snap["players"][host["player_id"]]["name"], "Alice")
+        self.assertNotIn("token_hash", str(snap["players"]))
+
+    def test_atomic_commit_release_updates_state_before_next_lease(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        bob = self.store.join(sid, host["invite_code"], name="Bob")
+        self.store.grant(sid, host["token"], "bench:main", "alice-claim-01")
+        committed = self.store.update_object(sid, host["token"], "bench:main", 0,
+                                             {"gpu": "ready"}, release_after=True)
+        self.assertTrue(committed["released"])
+        self.assertNotIn("bench:main", self.store.snapshot(sid, bob["token"])["locks"])
+        self.assertEqual(self.store.snapshot(sid, bob["token"])["objects"]["bench:main"]["state"]["gpu"], "ready")
+        self.assertTrue(self.store.grant(sid, bob["token"], "bench:main", "bob-claim-0001")["granted"])
+        with self.assertRaises(self.store.SessionError):
+            self.store.update_object(sid, host["token"], "bench:main", 1, {"gpu": "duplicate"})
+
+    def test_disconnect_reports_released_resources(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        self.store.online(sid, host["token"], "socket-1")
+        self.store.grant(sid, host["token"], "box:inbound:1", "alice-claim-01")
+        pid, releases = self.store.disconnect(sid, host["token"], "socket-1")
+        self.assertEqual(pid, host["player_id"])
+        self.assertEqual(releases, ["box:inbound:1"])
+        self.assertFalse(self.store.snapshot(sid, host["token"])["locks"])
+
+    def test_stale_disconnect_cannot_release_new_connection_lock(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        self.store.online(sid, host["token"], "socket-1")
+        self.store.grant(sid, host["token"], "computer:office", "alice-claim-01")
+        self.store.online(sid, host["token"], "socket-2")
+        self.assertEqual(self.store.disconnect(sid, host["token"], "socket-1"), (None, []))
+        self.assertIn("computer:office", self.store.snapshot(sid, host["token"])["locks"])
+        with self.assertRaises(self.store.SessionError):
+            self.store.verify_connection(sid, host["token"], "socket-1")
+        self.store.verify_connection(sid, host["token"], "socket-2")
+
+    def test_lease_expiration_releases_orphaned_device(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        bob = self.store.join(sid, host["invite_code"], name="Bob")
+        self.store.grant(sid, host["token"], "box:shipping:0", "alice-claim-01")
+        self.store.SESSIONS[sid]["locks"]["box:shipping:0"]["until"] = 0
+        self.assertEqual(self.store.expire_session_locks(sid), ["box:shipping:0"])
+        self.assertTrue(self.store.grant(sid, bob["token"], "box:shipping:0", "bob-claim-0001")["granted"])
+
+    def test_name_changes_update_existing_lock_owner(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        self.store.grant(sid, host["token"], "bench:main", "alice-claim-01")
+        event = self.store.rename(sid, host["token"], "Charlie")
+        self.assertEqual(event["name"], "Charlie")
+        self.assertEqual(self.store.snapshot(sid, host["token"])["locks"]["bench:main"]["owner_name"], "Charlie")
+
     def test_restart_drops_ephemeral_leases_preserves_save(self):
         host, _ = self.create()
         self.store.grant(host["session_id"], host["token"], "bench:one", "req-12345678")
