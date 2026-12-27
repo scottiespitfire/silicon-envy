@@ -900,6 +900,11 @@ namespace
             Part(Ink,{-38,208,77},{42,12,22});
             auto* Fronts=Finish({.53f,.48f,.39f},{.Roughness=.58f,.Detail=.27f});
             Fronts->ComponentTags.Add(TEXT("HomeCabinets"));
+            // The hand-painted end panel returns to the backsplash. Hide the
+            // open carcass edge above the recessed kick and stop at the slab.
+            Doors.Housing({21.11,187.1,48.85},{1.46,53.52,78.18},.28);
+            Doors.Housing({-69.58,161.08,48.85},{.47,2.17,78.22},.15);
+            Doors.Housing({-24.5,161.78,87.61},{89.75,1.44,.68},.18);
             for(int I=0;I<3;++I)
             {
                 if(I==0) continue; // Leave the left bay open for the drinks fridge.

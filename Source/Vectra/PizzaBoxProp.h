@@ -25,6 +25,49 @@ namespace Vectra
         FVector PlacedPos = {-192., -164., .2};
         float PlacedYaw = -16.f;
 
+        // The save stores an apartment-space pose. Recover the local frame
+        // from the supporting surface on load so moving the desk carries dinner.
+        enum class ESupport : uint8 { Fixed, Desk, Console };
+        ESupport Support=ESupport::Fixed;
+        FVector SupportPoint{};
+        double SupportAngle=0.;
+
+        bool PrinterConflict46(double X,double Y) const
+        {
+            return Support==ESupport::Desk && FMath::Abs(X-SupportPoint.X)<36. && FMath::Abs(Y-SupportPoint.Y)<40.;
+        }
+
+        void AtDoor()
+        {
+            Support=ESupport::Fixed;
+            PlacedPos={-192.,-164.,.2};
+            PlacedYaw=-16.f;
+            LidOpen=0.f;
+        }
+
+        void BindSurface(const FTransform& Desk,const FTransform& Stand)
+        {
+            Support=ESupport::Fixed;
+            const FVector D=Desk.InverseTransformPosition(PlacedPos);
+            const FVector C=Stand.InverseTransformPosition(PlacedPos);
+            if(FMath::Abs(D.Z-75.2)<.05 && FMath::Abs(D.X)<=40. && FMath::Abs(D.Y)<=90.)
+                Support=ESupport::Desk;
+            else if(FMath::Abs(C.Z-78.1)<.05 && FMath::Abs(C.X+43.)<=76. && FMath::Abs(C.Y+200.)<=15.)
+                Support=ESupport::Console;
+            if(Support==ESupport::Fixed) return;
+            const auto& Parent=Support==ESupport::Desk ? Desk : Stand;
+            SupportPoint=Parent.InverseTransformPosition(PlacedPos);
+            SupportAngle=PlacedYaw-Parent.Rotator().Yaw;
+        }
+
+        FVector LocationOn(const FTransform& Desk,const FTransform& Stand,float& OutYaw) const
+        {
+            if(Support==ESupport::Fixed) { OutYaw=PlacedYaw; return PlacedPos; }
+            const auto& Parent=Support==ESupport::Desk ? Desk : Stand;
+            OutYaw=float(FRotator::NormalizeAxis(Parent.Rotator().Yaw+SupportAngle));
+            return Parent.TransformPosition(SupportPoint);
+        }
+
         void Build(AActor* Office, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint)
         {
             if (!Office || !Office->GetWorld() || !Cube || !Cylinder || !Paint) return;
@@ -415,7 +458,7 @@ namespace Vectra
                 Actor->SetActorRelativeRotation(FRotator(0.f, PlacedYaw, 0.f));
             }
 
-            const float TargetLid = (PizzaState == 4 || PizzaState == 5) ? -102.f : 0.f;
+            const float TargetLid = (PizzaState == 4 || PizzaState == 5) ? 102.f : 0.f;
             LidOpen = bReducedMotion ? TargetLid : FMath::FInterpConstantTo(LidOpen, TargetLid, FMath::Max(Delta, 0.f), 260.f);
             if (Lid) Lid->SetRelativeRotation(FRotator(LidOpen, 0.f, 0.f));
 
@@ -431,11 +474,13 @@ namespace Vectra
         bool Aim(FVector LocalEye, FVector Dir, uint8 PizzaState) const
         {
             if (PizzaState != 2 && PizzaState != 4 && PizzaState != 5) return false;
-            const FVector Target = PlacedPos + FVector(0., 0., 2.2);
-            const FVector To = Target - LocalEye;
-            const double Along = To.Dot(Dir);
-            if (Along <= 0. || Along > 240.) return false;
-            return (To - Dir * Along).SizeSquared() < 26. * 26.;
+            // Intersect the tray itself. A sphere can steal an adjacent
+            // monitor's prompt when the player is looking over the pizza.
+            if(Dir.Z>=-.001) return false;
+            const double T=(PlacedPos.Z+(PizzaState==2 ? 4.5 : 2.2)-LocalEye.Z)/Dir.Z;
+            if(T<=0. || T>240.) return false;
+            const FVector Hit=FRotator(0.,PlacedYaw,0.).UnrotateVector(LocalEye+Dir*T-PlacedPos);
+            return FMath::Abs(Hit.X)<=17. && FMath::Abs(Hit.Y)<=17.;
         }
     };
 }

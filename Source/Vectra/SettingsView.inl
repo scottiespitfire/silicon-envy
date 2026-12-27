@@ -250,8 +250,19 @@ if (bSettings)
             StopAudioPreview();
             bSettingsAudio=false;
         }
-        ShellUI.Body(TEXT("Up / Down selects a level. Left / Right adjusts by 5%. Hold Shift for 1%. Home sets 0% and End sets 100%."),
-                     273,658,19,StudioMuted,0,1040);
+        ShellUI.Body(TEXT("Up / Down selects a level. Left / Right adjusts by 5%. Shift for 1%. Home / End for 0 / 100%."),
+                     273,658,18,StudioMuted,0,1040);
+        const bool ToneHot46=Over(262,708,380,58);
+        if(AudioDrag==INDEX_NONE && (Pressed(EKeys::T) || (ToneHot46 && Click)))
+        {
+            bRoomTone46=!bRoomTone46;
+            SavePreferences();
+        }
+        if(ToneHot46) Round(262,708,380,58,6,Raised);
+        Keycap(276,722,34,TEXT("T"),ToneHot46);
+        ShellUI.Type(TEXT("Room tone"),326,737,20,StudioWhite,600);
+        ShellUI.Type(bRoomTone46 ? TEXT("On") : TEXT("Off"),618,737,19,bRoomTone46 ? StudioLime : StudioMuted,600,1);
+        ShellUI.Body(TEXT("Keeps weather, fans and appliances audible."),663,737,17,StudioMuted,0,438);
         return;
     }
 

@@ -18,14 +18,26 @@ import Vectra
 
 ROOT = Vectra.ROOT
 REPLAYS = [(name, name, SIZES[0]) for name in Vectra.STAGES38] + [
-    (name+"4k", name, SIZES[1]) for name in ("tim", "approval", "offers", "tuned")
+    (name+"4k", name, SIZES[1]) for name in ("mat", "tim", "approval", "offers", "tuned")
 ]
 ENGINEERING39 = {
-    "fault": ("hold_probe resume_probe bad_bank", "BadBank"),
-    "approval": ("reply installation frame_study award_reloaded collection", "EliReply EliSetup EliWall"),
-    "offers": ("new_bids enthusiast", "Buyers"),
-    "tuned": ("thermal memory fan_uv stress comparison", "Thermal Memory FanCurve Stress"),
+    "fault": ("sensor_only relay_help hold_probe resume_probe bad_bank", "BadBank"),
+    "approval": ("reply history installation photo_only both_extras frame_study award_reloaded collection service first_path design_link patent capital_locked graduate qualifier hire garage aisle staff_desk home stock_quote delegated line_reload owner_release dispatch paid_once market pair_terms path_link cart_blocked style_saved cart_open save_escape refit stock_visible wage_quote assembly_live test_live style_reload return_claim return_pick return_inspect return_fixed", "EliReply EliSetup EliWall"),
+    "offers": ("new_bids enthusiast declined contact", "Buyers"),
+    "tuned": ("thermal memory fan_uv stress comparison restore_profile", "Thermal Memory FanCurve Stress"),
 }
+
+
+MANUAL46 = ("stationary cancelled half_sweep reverse_sweep tray_to_board tray_to_board tray_to_board "
+            "undo_protected wand_parked undo_one_chip tray_to_board zoom_rotate miss first_manual first_released "
+            "middle_manual middle_released last_green_held held_over_empty last_burn_held released_damage "
+            "isolate_last rework_manual clean_rework").split()
+
+
+def verify_pointer46(label, log):
+    markers = re.findall(r"QA38 manual46 (\w+) ok=(\d+)\b", log)
+    require(markers == [(key, "1") for key in MANUAL46] and log.count("VECTRA_MANUAL46_PASS") == 1,
+            f"{label} incomplete manual bench route {markers}")
 
 
 def stroke(log):
@@ -83,6 +95,21 @@ def replays(folder):
                 frame = saved / (tag + "39.png")
                 require(frame.resolve() == frame and Vectra.png_resolution(frame) == tuple(map(int, size.split("x"))),
                         f"{label} missing or incorrectly sized {tag}")
+        if name=="mat":
+            verify_pointer46(label,log)
+        if name=="fault":
+            for shot in ("Symptom46", "Advice46"):
+                image=saved/(shot+".png")
+                require(image.resolve()==image and Vectra.png_resolution(image)==tuple(map(int,size.split("x"))),
+                        f"{label} missing or incorrectly sized {shot}")
+        if name=="approval":
+            for shot in ("PhotoOnly46","Service41","FirstPath45","Research42","Expansion43","Fixture43","Lease44","Garage44","Team44","Factory45","Revenue45","Valuation45","Path45","Setup45","Inventory45","Work45","Probe45","Return45"):
+                image=saved/(shot+".png")
+                require(image.resolve()==image and Vectra.png_resolution(image)==tuple(map(int,size.split("x"))),
+                        f"{label} missing or incorrectly sized {shot}")
+        if name == "power":
+            require("QA41 exposed=1 confirm=1 cash=461 ok=1" in log and "QA41 replaced=1 cash=443" in log,
+                    "no verified regulator quote and repair")
         if name == "tim":
             print(size, stroke(log), flush=True)
             motion = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "Tools/MotionCheck.py"),
@@ -125,6 +152,17 @@ def check_mix(folder, text, archive):
     require(0 < local.stat().st_size < 9000000, "wrong archived audio length")
     buf = io.StringIO()
     with redirect_stdout(buf):
+        # Pre-R1 archives did not capture a separate outdoor recording.
+        steps = local.with_name("Footsteps40.wav")
+        if archive or steps.exists() or "Wood steps: peak" in text:
+            require(steps.resolve()==steps, "redirected footstep evidence")
+            if archive:
+                raw = source.with_name(steps.name)
+                require(raw.resolve()==raw and 0<raw.stat().st_size<3100000, "invalid footstep capture")
+                with steps.open("xb") as out:
+                    out.write(raw.read_bytes())
+            require(0<steps.stat().st_size<3100000, "wrong archived footsteps")
+            Vectra.verify_steps40(folder)
         Vectra.verify_mix(folder)
     require(text.splitlines()[1:-1] == buf.getvalue().replace(str(local), str(source)).splitlines(),
             "audio readings differ from the recording")
@@ -181,6 +219,9 @@ def run(folder):
         print(label, flush=True)
         env = os.environ.copy()
         env.pop("VECTRA_POWER37", None)
+        env.pop("VECTRA_MANUAL46", None)
+        if label in ("mat", "mat4k"):
+            env["VECTRA_MANUAL46"] = "1"
         if label == "power11":
             env["VECTRA_POWER37"] = "1"
         target = folder / (label + ".txt")

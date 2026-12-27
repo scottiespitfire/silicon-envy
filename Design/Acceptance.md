@@ -23,6 +23,37 @@ Use `--uhd` in place of `--res 1920x1080` for a 4K replay. A restore verifies a 
 | stencil, memory, cables, benchmark | Nora empty mat, reflowed chips, screwed cooler, stock result |
 | tuned, tim | Paid challenge, thermal and memory probes, fan edit, 30-second stress and comparison, then repaired board ready for fresh pads and a paste stroke |
 
+### Player Agency and Immersion, 0.21.46
+
+The serial suite enables the pointer test on both mat replays. For a single check set `$env:VECTRA_MANUAL46='1'`, run the mat restore with the matching recording and remove the variable afterwards. Require the manual pass and the restore pass. Verify a still stencil makes no progress, a sweep works, empty space stays cold, the final chip can burn independently and the repair works. Backspace puts the tool away before U. The Enter assist remains available.
+
+At the desk compare the requested board with the cart and confirm when the buyer locks. Look for a single sender in Mail. With a failed tune, try L on Relay for advice and compare the automatic stability result with the packing decision and the customer reply. Check the last history row by mouse and the pinned run by keyboard. Confirm repeat runs do not pay the same challenge twice. W frames the customer photo in Album. Check A and S separately for additional panels and restore a saved choice.
+
+Run `acoustics` for isolated room, fan, wind, rain and stopped playback, `graphics` for the room tone setting and `starter --drop` for pizza, printer and PC focus. Use the same workspace, build and quality flags as above. Listen to room tone with and without T in Audio settings at a fixed level. Compare game-only and Discord separately. Offscreen checks cannot establish that a new player understood the objective or identified a sound.
+
+### Solo business checks, 0.21.41 through 0.21.45
+
+The power replay injects a damaged regulator in an isolated save and verifies exposure, tool hold, confirmation and a single $18 charge. The approval replay opens Service, releases a revision and tests an early purchase lock. It then accelerates a separate company to five approvals using simulation commands. It buys the rig, leases the garage, hires Sam, enters the aisle on foot and repositions for two interaction checks. Production buys a kit, pays Sam, reloads, advances the test clock and waits for shipping approval before collecting once. Inspect Revenue45.png for the $149 receipt, $105 materials, $12 wage and $32 profit. The original restored slot must stay byte-identical.
+
+Use P on the desktop for Company Path. Check FirstPath45 and Path45 at both resolutions. After the first approval, Y opens the design comparison without drafting. After the lease and first sale, the Cedar quote should show $926 up front, $264 self-funded profit, $214 funded profit and a $50 financing fee. Y opens the missing $165 reflow station for review with $997 unchanged. Enter remains the separate customer action.
+
+The R1 continuation checks the valuation page and uses the actual garage inputs to reject an occupied trolley position, cancel, apply a different setup and reload the saved finish. It forces the pending-save UI state, checks that Escape leaves the player on the garage floor, then buys a reflow station without leaving the property. It tests two stocked kits, the $24 wage quote, visible assembly and probe change, and a reload at $598. A separate high-temperature customer fixture in memory drives E at the shelf, E at the bench, guided repair, release and confirmation. One $12 debit and a valid repaired snapshot are required. This tests the pending-save UI in isolation from the file rejection fixtures. It does not induce a storage failure.
+
+After a fresh stage recording, run the dedicated audio pass separately. In PowerShell use the following commands with that recording's ID. This profile records the UE mixer at a fixed 30 Hz simulation clock and runs a separate test of the assembly contacts, fan, mute and restart. The regular 45 Hz replays are silent.
+
+~~~powershell
+$env:VECTRA_GARAGE_MIX45='1'
+try {
+    python -I -B Tools/Vectra.py craft --resume-stage approval --stage-run Run-EXAMPLE --res 1920x1080 --workspace --no-build --preset quality
+} finally {
+    Remove-Item Env:VECTRA_GARAGE_MIX45
+}
+~~~
+
+FounderToGarage45Test uses a continuously running new company for each of four research choices with owner and technician labor. It buys the eight starting tools, qualifies five designs, adds the reflow station, leases the garage and settles two lots. Only a separate scratch instance is restored during this check. The route assumes successful clean builds and advances simulation time between actions. It does not cover free navigation or every optional expense.
+
+Use the native service and factory tests for returns, stale requests, owner-run batches, wages, protected cash and repeated buyers across a research release. Human review still covers the uninterrupted progression from a new company, free walking, workstation reach and physical input.
+
 ## Milestone checks
 
 When the project version changes, match the title in Play-VectraReal.cmd, then run `.\Tools\CheckLauncher.ps1 -Sync` on the studio PC. The launcher check below is read-only. The art registry check requires a local inventory generated with `python -I -B Tools/Materials/AuditArt.py` on the same workstation. This writes the ignored Design/LocalOnly/ArtInventory.csv file. The earlier public inventory is historical. Contributors without the studio's audio banks can run the [source checkout tests](../REPOSITORY.md) independently.
@@ -41,6 +72,6 @@ python -I -B Tools/Workflow.py --run --strict-fps
 
 The final command runs the offscreen suite serially on a current editor module. It prints a new local folder under Saved. To check existing evidence without relaunching, use `python -I -B Tools/Workflow.py Saved/Workflow38 --strict-fps` with the desired batch folder. Keep the referenced Run directories and that folder together. If verification fails, retain the evidence, correct the cause and rerun the affected checks. Never reuse partial captures as proof.
 
-The suite requires two native Quality routes with 57 ordered checks each, a sealed 18-stage recording, 22 distinct replays, two TIM traces and motion sequences, two initial paths, save/reload, audio and a recomputed 4K monitor profile. Missing or inconsistent evidence exits 2. A missed 100 FPS average exits 1 with strict mode. Without strict mode it is reported separately. A motion review flag requires inspection. Successful automation leaves human approval pending. Check the real desktop shortcut, contact and sound by hand before declaring those reviewed.
+The suite requires two native Quality routes with 57 ordered checks each, a sealed 18-stage recording, 23 distinct replays, two TIM traces and motion sequences, two initial paths, save/reload, audio and a recomputed 4K monitor profile. Missing or inconsistent evidence exits 2. A missed 100 FPS average exits 1 with strict mode. Without strict mode it is reported separately. A motion review flag requires inspection. Successful automation leaves human approval pending. Check the real desktop shortcut, contact and sound by hand before declaring those reviewed.
 
 Expected game states are explicit in Tools/Acceptance.py. Review intended economy or progression changes against the design before updating those expectations. Keep new functional checks and a case that should fail. Run additional affected routes for changed features, including accessibility, graphics, alternate settings or spatial sound as applicable.

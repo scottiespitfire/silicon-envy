@@ -37,10 +37,10 @@ if (Confirmation!=EPrompt::None)
     Round(771,493,333,62,7,ConfirmHot ? White : (Discard || Replacing) ? FLinearColor(1.f,.56f,.26f) : StudioLime);
     Dialog.Type(TEXT("Cancel"),626,524,24,StudioWhite,600,.5f);
     Dialog.Type(Action,937,524,24,StudioInk,600,.5f,301);
-    if (Failed)
+    if (Failed || (Playing && !Discard && !Replacing))
     {
         const bool LeaveHot=Over(497,555,607,44);
-        Text(TEXT("Leave without saving..."),800,567,21,LeaveHot?White:MutedUI,.5f,true);
+        Text(TEXT("Leave without another save..."),800,567,21,LeaveHot?White:MutedUI,.5f,true);
         if (Click && LeaveHot) { Ask(Quit ? EPrompt::DiscardExit : EPrompt::DiscardMenu); return; }
     }
     if (Click && CancelHot) Ask(EPrompt::None);
@@ -147,19 +147,23 @@ if (bTitle && !bSettings)
     {
         const auto& State=Save.State;
         const auto& Delivery=Save.Work.Delivery;
+        const int Job40=State.Tier+(State.Campaign==2 ? Vectra::StarterCount : 0);
+        const int Buyer40=State.Product.Cards[Job40].Buyer;
+        const FString Customer40=Buyer40 ? FString(UTF8_TO_TCHAR(Vectra::FEdition::Contact(Buyer40))) :
+            State.Campaign==1 ? (State.Tier==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Northline");
         if (Delivery.Held) return TEXT("Place the boxed equipment");
         if (Delivery.Ready(State.History.Elapsed)) return TEXT("Equipment at the door");
         if(Save.Work.Landing) return TEXT("Unlock apartment 3B");
         if (Delivery.Mask) return TEXT("Equipment in transit");
         if (State.Campaign==1 && State.Tier==0 && !State.Equipment.Mask && !(Save.ReadMail&1) &&
-            Save.Work.MoveInBits!=0x7F) return TEXT("Moving day, PC ready");
+            Save.Work.MoveInBits!=0x7F) return TEXT("3B   /   Check PC Mail");
         if (!State.Equipment.BuildReady())
             return (Save.ReadMail&1) ? TEXT("Set up in Workshop") : TEXT("Open Mail on the home PC");
         if (State.Pairs.Active>=0) return State.Pairs.Ready(State.History.Elapsed) ? TEXT("Pair ready for pickup") : TEXT("In production");
         if (State.Pairs.Completed()>=State.Pairs.MaxOrders) return TEXT("All pairs shipped");
         if (State.Pairs.Completed()) return TEXT("Review buyer offers");
         if (State.Dispatch==EDispatch::Collected)
-            return State.Campaign==1 ? (State.Tier==0 ? TEXT("Eli paid") : TEXT("Nora paid")) : TEXT("Northline paid");
+            return Customer40+TEXT(" paid");
         if (State.Dispatch==EDispatch::Scheduled) return TEXT("Pickup scheduled");
         if (State.Dispatch==EDispatch::Staged) return TEXT("Book a courier");
         if (State.Dispatch==EDispatch::Labelled) return TEXT("Parcel in hand");
@@ -174,7 +178,7 @@ if (bTitle && !bSettings)
         if (State.Kit==EKit::Delivered) return TEXT("Parts delivered");
         if (State.Kit==EKit::Stored || State.Kit==EKit::Carried) return TEXT("Ready to build");
         for(int N : State.Cart) if (N) return TEXT("Shopping for parts");
-        if (State.Campaign==1) return State.Tier==0 ? TEXT("Eli's 4 GB build") : TEXT("Nora's 8 GB build");
+        if (State.Campaign==1 || Buyer40) return Customer40+TEXT("   /   Draft");
         return TEXT("Apartment");
     };
 
@@ -214,7 +218,7 @@ if (bTitle && !bSettings)
             else if (Pick)
             {
                 Menu.Type(TEXT("Empty slot"),146,Y+29,23,StudioBody);
-                Menu.Body(TEXT("Move into Cherry Hill Flats"),146,Y+63,21,StudioMuted,0,410);
+                Menu.Body(TEXT("Cherry Hill Flats   /   Apartment 3B"),146,Y+63,21,StudioMuted,0,410);
             }
             else Menu.Type(TEXT("Empty slot"),146,Y+46,23,StudioBody);
         }
@@ -226,7 +230,7 @@ if (bTitle && !bSettings)
               SlotStatus[SelectedSlot]==ESaveStatus::Recovered ? TEXT("LOAD BACKUP") : TEXT("CONTINUE"),93,675,27,StudioInk,700);
         Menu.Arrow(540,675,StudioInk,12);
         if(Replacement || !MenuNotice.IsEmpty()) Menu.Body(MenuNotice.IsEmpty()?FString(TEXT("Confirm before replacing this company.")):MenuNotice,66,752,22,WarnAmber,0,514);
-        else if(Fresh) Menu.Body(TEXT("Unpack anytime. Your PC is ready now."),66,752,22,StudioMuted,0,514);
+        else if(Fresh) Menu.Body(TEXT("Choose a perk and how to furnish 3B."),66,752,22,StudioMuted,0,514);
         Menu.Rect(66,795,514,1,StudioRule);
         const bool BackHot=Here(66,800,190,68);
         Menu.Type(TEXT("ESC   BACK"),66,835,20,BackHot?StudioLime:StudioBody);
@@ -270,10 +274,10 @@ if (bTitle && !bSettings)
     {
         Menu.Type(TEXT("YOUR APARTMENT"),66,382,16,StudioMuted,600);
         Menu.Type(TEXT("YOUR COMPANY"),335,382,16,StudioMuted,600);
-        Menu.Type(TEXT("CHERRY HILL FLATS"),66,416,20,StudioWhite,600,0,250);
+        Menu.Type(TEXT("CHERRY HILL  /  3B"),66,416,20,StudioWhite,600,0,250);
         Menu.Type(TEXT("YOU NAME IT"),335,416,20,StudioWhite,600,0,245);
         Menu.Body(TEXT("Unpack at your own pace. Your PC is ready."),66,456,21,StudioBody,0,513);
-        Menu.Body(TEXT("Open Mail to meet your first customer."),66,483,21,StudioMuted,0,513);
+        Menu.Body(TEXT("Open Mail on the PC for Eli's first order."),66,483,21,StudioMuted,0,513);
     }
     // Order, positions and focus are shared for mouse and keyboard.
     enum class EMenuAction : uint8 { Resume, New, Saves, Options, Exit };
@@ -338,10 +342,13 @@ if (bTitle && !bSettings)
         FString Value;
         if (GConfig) GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"),
             TEXT("ProjectVersion"),Value,GGameIni);
+        FString Revision;
+        if (GConfig && GConfig->GetString(TEXT("SiliconEnvy.Build"),TEXT("Revision"),Revision,GGameIni) && !Revision.IsEmpty())
+            Value+=TEXT(" ")+Revision;
         return Value;
     }();
-    if (Returning) Menu.Body(TEXT("Cherry Hill, Maryland"),275,839,19,Quiet,0,209);
-    if (!MenuVersion.IsEmpty()) Menu.Type(MenuVersion,580,839,19,Quiet,500,1.f,86);
+    if (Returning) Menu.Body(TEXT("Cherry Hill, Maryland"),267,839,19,Quiet,0,190);
+    if (!MenuVersion.IsEmpty()) Menu.Type(MenuVersion,580,839,19,Quiet,500,1.f,118);
     if (!MenuNotice.IsEmpty()) Menu.Body(MenuNotice,66,311,21,WarnAmber,0,514);
     if(BackKey) { Ask(EPrompt::Exit); return; }
     if(Submit || ActionClick)

@@ -23,6 +23,9 @@ public:
     bool bCourtAccess = false;
     bool bHoldingBall = false;
     bool bUsingCamera=false, bInAlbum=false;
+    bool bGarage44=false;
+    uint8 GarageCart45=0;
+    static FVector GarageOrigin44() {return FVector(5000.,0.,2000.);}
     bool bVisitControlled=false;
     FVector2D VisitIntent=FVector2D::ZeroVector;
     bool bHasBench=true;

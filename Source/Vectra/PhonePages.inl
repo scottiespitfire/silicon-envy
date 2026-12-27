@@ -1,6 +1,6 @@
 // SPhoneScreen::OnPaint, with the existing Slate drawing primitives.
 const auto Section=[&](const FString& Name,float Y,FLinearColor Tint){
-    Text(Name,23,Y,13,Tint,true,false,314);
+    Text(Name,23,Y,15,Tint,true,false,314);
 };
 const auto PairButtons=[&](const TCHAR* Prev,const TCHAR* Next,bool Before,bool After){
     Box(18,550,158,48,Before ? CardBg : Panel,1);
@@ -10,8 +10,8 @@ const auto PairButtons=[&](const TCHAR* Prev,const TCHAR* Next,bool Before,bool 
 };
 const auto Reminder=[&](float Y,const FString& Caption,const FString& Detail){
     Box(18,Y,324,78,CardBg,1);
-    Text(Caption,32,Y+7,12,Lime,true,false,294);
-    BodyLines(Detail,32,Y+28,292,2,White,14);
+    Text(Caption,32,Y+5,14,Lime,true,false,294);
+    BodyLines(Detail,32,Y+27,292,2,White,15);
 };
 if (Current.App==1)
 {
@@ -19,9 +19,9 @@ if (Current.App==1)
     {
         Section(TEXT("ELI   /   FRIDAY GAME NIGHT"),128,Lime);
         Box(18,160,312,118,CardBg,1);
-        BodyLines(Current.EliMessage+TEXT(" My 2 GB card can't keep up. No spare power cable."),32,170,284,4,White);
-        Text(Current.Subject,22,292,15,White,true,false,318);
-        Text(TEXT("75 W slot   /   Test with Relay"),22,322,14,Body,false,false,318);
+        BodyLines(Current.EliMessage+TEXT(" My 2 GB card struggles. No spare cable."),32,166,284,4,White,16);
+        Text(Current.Subject,22,288,17,White,true,false,318);
+        Text(TEXT("VX 10   /   75 W slot   /   Relay"),22,319,15,Body,false,false,318);
         const TCHAR* Replies[]={TEXT("I'll build it. Count me in."),TEXT("Can I test the fit first?")};
         if (!Current.Reply)
         {
@@ -33,7 +33,7 @@ if (Current.App==1)
                 Box(18,Y,324,50,Picked ? Lime : CardBg,1);
                 Text(Replies[I],180,Y+12,15,Picked ? Ink : White,true,true,301);
             }
-            Text(TEXT("Arrows choose   /   Enter sends"),180,499,13,Body,true,true,314);
+            Text(TEXT("Arrows choose   /   Enter sends"),180,499,15,Body,true,true,314);
         }
         else
         {
@@ -43,29 +43,30 @@ if (Current.App==1)
             BodyLines(Current.Reply==1 ? TEXT("I'll save you a spot on the team. The details are in your email.") :
                 TEXT("Sure. There's room for two slots. Please check the power draw too."),31,435,277,3,White,14);
         }
-        Text(TEXT("Full request in Mail on your PC"),180,554,15,White,true,true,310);
+        Text(TEXT("NEXT STEP"),24,538,15,Lime,true,false,310);
+        BodyLines(Current.NextStep,24,565,312,2,Body,15);
     }
     else
     {
         Section(TEXT("PC MAIL"),128,Lime);
         Box(18,156,324,101,CardBg,1);
         Text(Current.Sender,32,166,19,White,true,false,288);
-        BodyLines(Current.Subject,32,202,288,2,Body,14);
+        BodyLines(Current.Subject,32,198,288,2,Body,16);
         Reminder(271,TEXT("NOW"),Current.NextStep);
         if (Current.EliDone)
         {
-            Section(TEXT("ELI   /   GAME NIGHT"),373,Lime);
+            Section(TEXT("ELI   /   AFTER GAME NIGHT"),365,Lime);
             if(Current.Reply)
             {
                 Box(48,402,294,47,CardSel,1);
                 Text(Current.Reply==1 ? TEXT("I'll build it. Count me in.") : TEXT("Can I test the fit first?"),
                     195,412,15,Lime,true,true,275);
             }
-            Box(18,465,294,83,CardBg,1);
-            BodyLines(TEXT("Made it through the whole match! I gave Nora your name."),32,475,265,3,White,14);
+            Box(18,462,324,131,CardBg,1);
+            BodyLines(Current.EliMessage,32,472,296,5,White,15);
         }
     }
-    if (Current.Guided && Current.Feedback.IsEmpty()) Text(TEXT("9   Ren Lee's welcome and lease"),180,615,13,Body,true,true,314);
+    if (Current.Guided && Current.Feedback.IsEmpty()) Text(TEXT("9   Apartment 3B lease"),180,615,15,Body,true,true,314);
 }
 else if (Current.App==2)
 {

@@ -31,6 +31,7 @@ namespace Vectra::AfterHours
         TArray<TStrongObjectPtr<UTexture>> Shots;
         FTriptych Wall;
         uint8 Award39=0;
+        uint8 AwardExtras46=0; // Optional left build archive and right Relay score.
         bool Develop39(AActor* Office,const FCompanySimulation& Company,int Job);
 
         FAlbumIndex Index{};
@@ -262,6 +263,7 @@ namespace Vectra::AfterHours
             if(Lens.Framed==Lens.Selected) Wall.Clear();
             else if(!Wall.Show(Office,PictureAt(Lens.Selected))) return false;
             Award39=0;
+            AwardExtras46=0;
             Changed=Lens.ToggleFrame();
             return Changed;
         }

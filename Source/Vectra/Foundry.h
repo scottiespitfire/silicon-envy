@@ -32,6 +32,20 @@ namespace Vectra
         // specialist clients approach after the first customer's approval.
         static constexpr int BuyerCount(int Job) {return Job>0 ? 6 : 3;}
         static constexpr int OfferMask(int Job) {return (1<<BuyerCount(Job))-1;}
+        // Preview the same remaining lead that Offer selects when the draft is declined.
+        // Other declines leave the current draft and its bid untouched.
+        int AfterDecline(int Job,int Who) const
+        {
+            if(Who<0 || Who>=BuyerCount(Job) || (Declined&(1<<Who))) return -1;
+            if(Who!=Buyer) return Buyer;
+            for(int I=0;I<BuyerCount(Job);++I)
+                if(I!=Who && !(Declined&(1<<I))) return I;
+            return -1;
+        }
+        static const char* Compound(int ContactId)
+        {
+            return ContactId==2 ? "Liquid metal" : ContactId==1 ? "Pro paste" : "Paste";
+        }
         static const char* Contact(int Who)
         {
             switch(Who) {
@@ -58,15 +72,15 @@ namespace Vectra
             }
         }
         int LookId() const {return Look;}
-        int CoolingC() const {return Delta(Cooler,4,-4)-((Tech&2)?2:0);}
-        int GainPct() const {return Delta(Silicon,-2,4)+Delta(Ram,-1,2)+((Tech&16)?2:0);}
-        int WattsPct() const {return Delta(Power,4,-5)+Delta(Ram,-2,2)+Delta(Board,2,-2)-((Tech&1)?2:0);}
+        int CoolingC() const {return Delta(Cooler,4,-4)-((Tech&2)?2:0)-((Tech>>10)==2?3:0);}
+        int GainPct() const {return Delta(Silicon,-2,4)+Delta(Ram,-1,2)+((Tech&16)?2:0)+((Tech>>10)==3?3:0);}
+        int WattsPct() const {return Delta(Power,4,-5)+Delta(Ram,-2,2)+Delta(Board,2,-2)-((Tech&1)?2:0)-((Tech>>10)==1?4:0);}
         int Headroom() const {return Delta(Board,-25,25)+Delta(Power,-15,15)+Delta(Silicon,-15,25)+((Tech&32)?15:0);}
         bool Valid() const
         {
             for(int I=0;I<6;++I) if(Pick(I)<0 || Pick(I)>2) return false;
             return (Extra==0 || Extra==1) && Buyer>=0 && Buyer<BuyerCount(1) && Bid>=0 && Bid<=30 && (Bid%5)==0 &&
-                Declined>=0 && Declined<=OfferMask(1) && !(Declined&(1<<Buyer)) && Tech>=0 && Tech<1024 &&
+                Declined>=0 && Declined<=OfferMask(1) && !(Declined&(1<<Buyer)) && Tech>=0 && Tech<4096 &&
                 Look>=0 && Look<=26 && Score>=0 && Score<=50000 && Watts>=0 && Watts<=1200 &&
                 Temp>=0 && Temp<=125 && RPM>=0 && RPM<=5000;
         }
@@ -109,7 +123,7 @@ namespace Vectra
             for(int I=0;I<5;++I) {
                 const auto& E=Cards[I];
                 if(!E.Valid() || E.Buyer>=FEdition::BuyerCount(I) || E.Declined>FEdition::OfferMask(I) ||
-                   (E.Tech&~Research) || (I>Job && !(E==FEdition{}))) return false;
+                   (E.Tech&1023&~Research) || (I>Job && !(E==FEdition{}))) return false;
             }
             return true;
         }

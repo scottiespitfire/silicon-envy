@@ -44,20 +44,25 @@ namespace KitchenDetail
             FShape Frame,Inside;
             Frame.Housing({-47.,198.,204.},{135.,32.,36.},.48);
             Frame.Housing({-47.,198.,150.9},{135.,32.,1.8},.4);
-            for (double X:{-113.65,-69.5,-24.5,19.65})
+            // Full-depth jambs. One return per side avoids coplanar faces
+            // and closes the sight line past the tins at an oblique angle.
+            for (double X:{-69.5,-24.5})
                 Frame.Housing({X,198.,169.},{1.8,32.6,35.6},.4);
             // Full-width back panel and end caps seal the rear side seams completely.
             Inside.Housing({-47.,213.2,169.},{135.8,2.6,36.2},.35);
-            for (double X:{-114.2,20.2})
-                Frame.Housing({X,198.2,169.},{1.6,32.6,36.2},.35);
+            for (double X:{-113.72,19.72})
+            {
+                Frame.Housing({X,197.48,168.94},{1.98,33.4,35.42},.32);
+                Inside.Housing({X,180.68,168.82},{1.66,.28,35.12},.10);
+            }
             for (double X:{-92.,-47.,-2.}) Frame.Housing({X,181.6,203.9},{44.3,1.6,35.6},.38);
             Frame.Housing({-47.,179.63,168.},{44.3,1.8,35.46},.4);
             // End caps and recessed runners flank each lift panel. The
             // lower lip sits behind the sliding door's full travel.
             Frame.Housing({-47.,197.35,149.62},{134.8,31.2,.92},.39);
-            for(double X:{-113.2,-70.8,-23.2,19.2})
+            for(double X:{-112.98,-70.8,-23.2,18.98})
             {
-                Inside.Housing({X,180.93,168.8},{1.25,.67,33.6},.26);
+                Inside.Housing({X,181.24,168.8},{1.25,.73,33.6},.26);
                 Frame.Housing({X,184.,152.52},{1.41,3.,1.4},.32);
             }
             for(double X:{-92.,-47.,-2.})

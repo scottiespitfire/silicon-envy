@@ -526,8 +526,15 @@ void AVectraLab::TestGraphics()
         Verify(AudioRow==2 && bMuted!=InitialMute,TEXT("master mute from audio tab"));
         CheckMix(TEXT("mute retains channel levels"));
     });
+    const bool OriginalTone46=bRoomTone46;
     Key(32.18f,EKeys::M);
+    Key(32.32f,EKeys::T);
+    At(32.49f,[this,OriginalTone46,Verify,CheckMix](){
+        Verify(bRoomTone46!=OriginalTone46,TEXT("room tone toggled"));
+        CheckMix(TEXT("room tone keeps effects, environment and interface levels"));
+    });
     Shot(32.59f,TEXT("Audio.png"));
+    Key(33.08f,EKeys::T);
     Key(33.34f,EKeys::Escape);
     At(33.85f,[this,Verify,CheckMix,InitialMusic,InitialStation,InitialMute](){
         Verify(!bSettings && !bSettingsAudio && !Mode->bCompanyPaused && bMuted==InitialMute &&

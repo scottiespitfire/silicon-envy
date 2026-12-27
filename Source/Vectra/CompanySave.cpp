@@ -56,8 +56,12 @@ namespace Vectra::CompanyFiles
         if (!Candidate.Restore(S.State) || Candidate.Snapshot() != S.State) return false;
         // Three fastener counts, then three two-bit PCB preparation states.
         const auto& Work=S.Work;
+        if((Work.GarageStyle45 && !Candidate.InGarage43()) || (Work.GarageStyle45&0xc0) ||
+           (Work.GarageStyle45&3)==3 || (Work.GarageStyle45&12)==12 || (Work.GarageStyle45&48)==48) return false;
+        if(Work.AwardExtras46>3 || (!Work.Award39 && Work.AwardExtras46)) return false;
         if(Work.Award39 && (Work.Award39>Candidate.ApprovedCount() || Work.Album.Wall || !(Work.MoveInBits&32))) return false;
         if(!Work.Board37.ValidFor(Candidate.Tier(),Candidate.FamilySize())) return false;
+        for(const auto& R:Work.Board37.Samples) if(R.Scorched!=Candidate.PowerDamaged41(R.Design)) return false;
         for(const auto& Sample37:Work.Board37.Samples)
             if(Candidate.Kit()!=EKit::AtBench || Sample37.Chips!=Candidate.BoardAt(Sample37.Design).ChipsRequired()) return false;
         if(Work.Runs37.Active.Id && (!Candidate.IsRunning() || Work.Runs37.Active.Job!=Candidate.JobIndex() ||
@@ -528,6 +532,59 @@ namespace Vectra::CompanyFiles
             Ar << S.Work.Award39;
         }
         else if(Ar.IsLoading()) S.Work.Award39=0;
+        if(Version>=38)
+        {
+            if(!S.Work.Runs37.Fields40(Ar)) return false;
+        }
+        else if(Ar.IsLoading())
+        {
+            // A legacy trace has no itemised payout. Keep unknowns explicit.
+            auto& Book=S.Work.Runs37;
+            Book.Best40={}; Book.Marks40=Book.PriorMarks40=Book.BestMarks40=0;
+            Book.LastState40=Book.PriorState40=0;
+            if(Book.Latest.Passed)
+            {
+                const auto& L=Book.Latest;
+                FBenchTuningConfig C; C.Product=L.Product;
+                const auto Old=ReadBenchmarkRun(L.Spec,L.Tune,L.SQ,C,L.Defects);
+                if(Old.Stable) { Book.Best40=L; Book.LastState40=FRunBook37::Stable40; }
+                else Book.LastState40=FRunBook37::Unstable40;
+            }
+        }
+        if(Version>=39)
+        {
+            if(!State.Service.Fields(Ar)) return false;
+        }
+        else if(Ar.IsLoading())
+        {
+            State.Service={};
+            for(const auto& R:S.Work.Board37.Samples)
+                if(R.Scorched && R.Design<BoardCount) State.Service.DamageMask|=uint8(1u<<R.Design);
+        }
+        if(Version>=40)
+        {
+            if(!State.Research42.Fields(Ar)) return false;
+        }
+        else if(Ar.IsLoading()) State.Research42={};
+        if(Version>=41)
+        {
+            if(!State.Expansion43.Fields(Ar)) return false;
+        }
+        else if(Ar.IsLoading()) State.Expansion43={};
+        if(Version>=42)
+        {
+            if(!State.Team44.Fields(Ar)) return false;
+        }
+        else if(Ar.IsLoading()) State.Team44={};
+        if(Version>=43)
+        {
+            if(!State.Line45.Fields(Ar)) return false;
+        }
+        else if(Ar.IsLoading()) State.Line45={};
+        if(Version>=44) Ar<<S.Work.GarageStyle45;
+        else if(Ar.IsLoading()) S.Work.GarageStyle45=0;
+        if(Version>=45) Ar<<S.Work.AwardExtras46;
+        else if(Ar.IsLoading()) S.Work.AwardExtras46=S.Work.Award39 ? 3 : 0;
         if (Version<9 && Ar.IsLoading()) FMemory::Memzero(State.FirstSeller, sizeof(State.FirstSeller));
         if (Ar.IsError()) return false;
         if (Ar.IsLoading())

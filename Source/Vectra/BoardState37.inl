@@ -16,7 +16,7 @@ void AVectraLab::SaveBoard37(Vectra::FWorkshopProgress& Work)
         Record.Chips=uint8(Sim.BoardAt(I).ChipsRequired());
         Record.Rolled=bSiliconRolled[I];
         Record.Silicon=SiliconQuality[I];
-        Record.Scorched=bVrmScorched[I];
+        Record.Scorched=Sim.PowerDamaged41(I);
         Record.Initialized=bAssemblyDefectsInit[I];
         for(int32 J=0;J<9;++J)
             Record.Peak[J]=Record.Initialized && J<=Record.Chips ? ChipReflowTempC[I][J] : 25.f;
@@ -92,7 +92,7 @@ void AVectraLab::LoadBoard37(const Vectra::FWorkshopProgress& Work)
         {
             bSiliconRolled[I]=Record->Rolled;
             SiliconQuality[I]=Record->Silicon;
-            bVrmScorched[I]=Record->Scorched;
+            bVrmScorched[I]=Sim.PowerDamaged41(I);
             if(Record->Initialized)
             {
                 bAssemblyDefectsInit[I]=true;

@@ -674,12 +674,12 @@ UAudioComponent* Vectra::PlayPeelAt(UWorld* World,AActor* Office,const FVector& 
     for (int32 I=0;I<22;++I)
     {
         const float T=I/22.f;
-        Paper.Rustle(.035f+.23f*T*(1.37f-.37f*T),.012f,.08f+.11f*T,.29f,.91f);
+        Paper.Rustle(.035f+.23f*T*(1.37f-.37f*T),.015f,.065f+.08f*T,.19f,.67f);
     }
     Paper.Rustle(.260f,.035f,.31f,.09f,.57f);
     Paper.Ring(.263f,388.f,241.f,.053f,.085f);
     Paper.Rustle(.31f,.092f,.102f,.06f,.36f);
-    return Paper.Play(World,.69f*Gain,Office,LocalPoint,false,Cleanup);
+    return Paper.Play(World,.39f*Gain,Office,LocalPoint,false,Cleanup);
 }
 
 void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AActor* Office,FVector LocalPoint)

@@ -84,6 +84,19 @@ class AcceptanceTest(TestCase):
         self.assertIn("Human sign-off: PENDING", output.getvalue())
         return result, output.getvalue()
 
+    def test_manual_pass_is_nested_only_in_mat_restore(self):
+        step = "QA38 manual46 clean_rework ok=1\n"
+        manual = "LogTemp: Display: VECTRA_MANUAL46_PASS\n"
+        end = "LogTemp: Display: VECTRA_RESUME38_PASS\n"
+        valid = step + manual + end
+        Acceptance.verify_markers(valid, "RESUME38", "mat")
+        Acceptance.verify_markers(end, "RESUME38", "mat")
+        for stage, text in (("tim", valid), ("mat", step + end), ("mat", manual + end),
+                            ("mat", step + end + manual), ("mat", valid + end),
+                            ("mat", manual + valid), ("mat", valid + step)):
+            with self.assertRaises(ValueError):
+                Acceptance.verify_markers(text, "RESUME38", stage)
+
     def test_complete_capture_is_not_target_or_human_approval(self):
         code, output = self.assess()
         self.assertEqual(code, 0)

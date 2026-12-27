@@ -168,9 +168,11 @@ const auto Nora37=[&](){
         return View==EView::Desk && bMailOpen && InboxRow==3 && Sim.CanBeginNextOrder();
     });
     Shot(72.77f,TEXT("NoraBrief.png"));
+    // A custom profile on the prior card must never silently follow the buyer.
+    At(72.82f,[this](){ ActiveTuning={10,125,0,0,9}; });
     Key(72.90f,EKeys::Enter);
     Verify37(73.56f,TEXT("Nora_accepted"),[this,&Sim](){
-        return bSupplierTab && Sim.JobIndex()==1 && Sim.GetOrder().Lab.Selection()==1 &&
+        return ActiveTuning.IsStock() && !HasLastPassing && bSupplierTab && Sim.JobIndex()==1 && Sim.GetOrder().Lab.Selection()==1 &&
             Sim.Cash()==648 && Sim.Required(2)==4 && Sim.CartTotal()==0 && Sim.Kit()==EKit::Empty &&
             Sim.GetOrder().Lab.Board().PowerWatts==120 && !IsSecured() && !bRigConnected;
     });
@@ -289,10 +291,16 @@ const auto Nora37=[&](){
     });
     Shot(164.46f,TEXT("NoraRepeat.png"));
     Key(165.10f,EKeys::H);
-    Key(165.63f,EKeys::Three);
+    // Select the bottom edge of the last visible row first. This used
+    // to highlight the best run but miss the click, especially at 4K.
+    Click(165.42f,212.,746.);
+    At(165.68f,[this,Passed](){
+        if(!bTestLog || LogLayout!=108) { *Passed=false; UE_LOG(LogTemp,Error,TEXT("Relay history last row missed")); }
+    });
+    Key(165.79f,EKeys::Three);
     Key(166.03f,EKeys::F);
     Verify37(166.37f,TEXT("Nora_same_board"),[this](){
-        return bTestLog && Runs37.Pin.Id==4 && LogPosition*12.f>=7.1f && LogPosition*12.f<=8.4f;
+        return bTestLog && LogLayout==102 && Runs37.Pin.Id==4 && LogPosition*12.f>=7.1f && LogPosition*12.f<=8.4f;
     });
     Shot(166.49f,TEXT("NoraCompare.png"));
     Key(166.83f,EKeys::Four);

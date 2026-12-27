@@ -25,7 +25,7 @@ else if (Stage==EDispatch::Scheduled)
     OrderNotice=DeskPlatform+TEXT(" pickup in ")+Digits(FMath::CeilToInt(Sim.PickupSecondsLeft()))+TEXT(" s");
 else if (Sim.BuyerTesting()) OrderNotice=DeskBuyer+TEXT(" is testing your card");
 else if (Paid) OrderNotice=HasReply ?
-    (StarterJob ? DeskBuyer+TEXT(" referred you to ")+(EliJob ? TEXT("Nora") : TEXT("Maya")) : DeskRecipient+TEXT(" reviewed your VX 90")) :
+    (Sim.CanBeginNextOrder() ? DeskRecipient+TEXT(" approved   /   ")+GB(Sim.Capacity(Sim.JobIndex()+1))+TEXT(" open") : DeskRecipient+TEXT(" reviewed your card")) :
     TEXT("Delivery in ")+Digits(FMath::CeilToInt32(Sim.CourierSeconds()-Sim.TransitSeconds()))+TEXT(" s    /    ")+DeskBuyer;
 const bool HasOffers=Sim.PairUnlocked();
 if (HasOffers)
@@ -34,6 +34,8 @@ if (HasOffers)
         Sim.Pairs().Completed() ? TEXT("Review your next pair") : TEXT("Two new buyers available");
 const auto OpenPage = [&](int32 Index,Vectra::EStudioCue ActionCue=Vectra::UiOpen)
 {
+    Action45=INDEX_NONE; LineNote45.Reset(); Order45=0; Quantity45=1;
+    Confirm44=INDEX_NONE; Note44.Reset(); CompanyPage42=INDEX_NONE; bServiceDesk41=false;
     Entertainment.Console.Close();
     bCalendar=false;
     bHouseholdShop=false;
@@ -52,6 +54,7 @@ const auto OpenPage = [&](int32 Index,Vectra::EStudioCue ActionCue=Vectra::UiOpe
     bOrdersTab = Index==3;
     bMarketTab = Index==4;
     bMailOpen = false;
+    if (Index==1) InboxRow=0;
     Entertainment.Site=Index==5 ? 1 : Index>=6 && Index<=7 ? 2 : 0;
     if (Index>=6 && Index<=7) Entertainment.Game=Index-6;
     // A second click on an app link must never print, schedule or buy.
@@ -66,6 +69,16 @@ const auto Icon = [&](int32 Index,float X,float Y,float W)
     VectraUI::DrawAppIcon(Canvas,Index,Left+X*Scale,Top+Y*Scale,W,Scale);
 };
 
+if(CompanyPage42>=0)
+{
+#include "CompanyDesk42.inl"
+    return;
+}
+if(bServiceDesk41)
+{
+#include "ServiceDesk41.inl"
+    return;
+}
 if(VenturePage>=0)
 {
     const auto DrawFoundry=[&](){
@@ -73,6 +86,7 @@ if(VenturePage>=0)
     };
     DrawFoundry();return;
 }
+#include "DeskObjective46.inl"
 if (Page==0)
 {
     // Original vector wallpaper. The lake, reflections and headlands draw in
@@ -199,7 +213,7 @@ if (Page==0)
             Round(214,Y-57,22,22,11,Graphite);
             Round(217,Y-54,16,16,8,WarnAmber);
         }
-        if ((Hot && Click) || Pressed(Shortcuts[I-1])) { OpenPage(I); return; }
+        if ((Hot && Click) || DeskPress46(Shortcuts[I-1])) { OpenPage(I); return; }
     }
     const bool WorkshopHot=Over(461,101,154,136);
     Round(461,101,154,136,6,Graphite.CopyWithNewOpacity(WorkshopHot ? .44f : .18f));
@@ -209,20 +223,58 @@ if (Page==0)
     const int32 PendingGearCount=WaitingEquipment.Count();
     const bool SetupIncomplete=!Sim.Equipment().BuildReady() || PendingGearCount>0 || (Stage==EDispatch::Packed && !Sim.Equipment().Complete());
     if (SetupIncomplete) Round(563,109,16,16,8,PendingGearCount>0?Amber:Signal);
-    if ((Click && WorkshopHot) || Pressed(EKeys::W)) { OpenPage(8); return; }
+    if ((Click && WorkshopHot) || DeskPress46(EKeys::W)) { OpenPage(8); return; }
     const bool AfterHoursHot=Over(461,262,154,136);
     Round(461,262,154,136,6,Graphite.CopyWithNewOpacity(AfterHoursHot ? .44f : .18f));
     Icon(9,502,276,72);
     Text(TEXT("After Hours"),538.6f,362.3f,22,Graphite.CopyWithNewOpacity(.78f),.5f,true,150);
     Text(TEXT("After Hours"),538,361,22,White,.5f,true,150);
-    if ((Click && AfterHoursHot) || Pressed(EKeys::A)) { OpenPage(6); Entertainment.Console.Open(); return; }
+    if ((Click && AfterHoursHot) || DeskPress46(EKeys::A)) { OpenPage(6); Entertainment.Console.Open(); return; }
     const bool FoundryHot=Over(633,262,154,136);
     Round(633,262,154,136,6,Graphite.CopyWithNewOpacity(FoundryHot ? .48f : .18f));
     Round(677,278,66,66,13,Graphite);
     for(int32 N=0;N<3;++N) Box(691+N*15,315-N*9,10,14+N*9,FoundryHot ? Bright : Signal);
     Text(TEXT("Foundry"),710,361,21,White,.5f,true,150);
-    if((Click && FoundryHot) || Pressed(EKeys::F)){
+    if(Sim.Credits()>0)
+    {
+        Round(735,268,45,25,4,Signal);
+        Text(Digits(Sim.Credits())+TEXT(" pt"),757,272,15,Ink,.5f,true,39);
+    }
+    if((Click && FoundryHot) || DeskPress46(EKeys::F)){
         VenturePage=0; VentureRow=Sim.BuildSpec().Buyer; VentureNote.Reset(); Cue(Vectra::UiOpen);return;
+    }
+    int32 WaitingJob=INDEX_NONE;
+    for(int32 J=0;J<Sim.ApprovedCount();++J)
+        if(Sim.ServiceStage41(J)==Vectra::EService41::Claim || Sim.ServiceStage41(J)==Vectra::EService41::Inspected) {WaitingJob=J;break;}
+    const bool ServiceHot=Over(633,423,154,136);
+    Round(633,423,154,136,6,Graphite.CopyWithNewOpacity(ServiceHot?.48f:.18f));
+    Round(677,439,66,66,13,Graphite);
+    const auto Pulse41=WaitingJob>=0?Amber:ServiceHot?Bright:Signal;
+    Stroke(688,474,699,474,Pulse41,3); Stroke(699,474,705,456,Pulse41,3);
+    Stroke(705,456,714,489,Pulse41,3); Stroke(714,489,720,474,Pulse41,3); Stroke(720,474,732,474,Pulse41,3);
+    if(WaitingJob>=0) Round(734,434,16,16,8,Amber);
+    Text(WaitingJob>=0?TEXT("Claim open"):TEXT("Service"),710,522,21,White,.5f,true,150);
+    if ((Click && ServiceHot) || DeskPress46(EKeys::R)) {
+        OpenPage(0); bServiceDesk41=true; bDesktop=false;
+        ServiceJob41=FMath::Max(0,WaitingJob); ServiceChoice41=0; return;
+    }
+    const bool WorksHot42=Over(633,584,154,136);
+    Round(633,584,154,136,6,Graphite.CopyWithNewOpacity(WorksHot42?.48f:.18f));
+    Round(677,599,66,66,13,Graphite);
+    for(int32 N42=0;N42<3;++N42)
+    {
+        const float Y42=612+N42*11.f;
+        const auto Tint42=N42==0?Signal:White.CopyWithNewOpacity(.82f-N42*.19f);
+        Stroke(689,Y42+10,710,Y42,Tint42,4); Stroke(710,Y42,731,Y42+10,Tint42,4);
+    }
+    Text(TEXT("Company"),710,683,21,White,.5f,true,150);
+    if((Click && WorksHot42) || DeskPress46(EKeys::Y))
+    {
+        OpenPage(0); bDesktop=false; CompanyPage42=0;
+        const auto& R42=Sim.Research42();
+        Study42=R42.Draft?R42.Draft:1; Trial42=R42.Proofs==1;
+        StudyNote42.Reset(); StudyAt42=-1.; Asset43=0; Quote43=INDEX_NONE; AssetNote43.Reset();
+        return;
     }
     const bool PantryHot=Over(633,101,154,136);
     Round(633,101,154,136,6,Graphite.CopyWithNewOpacity(PantryHot ? .44f : .18f));
@@ -231,13 +283,13 @@ if (Page==0)
     Text(TEXT("Cecil Pantry"),710,200,21,White,.5f,true,150);
     if (Sim.GroceriesAtDoor() || Sim.GroceriesOrdered())
         Round(735,109,16,16,8,Sim.GroceriesAtDoor() ? Amber : Signal);
-    if ((Click && PantryHot) || Pressed(EKeys::G)) { OpenPage(2); bHouseholdShop=true; return; }
+    if ((Click && PantryHot) || DeskPress46(EKeys::G)) { OpenPage(2); bHouseholdShop=true; return; }
     const bool SpinHot=Over(461,423,154,136);
     if(SpinHot) Round(461,423,154,136,6,Graphite.CopyWithNewOpacity(.44f));
     Icon(10,502,437,72);
     Text(TEXT("SecondSpin"),539.4f,523.5f,22,Graphite.CopyWithNewOpacity(.92f),.5f,true,150);
     Text(TEXT("SecondSpin"),538,522,22,White,.5f,true,150);
-    if((Click && SpinHot) || Pressed(EKeys::S)) {OpenPage(9); return;}
+    if((Click && SpinHot) || DeskPress46(EKeys::S)) {OpenPage(9); return;}
     // The fifth approval opens pair contracts. These nodes use actual
     // customer receipts, never the contents of a pending order or cart.
     const bool JourneyHot=Over(461,584,154,136);
@@ -254,7 +306,7 @@ if (Page==0)
     }
     Text(TEXT("Company Path"),539.2f,684.5f,20,Graphite.CopyWithNewOpacity(.88f),.5f,true,151);
     Text(TEXT("Company Path"),538,683,20,White,.5f,true,151);
-    if((Click && JourneyHot) || Pressed(EKeys::P))
+    if((Click && JourneyHot) || DeskPress46(EKeys::P))
     {
         OpenPage(4);
         bCashStatement=false;
@@ -268,7 +320,7 @@ if (Page==0)
         Stroke(343+12*IconBand,649,362+12*IconBand,619,IconBand==1?White:Swatch(StripeColors[Sim.Brand().Stripe[Sim.Tier()]]),7);
     Text(TEXT("Studio"),366.2f,684.5f,22,Graphite.CopyWithNewOpacity(.88f),.5f,true);
     Text(TEXT("Studio"),365,683,22,White,.5f,true);
-    if ((Click && StudioHot) || Pressed(EKeys::I))
+    if ((Click && StudioHot) || DeskPress46(EKeys::I))
     {
         BrandDraft=Sim.Brand(); BrandError.Reset(); BrandField=0;
         const auto& Style=Sim.Foundry();
@@ -303,38 +355,19 @@ if (Page==0)
         bBrandSelect=true; bBrandView=true; bCalendar=false;
         AllowClickAt=Clock+.16; Cue(Vectra::UiOpen); return;
     }
-    // Keep the actual unread messages in Mail. Once parts have been bought,
-    // an old invitation should never compete with the live order status.
-    const bool Invitation=(HasReply && !HasOffers) || (!Purchased && !(ReadMail&1));
-    const bool Setup=!Invitation && SetupIncomplete;
-    if (Setup || Invitation || !OrderNotice.IsEmpty())
+    if (bGuided36 || Setup46 || Invite46 || !OrderNotice.IsEmpty())
     {
         // Stay below the window-close target and above all checkout actions.
         const bool Hot=Over(1034,108,450,100);
         Round(1033,107,452,102,8.5f,Hot ? Signal.CopyWithNewOpacity(.85f) : Rule.CopyWithNewOpacity(.95f));
         Round(1034,108,450,100,8,Hot?Raised:Graphite.CopyWithNewOpacity(.96f));
         Round(1041,122,3,72,1.5f,CanBook ? Amber : Signal);
-        Icon(Setup?8:Invitation?1:3,1055,136,44);
-        const FString NoticeTitle=Setup ? FString(TEXT("Set up your workshop")) : HasOffers ? FString(TEXT("Orders   /   Partner production")) :
-            Invitation ? DeskRecipient+(CustomBuyer==1 ? TEXT("   /   Esports") : CustomBuyer==2 ? TEXT("   /   Editing") :
-                CustomBuyer==3 ? TEXT("   /   Audio") : CustomBuyer==4 ? TEXT("   /   OC") : CustomBuyer==5 ? TEXT("   /   Retail") :
-                StarterJob ? TEXT("   /   Gaming PC") : TEXT("   /   Northline Retail")) :
-            Inbound ? FString(TEXT("Circuit Supply   /   Parts")) : DeskAccount+TEXT("   /   ")+DeskPlatform;
-        Text(CanBook ? OrderNotice : NoticeTitle,1119,128,21,CanBook ? Amber : White,0,true,312);
-        const FString PurchaseCount=Digits(Sim.Equipment().Count())+TEXT(" of ")+Digits(Vectra::EquipmentCount)+TEXT(" purchased");
-        const FString SetupDetail=PendingGearCount>0 ? PurchaseCount+TEXT("   /   ")+
-            (WaitingEquipment.Due>Sim.ElapsedSeconds() ? FString(ArrivedEquipment ? TEXT("Partial delivery") : TEXT("On the way")) : Digits(PendingGearCount)+TEXT(" to place")) : PurchaseCount;
-        Text(Setup ? SetupDetail : Invitation ? (HasReply ? OrderNotice : DeskPlatform+TEXT(" request    /    ")+GB(Target.MemoryGB)) :
-            CanBook ? DeskPlatform+TEXT(" at your door. Open Orders.") : OrderNotice,
-            1119,161,20,BodyText,0,false,312);
+        Icon(GoalPage46,1055,136,44);
+        Text(bGuided36 ? Goal46 : FString(AppNames[GoalPage46]),1119,127,22,CanBook ? Amber : White,0,true,316);
+        Text(!bGuided36 && Setup46 ? Name46 : Detail46,1119,161,20,BodyText,0,false,316);
         Stroke(1450,151,1457,158,Hot?White:MutedUI);
         Stroke(1457,158,1450,165,Hot?White:MutedUI);
-        if (Hot && Click)
-        {
-            OpenPage(Setup?8:Invitation?1:3);
-            if (Invitation) { InboxRow=0; bMailOpen=true; ReadMail|=CustomerBit; }
-            return;
-        }
+        if (Hot && Click) { OpenGoal46(); return; }
     }
 }
 else
@@ -378,11 +411,37 @@ for(int32 I=0;I<=4;++I)
 }
 // The unbooked parcel stays visible on the desktop, even with the calendar open.
 // In Orders the booking button itself owns the action.
-if (Page!=3 && (Page!=0 || CanBook) && !OrderNotice.IsEmpty())
+if (bGuided36 && !Purchased && (Page==1 || Page==8))
+{
+    const bool InLetter46=Page==1 && bMailOpen && InboxRow==0;
+    const bool InWorkshop46=Page==8 && Setup46;
+    const bool ReadFirst46=!InWorkshop46 && !InLetter46 && !(ReadMail&1);
+    const int32 Link46=ReadFirst46 ? 1 : Setup46 ? 8 : 2;
+    const FString Hint46=ReadFirst46 ? TEXT("Open ")+DeskRecipient+TEXT("'s request") :
+        InWorkshop46 ? Detail46 : InLetter46 ? FString(Setup46 ? TEXT("Enter   Open Workshop") : TEXT("Enter   Browse parts")) :
+        Setup46 ? FString(TEXT("Open Workshop")) : FString(TEXT("Open Browser for parts"));
+    const bool HintHot46=!InWorkshop46 && Over(886,802,452,45);
+    Round(886,802,452,45,5,HintHot46 ? Raised : SurfaceUI);
+    Box(886,809,3,31,Signal);
+    Text(TEXT("NEXT"),901,816,16,Signal,0,true,52);
+    Text(Hint46,967,814,19,White,0,false,333);
+    if (!InWorkshop46)
+    {
+        Stroke(1313,819,1319,825,MutedUI);
+        Stroke(1319,825,1313,831,MutedUI);
+    }
+    if (HintHot46 && Click)
+    {
+        OpenPage(Link46);
+        if(Link46==1) { InboxRow=0; bMailOpen=true; ReadMail|=CustomerBit; }
+        return;
+    }
+}
+else if (Page!=3 && (Page!=0 || CanBook) && !OrderNotice.IsEmpty())
 {
     const bool Hot=Over(895,802,443,45);
     if (Hot) Round(895,802,443,45,4,Raised);
-    Icon(HasReply ? 1 : 3,908,811,26);
+    Icon(HasReply && !HasOffers ? 1 : 3,908,811,26);
     Text(OrderNotice,948,814,20,CanBook ? Amber : Hot ? White : BodyText,0,true,351);
     Stroke(1313,819,1319,825,MutedUI);
     Stroke(1319,825,1313,831,MutedUI);
@@ -408,9 +467,9 @@ if (Page==0)
 Readout(DeskTime.ClockText(),1485,803,19,White,1);
 Text(DeskTime.CalendarDate(),1485,827,17,MutedUI,1,false,136);
 if (!AfterHoursOpen && Pressed(EKeys::Home)) { OpenPage(0); return; }
-if (!AfterHoursOpen && (Pressed(EKeys::Left) || Pressed(EKeys::Right)))
+if (!AfterHoursOpen && (DeskPress46(EKeys::Left) || DeskPress46(EKeys::Right)))
 {
-    OpenPage(Page==0 ? (Pressed(EKeys::Right)?1:4) : 1+(Page-1+(Pressed(EKeys::Right)?1:3))%4);
+    OpenPage(Page==0 ? (DeskPress46(EKeys::Right)?1:4) : 1+(Page-1+(DeskPress46(EKeys::Right)?1:3))%4);
     return;
 }
 if (Page==0 && bCalendar)

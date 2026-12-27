@@ -192,7 +192,20 @@
     Key(32.65f,EKeys::Enter,1.f);
     Check(33.85f,TEXT("die covered"),[this,&Sim](){return Prep[0]==3 && AssemblyDefects[0].ThermalPasteCoverage>=.90f && Sim.CraftMarksForJob(0)==7;});
     Shot(33.94f,TEXT("CraftPeel.png"));
-    Key(34.12f,EKeys::F);
+    if(KeysOnly) Key(34.12f,EKeys::F);
+    else
+    {
+        At(34.05f,[this](){
+            // Grab the visible mesh, independently of the larger PEEL label.
+            const FVector Tab=Cooler->GetComponentTransform().TransformPosition({-1.86,3.38,-1.404});
+            const FVector V=ViewCamera->GetActorQuat().UnrotateVector(Tab-ViewCamera->GetActorLocation());
+            const double Focal40=800./FMath::Tan(FMath::DegreesToRadians(22.));
+            TestPointer={800.+V.Y*Focal40/V.X,450.-V.Z*Focal40/V.X};
+            bTestPointer=bTestHeld=bTestPress=true;
+        });
+        At(34.20f,[this](){TestPointer+=FVector2D(75.,-58.);});
+        At(34.38f,[this](){bTestHeld=false;});
+    }
     Check(34.6f,TEXT("removed backing"),[this,&Sim](){return AssemblyDefects[0].bCoolerFilmRemoved && Sim.CraftMarksForJob(0)==Craft::Prep;});
     Drop(34.84f,580,440,3,2);
     Drop(35.85f,580,440,4,2);
@@ -321,7 +334,7 @@
     Check(68.17f,TEXT("one pickup paid"),[&Sim](){return Sim.Cash()==648 && Sim.Statement().Orders==1 && Sim.Dispatch()==EDispatch::Collected;});
     At(68.48f,[&Sim](){Sim.Advance(60.f);});
     Check(68.82f,TEXT("buyer has it"),[&Sim](){return Sim.BuyerTesting() && Sim.Cash()==648;});
-    At(69.f,[&Sim](){Sim.Advance(60.f);});
+    At(69.f,[this](){bWaitForReply=true;});
     Check(69.4f,TEXT("8 GB referral"),[&Sim](){return Sim.FirstApproved() && Sim.Cash()==648 && Sim.CanBeginNextOrder() && Sim.NextBoard().MemoryGB==8;});
     if(Power37) { Nora37(); return; }
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraVentureRoute")))
@@ -343,7 +356,7 @@
             return VenturePage==2 && Sim.Foundry().Research==33 && Sim.Credits()==0;
         });
         Shot(73.5f,TEXT("Study.png"));
-        At(74.f,[&Sim,Passed](){ if(!Sim.BeginNextOrder(Sim.Revision())) *Passed=false; });
+        At(74.f,[this,&Sim,Passed](){ if(!Sim.BeginNextOrder(Sim.Revision())) *Passed=false; else ResetJobTune40(); });
         Key(74.5f,EKeys::One);
         Click(74.95f,841,588);
         Key(75.40f,EKeys::Right);
@@ -385,6 +398,7 @@
     At(69.70f,[this,Passed,&Sim](){
         UE_LOG(LogTemp,Display,TEXT("CRAFT_QA STARTER_PASS %d"),int(*Passed));
         if(!*Passed || !Sim.BeginNextOrder(Sim.Revision()) || !Sim.SetOption(4,2,Sim.Revision())) { *Passed=false; return; }
+        ResetJobTune40();
         for(int I=0;I<PartCount;++I) Sim.ChangeCart(I,Sim.Required(I),Sim.Revision());
         Sim.Checkout(Sim.Revision());
         Sim.Advance(16.f);

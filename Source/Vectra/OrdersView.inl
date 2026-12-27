@@ -2,6 +2,7 @@
 // inbound history in place as the right pane changes from offer to receipt.
 const int32 ReceiptJob=Sim.JobIndex();
 const int32 ReceiptCraft=Sim.CraftPremium(ReceiptJob);
+const bool ReceiptStable46=(Sim.CraftMarksForJob(ReceiptJob)&Vectra::Craft::Stable)!=0;
 const int32 ReceiptScore=Paid && Sim.BuildSpec().Score ? Sim.BuildSpec().Score : Lab.LastScore();
 const bool InTransit=Kit==EKit::Ordered;
 const bool HasPrice=(Ready && Sim.MeetsSpec()) || Paid;
@@ -17,6 +18,7 @@ const bool CanPrint=Stage==EDispatch::Packed;
 const bool PaperMissing=CanPrint && (!OrderGear.Has(Vectra::EquipPrinter) || WaitingEquipment.Has(Vectra::EquipPrinter));
 const bool Booked=Stage==EDispatch::Scheduled;
 const bool DeliveredToBuyer=Paid && Sim.AtDestination();
+const bool AwaitingReply40=Paid && !DeliveredToBuyer;
 // Once unpacked, the completed inbound timeline is reference material.
 const FLinearColor PartsAccent=Inbound ? Mint : MutedUI;
 const auto TickMark=[&](float X,float Y,FLinearColor C)
@@ -106,7 +108,7 @@ Text(HomePostal,123,736,20,MutedUI,0,false,347);
 
 // One tested GPU goes directly to the buyer. Never reveal the predicted score
 // before testing, and never use a pinned comparison for the sale price.
-Text(Paid ? FString(TEXT("Payment received")) : CurrentModel+TEXT(" for ")+DeskBuyer,562,140,39,White,0,true,538);
+Text(Paid ? FString(TEXT("Payment received")) : CurrentModel+TEXT(" for ")+DeskRecipient,562,140,39,White,0,true,538);
 Box(563,201,5,24,Swatch(StripeColors[Sim.Brand().Stripe[Sim.Tier()]]));
 const FString OrderIssuer(UTF8_TO_TCHAR(Sim.EditionSeller(Sim.Tier())));
 Text((OrderIssuer.IsEmpty() ? FString() : OrderIssuer+TEXT("    /    "))+CurrentModel+TEXT("    /    ")+DeskAccount,582,199,23,BodyText,0,false,850);
@@ -127,10 +129,12 @@ if (HasPrice)
     Text(CurrentModel,563,291,28,White,0,true,306);
     Readout(GB(Sim.Capacity(ReceiptJob)),1020,281,18,MutedUI,1);
     Readout(Digits(ReceiptScore ? ReceiptScore : Product.Score)+TEXT(" pts"),1020,307,22,Mint,1);
-    LedgerRow(364,DeskBuyer+(Paid ? TEXT(" paid") : TEXT(" pays")),Money(Sale));
-    LedgerRow(412,TEXT("Parts already paid"),TEXT("-")+Money(PartsCost));
-    Box(563,463,457,1,Rule);
-    LedgerRow(477,ReceiptCraft>0 ? TEXT("Net incl. +")+Money(ReceiptCraft)+TEXT(" craft") : FString(TEXT("Net profit")),TEXT("+")+Money(Net),Mint);
+    LedgerRow(345,TEXT("Agreed price"),Money(Sim.PriceFor(ReceiptJob)));
+    LedgerRow(379,Paid ? TEXT("Awards paid") : ReceiptStable46 ? TEXT("Awards + stability") : TEXT("Awards at pickup"),TEXT("+")+Money(ReceiptCraft));
+    LedgerRow(413,Paid ? TEXT("Received at pickup") : TEXT("Total at pickup"),Money(Sale));
+    LedgerRow(447,TEXT("Parts already paid"),TEXT("-")+Money(PartsCost));
+    Box(563,474,457,1,Rule);
+    LedgerRow(481,TEXT("Card profit"),TEXT("+")+Money(Net),Mint);
     // The printer is capital equipment. It affects available cash once,
     // never the card margin, even if its carton has not been opened yet.
     const int32 PrinterDue=Paid || OrderGear.Has(Vectra::EquipPrinter) ? 0 :
@@ -141,15 +145,20 @@ if (HasPrice)
 }
 else
 {
-    Text(DeskBuyer+TEXT("'s offer"),563,293,29,White,0,true);
+    Text(DeskRecipient+(Purchased ? TEXT("'s order") : TEXT("'s brief")),563,286,28,White,0,true,450);
+    Text(Purchased ? TEXT("Checkout complete. Buyer and components locked.") :
+        TEXT("Choose in Foundry. Paying for parts confirms the buyer."),563,322,18,Mint,0,false,452);
     Text(UTF8_TO_TCHAR(Sim.BuyerGoal(ReceiptJob,CustomBuyer)),563,353,21,MutedUI,0,false,452);
     Box(563,390,457,1,Rule);
     LedgerRow(416,TEXT("Video memory"),GB(Sim.Capacity(ReceiptJob)));
     LedgerRow(468,TEXT("Minimum score"),Digits(Sim.RequiredScore()));
-    LedgerRow(520,TEXT("Payment at pickup"),Money(Sim.PriceFor(ReceiptJob)),Mint);
+    LedgerRow(520,TEXT("Before awards"),Money(Sim.PriceFor(ReceiptJob)),Mint);
 }
 // A pin belongs to this order and may be a smaller test than the sold card.
-if (Order.HasReference())
+if (!HasPrice)
+    Text(FString(UTF8_TO_TCHAR(Vectra::FEdition::Compound(Sim.BuildSpec().Interface)))+
+        (Purchased ? TEXT(" kit locked") : TEXT("   /   Change in Blueprint before checkout")),563,571,19,MutedUI,0,false,457);
+else if (Order.HasReference())
     Text(TEXT("Pinned test    /    ")+GB(Order.Reference().MemoryGB)+TEXT("    /    ")+
         Digits(Order.Reference().Score)+TEXT(" pts"),563,575,19,MutedUI,0,false,457);
 
@@ -167,7 +176,7 @@ if (HasLabel)
     LabelType.Type(CurrentModel,1134,319,30,Carbon,700,0,250);
     Box(1134,344,250,2,Carbon);
     Readout(TEXT("FROM"),1134,353,16,Carbon);
-    Text(TEXT("Cherry Hill Flats"),1190,352,18,Carbon,0,true,194);
+    Text(OrderIssuer.IsEmpty() ? FString(TEXT("Cherry Hill Flats")) : OrderIssuer,1190,352,18,Carbon,0,true,194);
     Text(HomePostal,1190,374,17,Carbon,0,false,194);
     Readout(TEXT("SHIP TO"),1134,400,16,Carbon);
     Readout(TEXT("DIRECT   1 OF 1"),1384,400,16,Carbon,1);
@@ -240,7 +249,7 @@ else
             Text(Selected ? *DeskBuyer : I==0 ? TEXT("Eli") : I==1 ? TEXT("Nora") : TEXT("Northline"),1193,Y,21,Selected ? Mint : BodyText);
         else for (int32 J=0;J<8;++J)
             Round(1193+J*16.f,Y+2,11,18,2,J<Layout.ChipsRequired() ? (I<=Sim.Tier()?Mint:MutedUI) : Panel);
-        Text(Selected ? TEXT("Active") : I<Sim.Tier() ? TEXT("Approved") : TEXT("Locked"),
+        Text(Selected ? (Purchased ? TEXT("Order") : TEXT("Draft")) : I<Sim.Tier() ? TEXT("Approved") : TEXT("Locked"),
              1438,Y,20,Selected ? Mint : BodyText,1,Selected);
     }
 }
@@ -288,7 +297,7 @@ else if (Kit==EKit::Delivered)
     Heading=TEXT("Unpack the box at the front door");
     Instruction=TEXT("Move the five packages into the organizer on the shelf.");
 }
-else if (Kit==EKit::Stored && BoxedGear)
+else if (Kit==EKit::Stored && (WaitingEquipment.Mask & ((1<<Vectra::EquipPrinter)-1)))
 {
     Heading=TEXT("Finish setting up the workshop");
     Instruction=TEXT("Install the paid equipment before taking the organizer from the shelf.");
@@ -318,7 +327,7 @@ else if (Stage==EDispatch::Bench && !IsSecured())
 }
 else if (Stage==EDispatch::Bench || Stage==EDispatch::Carrying)
 {
-    Heading=TEXT("Pack the tested card");
+    Heading=ReceiptStable46 ? TEXT("Pack the certified card") : TEXT("Score passed without stability");
     Instruction=Stage==EDispatch::Bench ?
         TEXT("Take the ")+DeskPlatform+TEXT(" from the workbench to the open box beside your PC.") :
         FString(DeskInBedroom ? TEXT("Pack the card beside the bedroom PC.") :
@@ -366,31 +375,28 @@ else if (Booked)
 else if (Sim.BuyerTesting())
 {
     Heading=DeskPlatform+TEXT(" delivered to ")+DeskRecipient;
-    Instruction=DeskBuyer+TEXT(" is testing your card. Look for a reply in Mail.");
+    Instruction=TEXT("Testing now. Keep working or skip to the reply.");
 }
 else if (Paid && !DeliveredToBuyer)
 {
     Heading=DeskPlatform+TEXT(" in transit to ")+DeskBuyer;
-    Instruction=DeskRecipient+TEXT(" paid at pickup. The courier has your card.");
+    Instruction=TEXT("Paid at pickup. Keep working or skip to the reply.");
 }
 else if (Sim.CanBeginNextOrder())
 {
     const int32 FollowUpJob=ReceiptJob+1;
     Heading=DeskRecipient+TEXT(" approved ")+CurrentModel;
-    Instruction=FString(EliJob ? TEXT("Nora") : TEXT("Maya"))+TEXT("   /   ")+GB(Sim.Capacity(FollowUpJob))+
-        TEXT("   /   ")+Money(Sim.Cash())+TEXT(" cash   /   ")+Money(Sim.DealNet(FollowUpJob))+TEXT(" net")+
-        (EliJob ? TEXT("   /   Accept to unlock Quick fit") :
-         !StarterJob && Vectra::BulkAddUnlocked(Sim.Tier()+1) ? TEXT("   /   Accept to unlock bulk add") : TEXT("   /   Offer in Mail"));
+    Instruction=TEXT("Next draft   /   ")+GB(Sim.Capacity(FollowUpJob))+TEXT("   /   ")+
+        Money(Sim.PriceFor(FollowUpJob)-Sim.NextPartsCost())+TEXT(" net   /   6 buyers in Foundry");
 }
 else
 {
     Heading=DeskPlatform+TEXT(" delivered to ")+DeskRecipient;
-    Instruction=StarterJob ? DeskBuyer+TEXT(" sent you a referral. Check Mail.") :
-        DeskRecipient+TEXT(" sent test results to your inbox.");
+    Instruction=DeskRecipient+TEXT(" sent test results to your inbox.");
 }
 Box(563,606,457,1,Rule);
 Text(Heading,563,635,27,Paid ? Mint : CanBook ? Amber : White,0,true,493);
-Text(Instruction,563,683,22,BodyText,0,false,CanPrint || CanBook || !Purchased || DeliveredToBuyer ? 501.f : 895.f);
+Text(Instruction,563,683,22,BodyText,0,false,CanPrint || CanBook || !Purchased || Paid ? 501.f : 895.f);
 if (BoxedGear && !HasPrice)
 {
     // A later purchase may still be travelling while an earlier box is ready.
@@ -407,7 +413,20 @@ if (BoxedGear && !HasPrice)
     Text(TEXT("Paid equipment    /    ")+Digits(WaitingEquipment.Count())+TEXT(" to place    /    ")+
         ParcelItem+TEXT("    /    ")+GearAction,563,737,20,Arrivals ? Mint : BodyText,0,false,895);
 }
-if (!Purchased || CanPrint || CanBook || DeliveredToBuyer)
+if(AwaitingReply40)
+{
+    const int32 Wait40=FMath::Max(1,FMath::CeilToInt32(Sim.EffectiveTransitDuration()-Sim.TransitSeconds()));
+    const bool WaitHot40=Over(1089,636,340,60);
+    Round(1089,636,340,60,4,WaitHot40 ? Bright : Raised);
+    Text(TEXT("T   Wait for reply   /   ")+Digits(Wait40)+TEXT(" s"),1259,654,22,WaitHot40 ? Ink : Mint,.5f,true,303);
+    if((Click && WaitHot40) || Pressed(EKeys::T))
+    {
+        bWaitForReply=true;
+        AllowClickAt=Clock+.52;
+        Cue(Vectra::UiConfirm);
+    }
+}
+else if (!Purchased || CanPrint || CanBook || DeliveredToBuyer)
 {
     const bool Hot=Over(1089,636,340,60);
     Round(1089,636,340,60,4,Hot ? Bright : Mint);
@@ -419,7 +438,7 @@ if (!Purchased || CanPrint || CanBook || DeliveredToBuyer)
     if (DeliveredToBuyer && FollowLink)
     {
         const bool ToOffer=Sim.CanBeginNextOrder();
-        OpenPage(1); bMailOpen=true; InboxRow=ToOffer ? 3 : 0; ReadMail|=CustomerBit;
+        OpenPage(1); bMailOpen=true; InboxRow=ToOffer ? 3 : 0; if(!ToOffer) ReadMail|=CustomerBit;
         AllowClickAt=Clock+.52;
     }
     if (!Purchased && FollowLink)
@@ -456,7 +475,7 @@ if (HasPrice)
             Sim.CourierSeconds();
         const double Remaining=Booked ? Sim.PickupSecondsLeft() : Duration-Sim.TransitSeconds();
         LegFraction=FMath::Clamp(1.-Remaining/Duration,0.,1.);
-        Readout((Booked ? TEXT("Pickup in ") : TEXT("Delivery in "))+
+        if(Booked) Readout(TEXT("Pickup in ")+
             Digits(FMath::CeilToInt32(Remaining))+TEXT(" s"),1429,651,23,Amber,1);
     }
     Box(OriginX,RouteY-1.5f,5*PitchX,3,Rule);

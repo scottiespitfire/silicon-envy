@@ -3,6 +3,7 @@
 const bool Unboxing=Home.InstallingPrinter();
 const bool CancelHot=Over(360,795,176,55);
 const bool AcceptHot=Over(1040,795,200,55);
+const bool CornerHot=Over(50,226,310,45);
 if(Pressed(EKeys::Z) || (Click && CancelHot))
 {
     if(Unboxing) { CloseDecor(false); return; }
@@ -21,7 +22,7 @@ const FVector2D Cursor(MX,MY);
 const bool Moved=Mouse && PrinterMouse.X>=0. && !Cursor.Equals(PrinterMouse,.01);
 if(Mouse) PrinterMouse=Cursor;
 FVector Origin,Direction;
-const bool RayValid=Mouse && !Over(355,789,890,69) && !Over(40,40,330,184) &&
+const bool RayValid=Mouse && !Over(355,789,890,69) && !Over(40,40,330,241) &&
     Clock>=AllowClickAt && PlayerOwner->DeprojectScreenPositionToWorld(Left+MX*Scale,Top+MY*Scale,Origin,Direction) &&
     Direction.Z<-.01;
 FVector Spot=FVector::ZeroVector;
@@ -35,7 +36,8 @@ const bool Table=RayValid && FMath::Abs(Spot.X)<=38.5 && FMath::Abs(Spot.Y)<=89.
 const bool DropHere=Table && Click;
 const bool Accept=Pressed(EKeys::Enter) || (Click && AcceptHot) || DropHere;
 const FVector Prior=PrinterPreview;
-if(Pressed(EKeys::R)) PrinterPreview=FVector(-20.,53.,83.);
+if(Click && CornerHot) PrinterPreview=FVector(-18.,72.,83.);
+else if(Pressed(EKeys::R)) PrinterPreview=FVector(-20.,53.,83.);
 else if(ForwardStep || SideStep)
 {
     const double Step=Fine ? 1. : 5.;
@@ -56,6 +58,8 @@ if(Prior!=PrinterPreview || Accept)
 {
     const FVector Person=Walker->EyeLocation()-Office->GetActorLocation();
     SeatBlock=Vectra::PrinterSpotIssue(Candidate.PrinterX,Candidate.PrinterY);
+    if(!SeatBlock && PizzaState>=4 && PizzaBox.PrinterConflict46(Candidate.PrinterX,Candidate.PrinterY))
+        SeatBlock=TEXT("Keep the pizza box clear");
     if(!SeatBlock)
         SeatBlock=Home.LiveRoomIssue(Candidate,Home.LayoutPreview(),Home.BayPose(),Home.bHasBench,&Person);
     if(Prior!=PrinterPreview) SyncWorkshop();
@@ -97,14 +101,26 @@ const auto Border=[&](double MinX,double MaxX,double HalfY,double Z,bool Paper)
         else DrawLine(A.X,A.Y,B.X,B.Y,Tint,1.8f*Scale);
     }
 };
-Border(-7.5,7.5,7.6,89.1,false);
-Border(-18.5,-8.,4.4,75.4,true);
-Round(40,40,330,184,6,Graphite);
+// The carton may still be boxed while the printer is being installed.
+// Mark the reserved base and hinge sweep in desktop space, independent of yaw.
+const FVector Mailer40[]={{-2.5,33.,75.3},{30.,33.,75.3},{30.,73.,75.3},{-2.5,73.,75.3}};
+for(int I=0;I<4;++I)
+{
+    FVector2D MailerA,MailerB;
+    if(PlayerOwner->ProjectWorldLocationToScreen(Frame.TransformPosition(Mailer40[I]),MailerA) &&
+       PlayerOwner->ProjectWorldLocationToScreen(Frame.TransformPosition(Mailer40[(I+1)%4]),MailerB))
+        DrawLine(MailerA.X,MailerA.Y,MailerB.X,MailerB.Y,WarnAmber.CopyWithNewOpacity(.86f),1.5f*Scale);
+}
+Border(-8.,8.,8.,89.45,false);
+Border(-18.5,-7.8,4.4,75.4,true);
+Round(40,40,330,241,6,Graphite);
 Text(Unboxing ? TEXT("Install printer") : TEXT("Move printer"),60,55,25,White,0,true,286);
 Text(TEXT("Arrows    Move 5 cm"),60,100,19,White,0,true);
 Text(TEXT("Shift     Fine adjustment"),60,130,19,White,0,true);
 Text(TEXT("R         Reset position"),60,160,19,White,0,true);
-Text(TEXT("Dashes show the label path"),60,192,16,Lime,0,true,290);
+Text(TEXT("Dashes   Label   /   Amber   Mailer"),60,192,16,Lime,0,true,290);
+Round(50,226,310,45,5,CornerHot ? Hairline : SurfaceUI);
+Text(TEXT("Try front right corner"),205,236,19,White,.5f,true,284);
 Round(355,789,890,69,6,Graphite);
 Round(362,796,174,53,4,CancelHot ? Hairline : SurfaceUI);
 Text(TEXT("Esc   Cancel"),449,810,20,White,.5f,true);

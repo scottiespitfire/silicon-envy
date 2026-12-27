@@ -219,6 +219,33 @@ void AVectraLab::TestLife()
     SeatTime=2.6f;
     if(BowlRoute)
     {
+        Check(18.57f,TEXT("fridge sweep protects new furniture and preserves older layouts"),[](){
+            // This seat stops short of the countertop. Its front corner
+            // catches the fully open door at (-122,116).
+            Vectra::FHomeControls Room;
+            auto Chair=Room.Seats;
+            Chair.CustomChair=true;
+            Chair.ChairX=-154.;
+            Chair.ChairY=91.;
+            const FVector BayCenter(0.,460.,0.);
+            const auto SweepOnly=[&](const Vectra::FHomeControls::FSeats& Plan){
+                if(Vectra::FHomeControls::RoomIssue(Plan,0,BayCenter,false)) return false;
+                const TCHAR* Why=Room.LiveRoomIssue(Plan,0,BayCenter,false);
+                return Why && FString(Why).Contains(TEXT("fridge door"));
+            };
+            auto StandPlan=Room.Seats;
+            StandPlan.ConsoleX=-181.;
+            StandPlan.ConsoleY=129.;
+            auto SofaPlan=Room.Seats;
+            SofaPlan.X=-180.;
+            SofaPlan.Y=111.;
+            SofaPlan.Yaw=-90.;
+            if(!SweepOnly(Chair) || !SweepOnly(StandPlan) || !SweepOnly(SofaPlan)) return false;
+            Room.Seats=Chair;
+            if(Room.LiveRoomIssue(Chair,0,BayCenter,false)) return false;
+            Chair.ChairY=78.;
+            return !Room.LiveRoomIssue(Chair,0,BayCenter,false);
+        });
         const FVector Tray=Vectra::FKitchen::Tray()+FVector(0.,0.,5.);
         auto FaceTray=[this,&At,Tray](float T){
             At(T,[this,Tray](){
@@ -226,6 +253,18 @@ void AVectraLab::TestLife()
             });
         };
         FaceTray(18.72f);
+        // Ask for the action before clicking. A boxed lamp table cannot
+        // accept espresso. Restore the furniture before the real seat input.
+        Check(18.88f,TEXT("boxed side tray has no seated placement target"),[this,Tray,Used](){
+            const FVector Eye=ViewCamera->GetActorLocation()-Office->GetActorLocation();
+            const uint8 Mask=Home.MoveInMask();
+            Home.SetMoveIn(uint8(Mask & ~16));
+            FString Action,Detail;
+            const bool Handled=Kitchen.Interact(Eye,(Tray-Eye).GetSafeNormal(),false,true,
+                Action,Detail,Mode->Simulation,Home.MoveInReady(4));
+            Home.SetMoveIn(Mask);
+            return Handled && bOnSofa && Action==TEXT("Drink espresso") && Kitchen.HoldingMug() && Used(0,0);
+        });
         Key(19.03f,EKeys::LeftMouseButton);
         Check(19.68f,TEXT("espresso beside sofa before first sip"),[this,Used](){
             return bOnSofa && Kitchen.MugOnTray() && !Kitchen.Carrying() && Kitchen.CoffeeReady() && Used(0,0);
@@ -233,8 +272,11 @@ void AVectraLab::TestLife()
         Shot(19.90f,TEXT("TrayEspresso.png"));
         Check(20.04f,TEXT("restore espresso without charge or duplicate"),[this,Used](){
             const uint16 Packed=Kitchen.Snapshot();
-            Kitchen.Restore(Packed);
-            return Kitchen.MugOnTray() && Kitchen.CoffeeReady() && Kitchen.Snapshot()==Packed && Used(0,0);
+            Kitchen.Restore(Packed,false,false,0,0,0,false);
+            const bool AtMachine=!Kitchen.MugOnTray() && Kitchen.CoffeeReady() &&
+                Kitchen.Snapshot()==(Packed & ~0x0800) && Used(0,0);
+            Kitchen.Restore(Packed,false,false,0,0,0,Home.MoveInReady(4));
+            return AtMachine && Kitchen.MugOnTray() && Kitchen.CoffeeReady() && Kitchen.Snapshot()==Packed && Used(0,0);
         });
         Key(20.21f,EKeys::Escape);
         Stand(20.85f,-95.,108.);
@@ -465,6 +507,16 @@ void AVectraLab::TestLife()
             return Walking() && HeldBowl(1,false) && Sim.GrocerySecondsLeft()>0. &&
                 Sim.GrocerySecondsLeft()<2. && !Home.BagVisible();
         });
+        Check(56.28f,TEXT("boxed side tray has no standing placement target"),[this,SideTray,HeldBowl](){
+            const FVector Eye=Walker->EyeLocation()-Office->GetActorLocation();
+            const uint8 Mask=Home.MoveInMask();
+            Home.SetMoveIn(uint8(Mask & ~16));
+            FString Action,Detail;
+            const bool Handled=Kitchen.Interact(Eye,(SideTray-Eye).GetSafeNormal(),false,true,
+                Action,Detail,Mode->Simulation,Home.MoveInReady(4));
+            Home.SetMoveIn(Mask);
+            return Handled && !bOnSofa && Action.StartsWith(TEXT("Take a bite")) && HeldBowl(1,false);
+        });
         Use(56.40f,SideTray);
         const auto PausedBowl=[this,Walking,Used,Chili,QuizPoints](){
             if(Kitchen.EggRamen()!=Chili || Kitchen.ChiliRamen()!=Chili || (Chili &&
@@ -477,8 +529,11 @@ void AVectraLab::TestLife()
         Check(57.39f,TEXT("reload a paid partial serving without replaying the bite"),[this,PausedBowl](){
             const uint16 Packed=Kitchen.Snapshot();
             const bool WithEgg=Kitchen.EggRamen();
-            Kitchen.Restore(Packed,WithEgg);
-            return PausedBowl() && Kitchen.Snapshot()==Packed;
+            Kitchen.Restore(Packed,WithEgg,false,0,0,0,false);
+            const bool AtStove=!Kitchen.BowlOnTray() && Kitchen.BitesTaken()==1 &&
+                Kitchen.EggRamen()==WithEgg && Kitchen.Snapshot()==(Packed & ~0x1000);
+            Kitchen.Restore(Packed,WithEgg,false,0,0,0,Home.MoveInReady(4));
+            return AtStove && PausedBowl() && Kitchen.Snapshot()==Packed;
         });
         Stand(57.66f,-271.,-110.);
         Aim(57.81f,Home.BagCenter());

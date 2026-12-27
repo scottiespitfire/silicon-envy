@@ -5,6 +5,7 @@ struct FTriptych
     TWeakObjectPtr<UProceduralMeshComponent> Panels;
     TWeakObjectPtr<UMaterialInstanceDynamic> Ink;
     FVector2D ImageSize=FVector2D::ZeroVector;
+    int32 Extras46=INDEX_NONE;
 
     FTriptych()=default;
     FTriptych(const FTriptych&)=delete;
@@ -24,28 +25,31 @@ struct FTriptych
         Panels.Reset();
         Ink.Reset();
         ImageSize=FVector2D::ZeroVector;
+        Extras46=INDEX_NONE;
     }
 
-    bool Show(AActor* Office,UTexture* Photo)
+    // Personal photos span the whole wall. Customer prints always use the
+    // middle frame and leave the original sunset artwork in unselected slots.
+    bool Show(AActor* Office,UTexture* Photo,int32 Extras=INDEX_NONE)
     {
         if(!IsValid(Office) || Office->IsActorBeingDestroyed() || !IsValid(Office->GetRootComponent()) ||
             !IsValid(Office->GetWorld()) || Office->GetWorld()->bIsTearingDown || !IsValid(Photo)) return false;
         const FVector2D Size(Photo->GetSurfaceWidth(),Photo->GetSurfaceHeight());
         if(Size.X<2. || Size.Y<2.) return false;
         if(Panels.IsValid() && Ink.IsValid() && Panels->GetAttachParent()==Office->GetRootComponent() &&
-            ImageSize.Equals(Size))
+            ImageSize.Equals(Size) && Extras46==Extras)
         {
             Ink->SetTextureParameterValue(TEXT("SlateUI"),Photo);
             return true;
         }
-        Clear();
         auto* Sheet=LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque.Widget3DPassThrough_Opaque"));
         if(!Sheet) return false;
         auto* Mesh=NewObject<UProceduralMeshComponent>(Office);
         auto* Material=UMaterialInstanceDynamic::Create(Sheet,Mesh);
         if(!Material) return false;
-        Material->SetVectorParameterValue(TEXT("TintColorAndOpacity"),FLinearColor::White);
+        Material->SetVectorParameterValue(TEXT("TintColorAndOpacity"),Extras==INDEX_NONE ?
+            FLinearColor::White : FLinearColor(.76f,.74f,.70f,1.f));
         Material->SetVectorParameterValue(TEXT("BackColor"),FLinearColor::Black);
         Material->SetTextureParameterValue(TEXT("SlateUI"),Photo);
         Mesh->SetupAttachment(Office->GetRootComponent());
@@ -89,6 +93,7 @@ struct FTriptych
         };
         for(int32 I=-1;I<=1;++I)
         {
+            if(Extras!=INDEX_NONE && I!=0 && !(Extras&(I>0 ? 1 : 2))) continue;
             const double Y=I*Step;
             const FVector Corners[]={{Face,Y+HalfW,155.+HalfH},{Face,Y-HalfW,155.+HalfH},
                 {Face,Y-HalfW,155.-HalfH},{Face,Y+HalfW,155.-HalfH}};
@@ -102,9 +107,12 @@ struct FTriptych
         }
         Mesh->CreateMeshSection(0,Points,Indices,Normals,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
         Mesh->RegisterComponent();
+        // Keep the previous choice intact if texture or material creation fails.
+        Clear();
         Panels=Mesh;
         Ink=Material;
         ImageSize=Size;
+        Extras46=Extras;
         return true;
     }
 };

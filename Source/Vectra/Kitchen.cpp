@@ -114,7 +114,8 @@ namespace KitchenDetail
         void Advance(double Delta,FVector Eye,bool Muted);
         void Draw(double Delta,FVector Eye,FVector Aim,bool Reduced);
         void DrawPantry(double Delta,FVector Eye,FVector Aim,bool Reduced);
-        bool Use(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,Vectra::FCompanySimulation& Sim);
+        bool Use(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,
+                 Vectra::FCompanySimulation& Sim,bool TrayAvailable);
         bool Sipping() const { return Drink==EDrink::SipCoffee || Drink==EDrink::SipWater; }
         // While carrying, this anchor is the lift source or set-down destination.
         bool MugOnTray() const { return MugRestOnTray && !MugHeld; }
@@ -1220,7 +1221,8 @@ namespace KitchenDetail
         }
     }
 
-    bool FCounter::Use(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,Vectra::FCompanySimulation& Sim)
+    bool FCounter::Use(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,
+                       Vectra::FCompanySimulation& Sim,bool TrayAvailable)
     {
         const bool Toasting=Toast.Side!=TToast::Off;
         const bool Breakfast=Toast.Side==TToast::Plated;
@@ -1263,7 +1265,7 @@ namespace KitchenDetail
             Test(ETarget::EggDish,Vectra::FKitchen::EggSpot(),9.);
         // This target is outside the pantry aisle. Keep the player on the
         // living-room side of the divider, clear of the adjacent lamp.
-        if (Eye.Y<215. && (HoldingBowl() || MugHeld || ((BowlOnTray() || MugOnTray()) && !Holding())))
+        if (TrayAvailable && Eye.Y<215. && (HoldingBowl() || MugHeld || ((BowlOnTray() || MugOnTray()) && !Holding())))
         {
             const FVector ToTray=Vectra::FKitchen::Tray()+FVector(0.,0.,5.)-Eye;
             const double Along=ToTray|Aim;
@@ -1339,9 +1341,12 @@ namespace KitchenDetail
             else
             {
                 Prompt=FString::Printf(TEXT("Take a bite    /    %d of 3"),Bites+1);
-                Status=Breakfast ? FString::Printf(TEXT("Enjoy your %s    /    Stove or side tray"),DishName()) :
-                    WithBasil ? TEXT("Fresh basil    /    Stove or tray by the lamp") :
-                    !Bites ? TEXT("Optional    /    Bring the bowl to your basil plant") : TEXT("Set down on the stove or tray by the lamp");
+                if(!Breakfast && !WithBasil && !Bites)
+                    Status=TEXT("Optional    /    Bring the bowl to your basil plant");
+                else if(!TrayAvailable)
+                    Status=WithBasil ? TEXT("Fresh basil    /    Set down on the stove") : TEXT("Set down on the stove");
+                else Status=Breakfast ? FString::Printf(TEXT("Enjoy your %s    /    Stove or side tray"),DishName()) :
+                    WithBasil ? TEXT("Fresh basil    /    Stove or tray by the lamp") : TEXT("Set down on the stove or tray by the lamp");
                 if(Pressed && CommitServing())
                 {
                     ++Bites;
@@ -1451,7 +1456,7 @@ namespace KitchenDetail
             {
                 const bool IsCoffee=Drink==EDrink::Coffee;
                 Prompt=IsCoffee ? TEXT("Drink espresso") : TEXT("Drink water");
-                Status=BowlOnTray() ? TEXT("Set down on the espresso tray") :
+                Status=(!TrayAvailable || BowlOnTray()) ? TEXT("Set down on the espresso tray") :
                     TEXT("Set down at the machine or by the lamp");
                 if(Pressed && (!IsCoffee || Sim.Consume(Vectra::GoodCoffee,Sim.Revision())))
                 {
@@ -1459,7 +1464,7 @@ namespace KitchenDetail
                     D=0.;
                 }
             }
-            else Status=BowlOnTray() ? TEXT("Empty mug    /    Return to machine") :
+            else Status=(!TrayAvailable || BowlOnTray()) ? TEXT("Empty mug    /    Return to machine") :
                 TEXT("Empty mug    /    Set down at machine or by lamp");
             return true;
         }
@@ -1830,7 +1835,8 @@ namespace Vectra
     {
         return Valid(Bits) && FCookingToast::Valid(Bits,Breakfast,Dish);
     }
-    void FKitchen::Restore(uint16 Bits,bool Egg,bool Basil,uint8 Breakfast,uint8 CoffeeProfileCode,uint8 Dish)
+    void FKitchen::Restore(uint16 Bits,bool Egg,bool Basil,uint8 Breakfast,uint8 CoffeeProfileCode,uint8 Dish,
+                           bool TrayAvailable)
     {
         using namespace KitchenSave;
         using KitchenDetail::EDrink;
@@ -1851,8 +1857,10 @@ namespace Vectra
         S.WithEgg=Egg && (Bits&(Cooked|PaidBites))!=0;
         S.WithBasil=Basil && (Bits&(Cooked|PaidBites))!=0;
         S.HerbAge=2.;
-        S.MugRestOnTray=(Bits&MugBesideSofa)!=0;
-        S.RestOnTray=(Bits&BowlBesideSofa)!=0;
+        // Older move-ins allowed setting dishes on a still-boxed table. In
+        // that case use the stove or machine and keep all serving state.
+        S.MugRestOnTray=TrayAvailable && (Bits&MugBesideSofa)!=0;
+        S.RestOnTray=TrayAvailable && (Bits&BowlBesideSofa)!=0;
         S.Bites=(Bits&PaidBites)>>13;
         if(S.Bites)
         {
@@ -1969,9 +1977,11 @@ namespace Vectra
         Scene->Draw(Delta,Eye,Aim,ReducedMotion);
     }
 
-    bool FKitchen::Interact(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,FCompanySimulation& Sim)
+    bool FKitchen::Interact(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,
+                            FCompanySimulation& Sim,bool TrayAvailable)
     {
-        return Scene && !Scene->Paused && Scene->Room.IsValid() && Scene->Use(Eye,Aim,Pressed,Muted,Prompt,Status,Sim);
+        return Scene && !Scene->Paused && Scene->Room.IsValid() &&
+            Scene->Use(Eye,Aim,Pressed,Muted,Prompt,Status,Sim,TrayAvailable);
     }
 
     bool FKitchen::HoldingMug() const { return Scene && Scene->MugHeld; }

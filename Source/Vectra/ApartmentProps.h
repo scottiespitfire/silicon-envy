@@ -170,10 +170,6 @@ namespace HomeInterior
 
     inline void Shelves(AActor* Owner,USceneComponent* Stack,UMaterialInterface* Paint)
     {
-        static const TCHAR* ConsoleTitles[10]={
-            TEXT("SILICON"),TEXT("OPTICS"),TEXT("THERMALS"),TEXT("SHADERS"),TEXT("BUSES"),
-            TEXT("MARYLAND"),TEXT("LAYOUT"),TEXT("WIRING"),TEXT("NOISE"),TEXT("CLOCKS")
-        };
         static const TCHAR* RailTitles[10]={
             TEXT("MANUAL"),TEXT("CUDA"),TEXT("PCB LAB"),TEXT("CIRCUITS"),TEXT("ELKTON"),
             TEXT("RASTER"),TEXT("VECTORS"),TEXT("THERMAL"),TEXT("ATLAS"),TEXT("SIGNALS")
@@ -184,32 +180,33 @@ namespace HomeInterior
         for(int32 I=0;I<10;++I)
         {
             const double W=Widths[I];
-            const double Lean=(I==9) ? 8.5 : (I==4 ? -2.2 : 0.0);
+            // Only the final book leans inward. Fit all ten between the stops
+            // at -101.04 and -63.90 and rest the lower corner on the shelf.
+            const double Lean=I==9 ? 1.4 : 0.;
             const double Push=.65*FMath::Sin(2.7*I);
-            const double Lift=Lean!=0. ? W*.10 : 0.;
+            const double Lift=.5*W*FMath::Sin(FMath::DegreesToRadians(Lean));
             ConsoleBooks.Volume(I,{X+W*.5,-191.5+Push,34.+Lift},{float(Lean),0.,0.},
                 W,14.8+I%3,19.1+(I*7)%9,nullptr,nullptr,nullptr);
-            X+=W+(I==3 ? .45 : (I==8 ? 1.15 : .14));
+            X+=W+(I==8 ? .59 : .055);
         }
         // Vertices use the same apartment coordinates as the cabinet. Keep
         // each root-relative transform at identity for the shared pivot.
         ConsoleBooks.Mount(Owner,Owner->GetRootComponent(),Paint,true,TEXT("HomeConsole"));
 
-        // Spine titles attached to console parent tag group? Attach separately to rail for crisp reads!
+        // Fixed bedroom rail, clear of the loose stack at its near end.
         FReading Books;
         double Y=435.;
         for(int32 I=0;I<10;++I)
         {
             const double W=Widths[9-I]*.83;
-            const double Lean=(I==9) ? 8.5 : (I==2 ? -2.0 : 0.);
+            const double Lean=I==9 ? 8.5 : 0.;
             const double Pull=.6*FMath::Sin(1.9*I);
-            const double Lift=Lean!=0. ? W*.10 : 0.;
+            const double Lift=.5*W*FMath::Sin(FMath::DegreesToRadians(Lean));
             Books.Volume(I+3,{-411.93+Pull,Y+W*.5,152.+Lift},{float(Lean),-90.,0.},
                 W,12.7+I%3,16.+(I*7)%8,Owner,Owner->GetRootComponent(),RailTitles[I]);
             Y+=W+(I==4 ? .42 : (I==8 ? .95 : .11));
         }
         Books.Mount(Owner,Owner->GetRootComponent(),Paint,true);
-        (void)ConsoleTitles;
 
         FReading Paperbacks;
         double Z=0.;

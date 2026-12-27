@@ -12,6 +12,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/DrawElements.h"
@@ -140,7 +141,7 @@ namespace Vectra
                     // Glanceable Lock/Home hero widget.
                     Box(22.f, 58.f, W - 44.f, 82.f, CardBg, 1);
                     Box(22.f, 58.f, 4.f, 82.f, Lime, 2);
-                    Text(TEXT("CHERRY HILL  /  3B"), 38.f, 74.f, 12.f, Lime, true);
+                    Text(TEXT("APARTMENT 3B"), 38.f, 70.f, 15.f, Lime, true);
                     Text(FString::Printf(TEXT("$%d"), Current.Cash), 38.f, 91.f, 27.f, White, true,false,173);
                     Text(Current.Date, 220.f, 76.f, 14.f, White, true,false,108.f);
                     Text(FString::Printf(TEXT("Day %d"),Current.Day),220.f,106.f,14.f,Body,true,false,108.f);
@@ -182,7 +183,7 @@ namespace Vectra
                             Box(AX - 2.f, AY - 2.f, 88.f, 88.f, Ink, 1);
                         }
                         Box(AX, AY, 84.f, 84.f, FMath::Lerp(Ink,FG,Sel ? .14f : .065f), 2);
-                        Text(FString::FromInt(I+1),AX+6.f,AY+3.f,12.f,Sel ? Lime : Body,true);
+                        Text(FString::FromInt(I+1),AX+6.f,AY+2.f,15.f,Sel ? Lime : Body,true);
 
                         switch (I)
                         {
@@ -251,8 +252,8 @@ namespace Vectra
                     Box(22,550,4,70,Apps[Current.NoticeApp-1].Tint,2);
                     Text(FString::Printf(TEXT("%d   %s"),Current.NoticeApp,Apps[Current.NoticeApp-1].Name),37,555,13,Lime,true);
                     Text(Current.Notice,37,583,15,White,false,false,290);
-                    Text(TEXT("Arrows choose    Enter opens"),180,633,13,White,true,true,320);
-                    Text(TEXT("1-9 apps     Q close"),180,663,13,Body,true,true,320);
+                    Text(TEXT("Arrows choose    Enter opens"),180,630,15,White,true,true,320);
+                    Text(TEXT("1-9 apps     Q close"),180,661,15,Body,true,true,320);
                     Box(120.f, 700.f, 120.f, 6.f, White.CopyWithNewOpacity(.42f), 1);
                     return Layer + 4;
                 }
@@ -298,7 +299,7 @@ namespace Vectra
                 // -------------------- APP 4: MOVE-IN & PLACEMENT --------------------
                 else if (Current.App == 4)
                 {
-                    Text(FString::Printf(TEXT("%d of 7 unpacked    /    Choose a box"), Current.UnpackedCount), W * .5f, 118.f, 13.f, Lime, true, true);
+                    Text(FString::Printf(TEXT("%d / 7 unpacked    Enter selects"), Current.UnpackedCount), W * .5f, 114.f, 15.f, Lime, true, true);
                     for (int32 I = 0; I < 7; ++I)
                     {
                         const float RY = 144.f + I * 54.f;
@@ -306,11 +307,15 @@ namespace Vectra
                         const bool Done = (Current.MoveInBits & (1u << I)) != 0;
                         Box(18.f, RY, W - 36.f, 46.f, Sel ? CardSel : CardBg, 1);
                         Box(18.f, RY, 5.f, 46.f, Done ? Lime : Sel ? Amber : Rule, 2);
-                        Text(MoveInBoxSpecs[I].Name, 34.f, RY + 12.f, 15.f, Done ? Lime : White, true);
-                        Text(Done ? (I==4 || I==5 ? TEXT("SET") : TEXT("MOVE")) : TEXT("OPEN"), 271.f, RY + 14.f, 12.f, Done ? Emerald : Amber, true);
+                        Text(MoveInBoxSpecs[I].Name, 34.f, RY + 11.f, 16.f, Done ? Lime : White, true,false,202);
+                        const bool Fixed40=I==4 || I==5;
+                        Text(Fixed40 ? (Done ? TEXT("SET") : TEXT("UNPACK")) : Done ? TEXT("MOVE") : TEXT("PLACE"),
+                             291.f,RY+12.f,14.f,Done ? Lime : Amber,true,true,91);
                     }
                     Box(18.f, 536.f, W - 36.f, 46.f, Panel, 1);
-                    Text(Current.UnpackedCount==7 ? TEXT("All unpacked") : TEXT("Shift + U    Arrange remaining furniture"), W * .5f, 550.f, 13.f, Current.UnpackedCount==7 ? Body : Lime, true, true);
+                    Text(Current.UnpackedCount==7 ? TEXT("All unpacked") : TEXT("Shift + U   Auto-place the rest"), W * .5f, 547.f, 16.f, Current.UnpackedCount==7 ? Body : Lime, true, true,302);
+                    if(Current.Feedback.IsEmpty())
+                        BodyLines(TEXT("Place items yourself. Lamps, table, art and books have fixed spots."),23,594,314,2,Body,15);
                 }
                 // -------------------- APP 5: BALCONY SHOP (PAID!) --------------------
                 else if (Current.App == 5)
@@ -406,7 +411,7 @@ namespace Vectra
                     Text(Current.Feedback, W * .5f, 618.f, 13.f, Ink, true, true);
                 }
 
-                Text(TEXT("0 or Backspace home    Q close"), W * .5f, 664.f, 13.f, Body, true, true,316);
+                Text(TEXT("0 or Backspace home    Q close"), W * .5f, 662.f, 15.f, Body, true, true,316);
                 Box(120.f, 700.f, 120.f, 6.f, White.CopyWithNewOpacity(.42f), 1);
                 return Layer + 4;
             }
@@ -610,7 +615,9 @@ namespace Vectra
         Wgt->SetDrawSize(FVector2D(PhoneUI::W, PhoneUI::H));
         Wgt->SetRelativeScale3D(FVector(.019f));
         Wgt->SetPivot(FVector2D(.5, .5));
-        Wgt->SetRenderTargetPixelsPerCentimeter(52.f);
+        // UE multiplies the 360 x 720 local DrawSize before applying .019
+        // world scale. 3x gives a 1080 x 2160 screen even on a 4K display.
+        Wgt->SetRenderTargetPixelsPerCentimeter(3.f);
         Wgt->SetBlendMode(EWidgetBlendMode::Opaque);
         Wgt->SetBackgroundColor(PhoneUI::Ink);
         Wgt->SetCastShadow(false);
@@ -641,13 +648,36 @@ namespace Vectra
 
         const float Smooth = bReducedMotion ? Raise : Raise * Raise * (3.f - 2.f * Raise);
         const double Lens = FMath::Tan(FMath::DegreesToRadians(double(Eyes->FieldOfView) * .5)) / .94896;
-        const double Sway = bReducedMotion ? 0. : FMath::Sin(Now * 1.4) * .10;
-        const double Bob = bReducedMotion ? 0. : FMath::Cos(Now * .9) * .08;
+        const double Sway = bReducedMotion ? 0. : FMath::Sin(Now * 1.4) * .035;
+        const double Bob = bReducedMotion ? 0. : FMath::Cos(Now * .9) * .025;
+
+        // Fit the physical handset inside the actual camera frustum. Both the
+        // widget and the hit plane ride this transform, including on ultrawide.
+        double HalfY40=.534*Lens, HalfX40=.949*Lens;
+        if(auto* Controller40=Eyes->GetWorld()->GetFirstPlayerController())
+        {
+            int32 Width40=0, Height40=0;
+            Controller40->GetViewportSize(Width40,Height40);
+            FVector RayOrigin40, Ray40;
+            if(Width40>0 && Height40>0 && Controller40->DeprojectScreenPositionToWorld(0.f,0.f,RayOrigin40,Ray40))
+            {
+                FVector ViewOrigin40;
+                FRotator Facing40;
+                Controller40->GetPlayerViewPoint(ViewOrigin40,Facing40);
+                const FVector Local40=Facing40.UnrotateVector(Ray40);
+                if(Local40.X>.01 && Local40.Z>.01)
+                {
+                    HalfX40=FMath::Abs(Local40.Y/Local40.X);
+                    HalfY40=Local40.Z/Local40.X;
+                }
+            }
+        }
+        const double Reach40=FMath::Max3(14.5,9.35/FMath::Max(.1,HalfY40),6.8/FMath::Max(.1,HalfX40));
 
         const FVector Lowered(25.0, 11.5 * Lens, -25.0 * Lens);
-        const FVector Held(23.0, 6.6 * Lens + Sway, -2.8 * Lens + Bob);
+        const FVector Held(Reach40+.47, FMath::Min(2.7,.16*Reach40*HalfX40)+Sway, -.18+Bob);
         Actor->SetActorRelativeLocation(FMath::Lerp(Lowered, Held, Smooth));
-        const FRotator Angle(FMath::Lerp(-18.f, 6.0f, Smooth), FMath::Lerp(-28.f, -12.5f, Smooth), FMath::Lerp(-8.f, -1.8f, Smooth));
+        const FRotator Angle(FMath::Lerp(-18.f, 1.0f, Smooth), FMath::Lerp(-28.f, 5.0f, Smooth), FMath::Lerp(-8.f, -.55f, Smooth));
         Actor->SetActorRelativeRotation(Angle);
         if (ScreenGlow) ScreenGlow->SetIntensity(Smooth * ScreenGlowIntensity);
         if (Actor->IsHidden()) Actor->SetActorHiddenInGame(false);

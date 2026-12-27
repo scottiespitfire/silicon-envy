@@ -255,7 +255,11 @@ namespace VectraShipping
         // after peeling off the address label. The paper clears the desk edge.
         void PrintHead()
         {
-            Put(Ink,{0,0,-7.49},{13.6,14.2,.98});
+            // Seat the feet on the timber. Tuck the roller body inside the
+            // existing 16 cm placement outline, clear of the mailer.
+            Put(Ink,{0,0,-7.36},{12.7,13.1,.74});
+            for(double X:{-5.35,5.35}) for(double Y:{-5.64,5.64})
+                Put(Trim,{X,Y,-7.83},{1.66,1.61,.34});
             Put(Trim,{0,0,-5.14},{15.05,15.3,3.74});
             Put(Ink,{0,0,-2.92},{14.52,14.83,.73});
             Put(Shell,{.04,0,.85},{14.98,15.21,6.87});
@@ -279,6 +283,10 @@ namespace VectraShipping
             }
             Put(Trim,{-7.51,0,-1.63},{.33,12.16,2.11});
             Put(Ink,{-7.74,0,-1.77},{.34,11.38,1.03});
+            // A pair of raised guides flanks the exit slot. They frame the
+            // leading edge without encroaching on the 8.7 cm peel path.
+            for(double S:{-1.,1.})
+                Put(Trim,{-7.85,S*5.39,-2.28},{.26,1.23,.34});
             // Leave the backing just beneath the stock as it exits the slot.
             const FTransform Sheet=Vectra::PrintedLabelPose(1.f);
             Put(Paper,Sheet.TransformPosition({5.77,0.,-.096}),{.52,8.69,.1},Sheet.Rotator());

@@ -152,7 +152,7 @@ void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Locati
     }
     RPM=FMath::Min(RPM,4500.f);
     const float Demand=FMath::IsFinite(UsagePercent)?FMath::Clamp(UsagePercent*.01f,0.f,1.f):0.f;
-    const float Level=FxGain(World);
+    const float Level=.81f*FxGain(World);
     if (IsValid(Voice))
     {
         auto* Wave=Cast<UBenchFanWave>(Voice->Sound.Get());

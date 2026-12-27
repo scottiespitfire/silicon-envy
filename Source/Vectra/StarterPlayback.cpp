@@ -2,6 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "WorkshopPawn.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "AfterHoursPhoto.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
@@ -27,6 +28,8 @@ extern bool WriteStage38(const TCHAR* Mark,const Vectra::FCompanySave& Save);
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Crc.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 
@@ -109,7 +112,7 @@ void AVectraLab::TestStarter()
             PizzaSlices=0;
             PizzaBox.PlacedPos={-195.,360.,.2};
             PizzaBox.PlacedYaw=-18.f;
-            PizzaBox.LidOpen=-102.f;
+            PizzaBox.LidOpen=102.f;
             PizzaBox.Update(Walker->FindComponentByClass<UCameraComponent>(),PizzaState,PizzaKind,PizzaSlices,1.f,true);
             Vectra::Tabby::FBond Bond;
             Bond.Trust=Vectra::Tabby::ETrust::Adopted;
@@ -235,7 +238,7 @@ void AVectraLab::TestStarter()
             PizzaState=4;
             PizzaBox.PlacedPos={-268.,-30.,.2};
             PizzaBox.PlacedYaw=165.f;
-            PizzaBox.LidOpen=-102.f;
+            PizzaBox.LidOpen=102.f;
             PizzaBox.Update(Walker->FindComponentByClass<UCameraComponent>(),PizzaState,PizzaKind,PizzaSlices,1.f,true);
         });
         Look(8.0f,-254.,-30.,180.f,-84.f);
@@ -385,7 +388,82 @@ void AVectraLab::TestStarter()
             SyncWorkshop();
             return Neighborhood.SnacksUsed()==0x24 && DeliveryVisits==Initial+2 && Sim.GroceriesAtDoor() && Sim.Cash()==*Bill-Goods[GoodCatFood].Price;
         });
-        At(17.31f,[Passed](){
+        At(17.06f,[this,&Sim](){
+            PizzaState=1;
+            PizzaSlices=6;
+            PizzaDue=Sim.ElapsedSeconds();
+            PizzaBox.PlacedPos={-20.,62.,75.2};
+            PizzaBox.BindSurface(FTransform::Identity,FTransform::Identity);
+        });
+        Check(17.55f,TEXT("repeat pizza arrives at the door"),[this](){
+            if(PizzaState!=2 || !PizzaBox.PlacedPos.Equals({-192.,-164.,.2},.01)) return false;
+            FPizzaBoxProp Probe40;
+            Probe40.PlacedPos={-21.,56.,75.2};
+            Probe40.PlacedYaw=180.f;
+            const FTransform Turn40(FRotator(0.,37.,0.),FVector(-212.,421.,0.));
+            Probe40.BindSurface(FTransform::Identity,FTransform::Identity);
+            float Angle40=0.f;
+            Probe40.PlacedPos=Probe40.LocationOn(Turn40,FTransform::Identity,Angle40);
+            Probe40.PlacedYaw=Angle40;
+            Probe40.BindSurface(Turn40,FTransform::Identity);
+            return FMath::Abs(Angle40+143.f)<.001f && Probe40.LocationOn(FTransform::Identity,Turn40,Angle40)
+                .Equals({-21.,56.,75.2},.001);
+        });
+        Look(17.75f,-245.,-78.,-58.35f,-58.f);
+        Key(18.05f,EKeys::E);
+        Check(18.42f,TEXT("pick up hot pizza"),[this](){return View==EView::Walk && PizzaState==3;});
+        Look(18.65f,-238.,323.,0.f,-42.f);
+        Key(18.98f,EKeys::E);
+        Check(19.55f,TEXT("open box in second room with raised lid"),[this](){
+            return PizzaState==4 && PizzaBox.PlacedPos.Equals({-156.,323.,.2},2.) && PizzaBox.LidOpen>99.f;
+        });
+        Look(19.78f,-238.,323.,0.f,-63.f);
+        Key(20.05f,EKeys::E);
+        Check(20.40f,TEXT("eat from the open box"),[this](){return PizzaState==4 && PizzaSlices==5;});
+        // Use the actual placement handler, including its occupied-desk path.
+        At(20.66f,[this](){PizzaState=3; bRecordPrompt46=true;});
+        Look(20.81f,-101.,55.,0.f,-41.f);
+        Key(21.14f,EKeys::E);
+        Check(21.46f,TEXT("printer blocks desk pizza"),[this](){
+            if(PizzaState!=3 || PizzaSlices!=5 || !WalkPrompt46.IsEmpty()) return false;
+            auto ClearDesk46=Home.Seats;
+            ClearDesk46.PrinterX=-18.;
+            ClearDesk46.PrinterY=-42.;
+            if(Home.LiveRoomIssue(ClearDesk46,Home.Layout(),Home.BayPose(),true,nullptr)) return false;
+            Home.Seats=ClearDesk46;
+            Walker->Seats=Home.Seats;
+            SyncWorkshop();
+            return true;
+        });
+        Check(21.75f,TEXT("cleared desktop offers pizza placement"),[this](){
+            return WalkPrompt46==TEXT("Set pizza box on desk");
+        });
+        Key(21.92f,EKeys::E);
+        Check(22.43f,TEXT("placed box belongs to the desktop"),[this](){
+            return PizzaState==4 && PizzaBox.Support==FPizzaBoxProp::ESupport::Desk && PizzaSlices==5 &&
+                PizzaBox.PrinterConflict46(-20.,53.) && !PizzaBox.PrinterConflict46(Home.Seats.PrinterX,Home.Seats.PrinterY);
+        });
+        ReadbackDelay+=1.88f;
+        Look(20.81f,-152.,-3.,23.88f,-31.5f);
+        Check(21.20f,TEXT("slices own the desk prompt"),[this](){
+            UE_LOG(LogTemp,Display,TEXT("TARGET46 pizza %s"),*WalkPrompt46);
+            return WalkPrompt46.Contains(TEXT("slice")) && PizzaSlices==5 && View==EView::Walk;
+        });
+        Shot(21.28f,TEXT("DeskPizza46.png"));
+        Key(21.52f,EKeys::E);
+        Check(21.86f,TEXT("desktop slice only"),[this](){return View==EView::Walk && PizzaSlices==4;});
+        Look(22.02f,-165.,-32.,5.55f,-16.f);
+        Check(22.43f,TEXT("PC owns its own prompt"),[this](){
+            UE_LOG(LogTemp,Display,TEXT("TARGET46 monitor %s"),*WalkPrompt46);
+            return WalkPrompt46==TEXT("Use computer") && PizzaSlices==4;
+        });
+        Shot(22.54f,TEXT("DeskPC46.png"));
+        Key(22.85f,EKeys::E);
+        Check(23.96f,TEXT("open PC without taking a slice"),[this](){
+            bRecordPrompt46=false;
+            return View==EView::Desk && PizzaSlices==4;
+        });
+        At(24.25f,[Passed](){
             if(*Passed){UE_LOG(LogTemp,Display,TEXT("VECTRA_DROP_PASS")); UE_LOG(LogTemp,Display,TEXT("VECTRA_STARTER_PASS"));}
             FPlatformMisc::RequestExit(false);
         });
@@ -1456,13 +1534,13 @@ void AVectraLab::TestStarter()
     Click(51.20f,1250,664);
     Click(51.45f,1250,704);
     Check(51.87f,TEXT("a double click cannot accept the offer"),[this,&Sim](){
-        return View==EView::Desk && bMailOpen && InboxRow==3 && (ReadMail&8) &&
+        return View==EView::Desk && bMailOpen && InboxRow==3 && !(ReadMail&8) &&
             Sim.CanBeginNextOrder() && Sim.Cash()==634;
     });
     Shot(51.99f,TEXT("StarterNora.png"));
     Click(52.30f,205,242);
     Check(52.65f,TEXT("open Eli's own follow-up before accepting Nora"),[this,&Sim](){
-        return bMailOpen && InboxRow==0 && Sim.CanBeginNextOrder() && Sim.Statement().Orders==1 && Sim.Cash()==634;
+        return bMailOpen && InboxRow==0 && (ReadMail&8) && Sim.CanBeginNextOrder() && Sim.Statement().Orders==1 && Sim.Cash()==634;
     });
     Shot(52.76f,TEXT("StarterThanks.png"));
     Click(53.12f,201,536);

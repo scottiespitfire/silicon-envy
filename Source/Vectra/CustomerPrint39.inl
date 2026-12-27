@@ -43,29 +43,38 @@ bool Vectra::AfterHours::FPhotoStudio::Develop39(AActor* Office,const FCompanySi
     const int Stars=Company.RatingFor(Job);
     const FString Name(UTF8_TO_TCHAR(Company.BuyerName(Job,Edition.Buyer)));
     const auto Model=Keepsake39::Model(Company,Job);
-    const FLinearColor StockPaper=Swatch(0xE4DECC);
-    UI.Rect(0,0,420,540,StockPaper);
-    UI.Rect(50,58,42,8,StudioInk);
-    UI.Type(TEXT("BUILD ARCHIVE"),51,107,26,StudioInk,700);
-    UI.Type(FString::Printf(TEXT("%02d"),Job+1),176,254,188,StudioInk,700,.5f);
-    UI.Type(Model,176,409,32,StudioInk,700,.5f,276);
-    UI.Type(FString::Printf(TEXT("%d GB   /   PASSED"),Company.Capacity(Job)),176,466,23,StudioInk,600,.5f);
-    // Only 338 texels of the middle panel are exposed. Mat the whole
-    // installation inside it so neither end of a three-fan board is cropped.
-    UI.Rect(422,0,436,540,StockPaper);
-    UI.Type(TEXT("INSTALLED"),640,97,29,StudioInk,700,.5f);
-    FCanvasTileItem Tile(FVector2D(473.,176.),Photo->GetResource(),FVector2D(334.,188.),
+    const FLinearColor StockPaper=Swatch(0x293838),PaperInk=Swatch(0xDED7C5);
+    const FLinearColor Brass=Swatch(0xD4AC70),Quiet=Swatch(0xB6BCAF);
+    UI.Rect(0,0,1280,540,StockPaper);
+    // Keep the full submitted image within the 338 px centre opening. The
+    // deep paper mat replaces the bright full-height cream proof sheet.
+    UI.Rect(477,121,326,185,Brass);
+    FCanvasTileItem Tile(FVector2D(479.,123.),Photo->GetResource(),FVector2D(322.,181.),
                         FVector2D(0.,0.),FVector2D(1.,1.),FLinearColor::White);
-    UI.Type(UTF8_TO_TCHAR(Company.BuyerBrief(Job,Edition.Buyer)),640,432,20,StudioInk,600,.5f,284);
     Tile.BlendMode=SE_BLEND_Opaque;
     Page39->DrawItem(Tile);
-    UI.Type(TEXT("RELAY   /   SCORE"),1104,95,25,StudioMuted,600,.5f);
-    UI.Type(FString::FromInt(Company.CustomerScore(Job)),1104,189,73,StudioLime,700,.5f,282);
-    for(int I=0;I<5;++I) UI.Rect(975+53*I,291,44,13,I<Stars?StudioLime:StudioRule);
-    UI.Type(Name,1104,387,36,StudioWhite,700,.5f,284);
-    UI.Type(TEXT("APPROVED"),1104,450,25,StudioMuted,600,.5f);
+    UI.Type(Name,640,354,38,PaperInk,600,.5f,302);
+    UI.Type(Model,640,404,28,Quiet,500,.5f,302);
+    if(AwardExtras46&1)
+    {
+        UI.Type(TEXT("CUSTOMER BUILD"),186,111,27,Quiet,600,.5f,283);
+        UI.Type(FString::Printf(TEXT("%02d"),Job+1),186,225,127,PaperInk,700,.5f,282);
+        UI.Rect(154,321,64,4,Brass);
+        UI.Type(Model,186,376,31,PaperInk,600,.5f,294);
+        UI.Type(FString::Printf(TEXT("%d GB"),Company.Capacity(Job)),186,425,26,Quiet,500,.5f);
+    }
+    if(AwardExtras46&2)
+    {
+        const int Measured=Company.CustomerScore(Job);
+        UI.Type(TEXT("RELAY SCORE"),1094,111,27,Quiet,600,.5f,282);
+        UI.Type(Measured>0 ? FString::FromInt(Measured) : FString(TEXT("Unrecorded")),
+            1094,224,75,PaperInk,700,.5f,290);
+        for(int I=0;I<5;++I) UI.Rect(967+53*I,310,42,11,I<Stars ? Brass : StudioRule);
+        UI.Type(Name,1094,376,31,PaperInk,600,.5f,289);
+        UI.Type(TEXT("APPROVED"),1094,425,26,Quiet,500,.5f);
+    }
     UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(Office,DrawContext);
-    if(!Wall.Show(Office,Film39)) return false;
+    if(!Wall.Show(Office,Film39,AwardExtras46)) return false;
     Lens.Framed=-1;
     Award39=uint8(Job+1);
     return true;

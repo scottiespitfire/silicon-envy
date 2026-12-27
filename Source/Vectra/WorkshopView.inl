@@ -60,11 +60,10 @@ const int32 ShopPhase=PhaseFor(GearRow);
 Box(80,109,1440,685,Graphite);
 Box(80,109,486,685,ShopPaper);
 
-// The first buyer is active from the first email. A missing tool only
-// prevents its use. A referral becomes active on acceptance in Mail.
+// Mail opens a draft. Only the parts order commits the buyer and components.
 const TCHAR* ShopState=HasReply ? TEXT("APPROVED") : Sim.BuyerTesting() ? TEXT("BUYER TESTING") :
-    Paid ? TEXT("IN TRANSIT") : TEXT("ACTIVE");
-WorkUI.Type(DeskBuyer+TEXT("  /  ")+GB(Sim.Capacity(WorkJob)),116,151,28,White,700,0,265);
+    Paid ? TEXT("IN TRANSIT") : Purchased ? TEXT("COMMITTED") : TEXT("DRAFT");
+WorkUI.Type(DeskRecipient+TEXT("  /  ")+GB(Sim.Capacity(WorkJob)),116,151,28,White,700,0,265);
 WorkUI.Type(ShopState,530,151,17,ShopLime,600,1,142);
 const int32 ShopReceipt=Sim.PriceFor(WorkJob)+(Paid ? Sim.CraftPremium(WorkJob) : Sim.CertifiedPremium());
 const int32 ShopMaterials=Sim.ProductCost(WorkJob);
@@ -115,7 +114,7 @@ else if (BoxedPrinter && Stage==EDispatch::Packed) WorkshopGoal=TEXT("Install th
 else if (HasReply)
     WorkshopGoal=Sim.CanBeginNextOrder() ? TEXT("Review the ")+GB(Sim.Capacity(WorkJob+1))+TEXT(" offer in Mail.") : OrderNotice;
 else if (!Purchased)
-    WorkshopGoal=Sim.CartReady() ? FString(TEXT("Place the parts order in Browser.")) :
+    WorkshopGoal=Sim.CartReady() ? FString(TEXT("Checkout in Browser locks this buyer.")) :
         TEXT("Order ")+GB(Sim.Capacity(WorkJob))+TEXT(" parts for ")+DeskBuyer+TEXT(".");
 else if (Stage==EDispatch::Carrying) WorkshopGoal=TEXT("Pack the card beside the home PC.");
 else if (Stage==EDispatch::Staged) WorkshopGoal=TEXT("Book the courier in Orders.");
@@ -180,7 +179,7 @@ else if (Gear.Complete() && GearWaiting)
         TEXT("Your build can start. Set up the printer beside the home PC before shipping.");
 else if (ReadyShop)
 {
-    if (EliJob && HasReply) WorkshopSkill=TEXT("Accept Nora's 8 GB offer to unlock Quick fit at the bench.");
+    if (EliJob && HasReply) WorkshopSkill=TEXT("Start an 8 GB draft in Mail to unlock Quick Fit. Pick your buyer before checkout.");
     else if (StarterJob)
     {
         const FString Packages=Digits(Sim.Required(Vectra::MemoryItem))+TEXT(" x ")+GB(Target.PackageGB);

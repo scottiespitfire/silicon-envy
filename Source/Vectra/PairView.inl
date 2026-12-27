@@ -58,7 +58,7 @@
         RemainingRepeats ? RepeatCount+TEXT(" left") : TEXT("One pilot, then ")+RepeatCount;
     const auto RepeatTotals=[&](int32 FundingRoute)
     {
-        const auto Quote=Jobs.Quote(FundingRoute);
+        const auto Quote=Sim.Quote44(FundingRoute);
         return RepeatCount+TEXT("    Net ")+Money(Quote.Profit*OptionalPairs)+TEXT("    Fees ")+Money(Quote.Fee*OptionalPairs);
     };
     const bool DriftWaiting=Jobs.Available(Vectra::PairDrift) && Jobs.FirstScreening();
@@ -77,7 +77,7 @@
     const FString PairBriefs[]={
         TEXT("Stop-motion class    /    2 x 16 GB    /    18,000+ pts each"),
         TEXT("Final lighting pass    /    2 x 32 GB    /    21,000+ pts each"),
-        TEXT("Jon covers ")+Money(Jobs.Quote(Vectra::PairJon).PartnerCost())+TEXT(" for a ")+Money(Jobs.Quote(Vectra::PairJon).Fee)+TEXT(" fee at pickup")
+        TEXT("Jon covers ")+Money(Sim.Quote44(Vectra::PairJon).PartnerCost())+TEXT(" for a ")+Money(Sim.Quote44(Vectra::PairJon).Fee)+TEXT(" fee at pickup")
     };
     // Resolve selection before drawing any row. A number key and Enter in
     // the same frame may open the quote but cannot also sign it.
@@ -111,7 +111,7 @@
         const bool OfferedNow=Jobs.Available(RouteIndex);
         const bool RouteHot=OfferedNow && OverRoute(RouteIndex);
         const bool Highlight=PairBusy ? Jobs.Active==RouteIndex : PairChoice==RouteIndex;
-        const auto Offer=Jobs.Quote(RouteIndex);
+        const auto Offer=Sim.Quote44(RouteIndex);
         const int32 Missing=Offer.Upfront-PairCash;
         const bool Dim=!OfferedNow && !Highlight;
         Round(114,RouteY,692,130,4,Highlight ? PairTint : RouteHot ? Raised : Panel);
@@ -171,15 +171,15 @@
                  879,CardY+57,21,LayoutIndex==1 ? Amber : PairSoft,0,false,571);
         }
         Box(879,627,571,1,Rule);
-        Text(PairCash<Jobs.Quote(Vectra::PairCedar).Upfront ? TEXT("Short on cash? Review Jon's advance.") :
+        Text(PairCash<Sim.Quote44(Vectra::PairCedar).Upfront ? TEXT("Short on cash? Review Jon's advance.") :
              TEXT("One pair per signature"),879,653,24,White,0,true,571);
         Text(TEXT("After 60 s, confirm pickup here to get paid."),879,699,22,PairSoft,0,false,571);
         return;
     }
-    const auto Terms=Jobs.Quote(DetailRoute);
+    const auto Terms=Sim.Quote44(DetailRoute,IsReceipt);
     const bool Film=DetailRoute==Vectra::PairDrift;
     const bool Advance=DetailRoute==Vectra::PairJon;
-    const bool Funded=IsPreview && Jobs.CanStart(DetailRoute,PairCash);
+    const bool Funded=IsPreview && Sim.CanSign44(DetailRoute);
     const int32 PairLow=PairCash-(IsPreview ? Terms.Upfront : 0);
     Readout(IsReceipt ? TEXT("LAST RECEIPT   /   PAID") : PairBusy ?
         (AwaitingPickup ? TEXT("PICKUP REQUIRED") : TEXT("PARTNER PRODUCTION")) : TEXT("QUOTE   /   ONE PAIR"),879,157,19,PairGain);
@@ -212,7 +212,7 @@
     }
     Box(879,338,571,1,Rule);
     PairLine(352,TEXT("Buyer pays for two cards"),Money(Terms.Sale),White);
-    PairLine(386,Advance ? TEXT("Repay Jon for production") : TEXT("Production and inspection"),TEXT("-")+Money(Terms.PartnerCost()),White);
+    PairLine(386,Advance ? TEXT("Repay Jon for production") : (Terms.PartnerCost()<Jobs.Quote(DetailRoute).PartnerCost()?TEXT("Local check  /  $50 saved"):TEXT("Production and inspection")),TEXT("-")+Money(Terms.PartnerCost()),White);
     PairLine(420,Advance ? TEXT("Jon's fee at pickup") : TEXT("Financing fee"),
              Advance ? (JonRebate>0 ? FString::Printf(TEXT("-$%d (-$%d VIP)"),Terms.Fee,JonRebate) : TEXT("-")+Money(Terms.Fee)) : Money(0),White);
     PairLine(454,TEXT("Net profit"),TEXT("+")+Money(Terms.Profit),PairGain);
@@ -297,7 +297,7 @@
     else
     {
         Text(TEXT("Nothing charged. Your cash stays at ")+Money(PairCash)+TEXT("."),879,559,22,White,0,true,571);
-        Text(Film && DriftWaiting && Jobs.CanStart(Vectra::PairCedar,PairCash) ?
+        Text(Film && DriftWaiting && Sim.CanSign44(Vectra::PairCedar) ?
             TEXT("Try Cedar first. Drift will wait for pickup.") :
             TEXT("Review Jon's advance to start a Cedar pair for $0."),879,619,22,PairSoft,0,false,571);
         Round(879,690,571,55,4,Raised);

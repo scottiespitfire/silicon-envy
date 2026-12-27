@@ -1,5 +1,19 @@
 // FCompanySimulation. Use the sold edition and its own test marks, never a
 // later board's readings. A review grants negotiating room, never a payment.
+        const char* SaleIssuer(int Job) const
+        {
+            if(Job<0 || Job>=ApprovedCount()) return "";
+            return Job ? LaterSellers[Job-1] : FirstSeller;
+        }
+        // Preview technologies without mutating the future order before BeginNextOrder.
+        int NextPartsCost() const
+        {
+            const int Next=JobIndex()+1;
+            if(!CanBeginNextOrder()) return 0;
+            auto Card=Venture.Cards[Next];
+            Card.Tech=Venture.Research|Data42.TechFor(Next);
+            return JobBoard(Next).CostUSD+Card.Cost(JobBoard(Next).ChipsRequired());
+        }
         const char* BuyerName(int Job,int Who) const
         {
             if(Who) return FEdition::Contact(Who);
@@ -9,7 +23,7 @@
         const char* BuyerBrief(int Job,int Who) const
         {
             switch(Who) {
-            case 1: return "Esports / frame latency";
+            case 1: return "Esports / slowest turn";
             case 2: return "Editing / stable memory";
             case 3: return "Home theater / quiet power";
             case 4: return "Overclocking / core margin";
@@ -21,13 +35,27 @@
         const char* BuyerGoal(int Job,int Who) const
         {
             switch(Who) {
-            case 1: return Capacity(Job)<8 ? "Stable 60 FPS est. / 16.7 ms" : "Stable score 10% over target";
+            case 1:
+                if(Job<ApprovedCount() && !TurnFPS41(Job))
+                    return Capacity(Job)<8 ? "Stable 60 FPS est. / 16.7 ms" : "Stable score 10% over target";
+                switch(TurnGoal41(Job))
+                {
+                case 35: return "Stable / 35+ FPS hairpin low";
+                case 60: return "Stable / 60+ FPS hairpin low";
+                case 75: return "Stable / 75+ FPS hairpin low";
+                default: return "Stable / 100+ FPS hairpin low";
+                }
             case 2: return JobBoard(Job).ChipsRequired()>6 ? "Stable 32 GB with pads" : "Extra RAM + stable test";
-            case 3: return "Quiet award, under rated watts";
+            case 3: return "Stable, quiet and under rated watts";
             case 4: return "+40 MHz headroom, fast award";
-            case 5: return "Stock fit, stable, $30 resale";
+            case 5: return "Stock fit, Relay stability, $30 resale margin";
             default: return JobBoard(Job).MemoryGB==4 ? "Stable 4 GB, $189 base quote" : "Cool award / below 72 C";
             }
+        }
+        int TurnGoal41(int Job) const
+        {
+            const int GB=JobBoard(Job).MemoryGB;
+            return GB==4 ? 35 : GB==8 ? 60 : GB==16 ? 75 : 100;
         }
         int CustomerScore(int I) const
         {
@@ -48,7 +76,10 @@
             const int M=Marks[I];
             if(!(M&Craft::Stable)) return false;
             switch(E.Buyer) {
-            case 1: return Capacity(I)<8 ? CustomerScore(I)>=8400 : (M&Craft::Fast)!=0;
+            case 1:
+                // Old signed sales retain their score rule when no turn was sampled.
+                if(TurnFPS41(I)) return TurnFPS41(I)>=TurnGoal41(I);
+                return Capacity(I)<8 ? CustomerScore(I)>=8400 : (M&Craft::Fast)!=0;
             case 2: return Card.ChipsRequired()>6 ? (M&Craft::Pads)!=0 : E.Extra!=0;
             case 3: return (M&Craft::Quiet) && E.RPM>0 && E.Watts>0 && E.Watts<Card.PowerWatts;
             case 4: return E.Headroom()>=40 && (M&Craft::Fast);
@@ -56,15 +87,24 @@
             default: return Card.MemoryGB==4 ? !E.Extra && !E.Bid : (M&Craft::Cool)!=0;
             }
         }
-        int RatingFor(int I) const
+        int OriginalRating41(int I) const
         {
             if(I<0 || I>=JobCount()) return 0;
             return 3+int(Craft::GradeCount(Marks[I]&Craft::Prep)>=3)+int(PriorityMet(I));
         }
+        int RatingFor(int I) const { return OriginalRating41(I)-ServicePenalty41(I); }
         const char* CustomerReview(int I) const
         {
             const int Who=Venture.Cards[I].Buyer;
-            if(!(Marks[I]&Craft::Stable)) return "It ran, but I wanted a signed stability check before shipping.";
+            switch(ServiceStage41(I))
+            {
+            case EService41::Claim: return "It cuts out after a long session. Can you check the returned card?";
+            case EService41::Inspected: return "Thanks for checking. Can you fix mine or arrange an exchange?";
+            case EService41::Exchange: return "The replacement works. I'll try a different builder next time.";
+            case EService41::Repaired: return "My card is back and running again. Thanks for fixing it.";
+            default: break;
+            }
+            if(!(Marks[I]&Craft::Stable)) return "It passed the score target. Relay didn't certify stability on the run you shipped.";
             if(PriorityMet(I) && RatingFor(I)<5) return "The spec is right. I'd like a cleaner assembly next time.";
             const bool Hit=PriorityMet(I);
             switch(Who) {
@@ -100,7 +140,7 @@
         bool RepeatBuyer(int Job,int Who) const
         {
             if(Job<=0 || Job>=JobCount() || Job>ApprovedCount()) return false;
-            return Venture.Cards[Job-1].Buyer==Who && RatingFor(Job-1)>=4 &&
+            return Venture.Cards[Job-1].Buyer==Who && !ServicePenalty41(Job-1) && RatingFor(Job-1)>=4 &&
                 (Who!=0 || JobBoard(Job-1).MemoryGB>=16);
         }
         bool ReferredBuyer(int Job,int Who) const
@@ -110,12 +150,25 @@
         int QuoteLimit(int I,int Who) const
         {
             const int Base=FFoundry::Ceiling(Who,Reputation(I),Venture.Cards[I].Tech);
-            return Base+5*(RepeatBuyer(I,Who) || ReferredBuyer(I,Who));
+            const int Limit=Base+5*(RepeatBuyer(I,Who) || ReferredBuyer(I,Who));
+            // Honor a price already negotiated. Changing buyer relinquishes it.
+            const auto& Existing=Venture.Cards[I];
+            return Who==Existing.Buyer && Existing.Bid>Limit ? Existing.Bid : Limit;
         }
         bool ValidQuote(int I) const
         {
             const auto& E=Venture.Cards[I];
-            if(E.Bid<=QuoteLimit(I,E.Buyer)) return true;
+            // Reconstruct the best price attainable before any returns. Including
+            // the saved bid in its own ceiling would accept a forged quote.
+            int Original=0;
+            for(int J=0;J<I;++J) Original+=OriginalRating41(J);
+            const int Average=I ? (Original+I/2)/I : 0;
+            const int Prev=I ? Venture.Cards[I-1].Buyer : -1;
+            const bool Repeat=I && E.Buyer==Prev && OriginalRating41(I-1)>=4 &&
+                (Prev!=0 || JobBoard(I-1).MemoryGB>=16);
+            constexpr int Leads[]={3,4,5,2,1,3};
+            const bool Referral=I && OriginalRating41(I-1)==5 && Leads[Prev]==E.Buyer;
+            if(E.Bid<=FFoundry::Ceiling(E.Buyer,Average,E.Tech)+5*(Repeat || Referral)) return true;
             // Grandfather offers signed under the old quiet-editor reviews.
             // Never rewrite the historical price, sale or balance on load.
             if(E.Buyer>2 || !I) return false;

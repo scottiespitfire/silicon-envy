@@ -2,7 +2,7 @@
 // for each held tool. All distances below follow that tool's local +Z axis.
 // The mounting component stays fixed when the plunger or heater is animated.
 void PrecisionGrip(USceneComponent* Tool,int32 Id,UMaterialInterface* Surface,bool Held,double Pressure,
-                   bool Driving=false,double WristYaw=0.)
+                   bool Driving=false,double WristYaw=0.,double Approach=0.)
 {
     const int32 MountSlot=Id==3 ? 1 : 0;
     const auto& Parts=Tool->GetAttachChildren();
@@ -108,7 +108,7 @@ void PrecisionGrip(USceneComponent* Tool,int32 Id,UMaterialInterface* Surface,bo
     const double Creep=Id==3 ? .11 : Id==2 ? .055 : .025;
     const FQuat Curl=FRotator(-.85*Load,Id==2 ? 90. : WristYaw,Load*2.7).Quaternion();
     const double Press=Driving ? FMath::Clamp(Pressure-.55,0.,.45)*.28 : Creep*Load;
-    const FTransform GripPose(Curl,Pinch-FVector(0.,0.,Press),FVector(Unit));
+    const FTransform GripPose(Curl,Pinch+FVector(0.,0.,Approach-Press),FVector(Unit));
     if(!Glove->GetRelativeTransform().Equals(GripPose,1.e-5)) Glove->SetRelativeTransform(GripPose);
     if(!Glove->IsVisible()) Glove->SetVisibility(true);
 }

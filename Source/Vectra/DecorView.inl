@@ -478,7 +478,7 @@ if(Home.DecorRow()==5)
 else if(Home.DecorRow()==7)
 {
     for(int32 I=0;I<3;++I)
-        if(Over(ShelfX(I),788,272,55)) SupportPick=I;
+        if((I==1 || Home.MoveInReady(4)) && Over(ShelfX(I),788,272,55)) SupportPick=I;
 }
 if (Home.MoveInReady(2) && (Pressed(EKeys::M) || (Click && (PickOver || (MX>464 && Home.DecorRow()!=5 && Home.DecorRow()!=7 && !RotateOver && !SwapButton && MY<780)))))
 {
@@ -711,7 +711,9 @@ if(Home.CanUndoDecor() && UndoOver) Round(237,52,104,46,4,Hairline);
 Text(TEXT("Z  Undo"),247,64,19,Home.CanUndoDecor() ? White : MutedUI,0,true,88);
 Text(TEXT("R  Reset"),350,64,19,DirtyDecor ? White : MutedUI,0,true,88);
 Text(StillPacked(SelectedDecor) ? TEXT("Open its box or use Move-In on your phone.") : SelectedDecor==Home.DeskRow ? TEXT("M   Move desk     Z   Undo placement") : SelectedDecor==Home.ChairRow ? TEXT("M   Move chair      C   Move sofa") : SelectedDecor==Home.BenchRow && Home.bHasBench ? TEXT("M   Move bench     Z   Undo placement") : SelectedDecor==Home.RugRow ? TEXT("Click the rug or press M to move freely.") :
-    SelectedDecor==5 ? TEXT("Click a wall hook or use the arrows") : SelectedDecor==7 ? TEXT("Pick a surface or use the arrows") :
+    SelectedDecor==5 ? TEXT("Click a wall hook or use the arrows") :
+    SelectedDecor==7 && !Home.MoveInReady(4) ? TEXT("Unpack lamps for both table options.") :
+    SelectedDecor==7 ? TEXT("Pick a surface or use the arrows") :
     TEXT("Use the arrows to preview changes"),59,100,19,DecorSoft,0,false,374);
 Text(TEXT("FINISHES"),60,128,16,DecorSoft,0,true);
 Box(155,136,284,1,Hairline);
@@ -742,6 +744,7 @@ for(int32 I=0;I<Home.DecorRows;++I)
         Text(TEXT("Move"),251,Y-11,19,PickOver ? Graphite : HoverLime,.5f,true,59);
     }
     const TCHAR* Choice=Home.DecorName(I,Home.DecorIndex(I));
+    if(I==7 && !Home.MoveInReady(4)) Choice=Home.DecorName(7,1);
     if(I==6 && Home.Seating().OnDesk[0]) Choice=TEXT("Work desk");
     else if (I==Home.DeskRow && Home.Seating().CustomDesk)
         Choice=Home.Seating().DeskY>220. ? TEXT("Bedroom") : TEXT("Custom");
@@ -813,9 +816,11 @@ else if(SelectedDecor==7)
 {
     for(int32 I=0;I<3;++I)
     {
-        const bool Active=I==Home.DecorIndex(7);
+        const bool Active=I==(Home.MoveInReady(4) ? Home.DecorIndex(7) : 1);
+        const bool PackedTable=!Home.MoveInReady(4) && I!=1;
         Round(ShelfX(I),788,272,55,5,Active ? StudioLime : SupportPick==I ? HoverLime : Graphite);
-        Text(Home.DecorName(7,I),ShelfX(I)+136,803,20,Active || SupportPick==I ? Graphite : White,.5f,true,250);
+        Text(PackedTable ? (I ? TEXT("Lower shelf (packed)") : TEXT("Table (packed)")) : Home.DecorName(7,I),
+            ShelfX(I)+136,803,20,Active || SupportPick==I ? Graphite : PackedTable ? MutedUI : White,.5f,true,250);
     }
     return;
 }

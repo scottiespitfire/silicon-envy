@@ -10,6 +10,12 @@ $versionLine = @(Select-String -LiteralPath (Join-Path $project 'Config\DefaultG
 if ($versionLine.Count -ne 1) { throw 'Expected a single ProjectVersion in DefaultGame.ini.' }
 $version = $versionLine[0].Matches[0].Groups[1].Value.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid project version.' }
+$number = $version
+$revision = @(Select-String -LiteralPath (Join-Path $project 'Config\DefaultGame.ini') -Pattern '^Revision=(.+)$')
+if ($revision.Count) {
+    if ($revision.Count -ne 1 -or $revision[0].Matches[0].Groups[1].Value.Trim() -notmatch '^R[1-9][0-9]*$') { throw 'Invalid project revision.' }
+    $version += ' ' + $revision[0].Matches[0].Groups[1].Value.Trim()
+}
 $name = "Silicon Envy $version - GPU Tycoon.lnk"
 $caption = "Play Silicon Envy $version - GPU Tycoon"
 
@@ -27,7 +33,7 @@ function Get-StudioLinks {
     }
 }
 $commands = Get-Content -LiteralPath $launcher
-if ($commands -notcontains "title Silicon Envy - GPU Tycoon $version" -or
+if ($commands -notcontains "title Silicon Envy - GPU Tycoon $number" -or
     $commands -notcontains 'python "%~dp0Tools\Vectra.py" play' -or
     !(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Vectra.py') -PathType Leaf)) {
     throw 'The desktop launcher must use the current project version and normal play mode.'

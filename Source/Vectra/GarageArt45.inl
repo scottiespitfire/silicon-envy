@@ -1,0 +1,381 @@
+// Included at file scope by GarageFittings44. Geometry lives on the garage
+// actor. No component, ticking object or material is retained across visits.
+namespace Vectra::GarageArt45
+{
+    using GarageFurniture44::FBatch;
+    using GarageFurniture44::Legend;
+    enum class EFinish { Ink,Steel,Ivory,Glove,Honey,Kraft,Green,Light,Blue,Skin,Hair,Red,Count };
+    enum class ERole { Fixed,Head,RightArm,LeftArm,Driver,Probe,Jig,Slider,Nozzle,Oven,Test,
+        Dispatch,Pick,Assembly,Ready,Tested,Transit,Delivered,Idle,Progress,Stock,Lot,Pack };
+    struct FParts
+    {
+        FBatch Batches[int(EFinish::Count)];
+        FBatch& operator[](EFinish F) {return Batches[int(F)];}
+    };
+
+    // Group by moving part first and finish second. A single component owns
+    // all sections of each joint, so there are no per-frame vertex uploads.
+    struct FMeshes
+    {
+        AActor* Garage;
+        KitchenGeometry::FBuilder B;
+        UMaterialInstanceDynamic* Materials[int(EFinish::Count)]{};
+        FMeshes(AActor* Owner,UMaterialInterface* Paint):Garage(Owner),B{Owner,Paint,nullptr} {}
+        UMaterialInstanceDynamic* Material(EFinish Finish)
+        {
+            auto*& Mat=Materials[int(Finish)];
+            if(Mat) return Mat;
+            switch(Finish)
+            {
+                case EFinish::Steel: Mat=B.Finish({.397f,.439f,.466f},.32f,.77f); break;
+                case EFinish::Ivory: Mat=B.Finish({.828f,.802f,.707f},.51f); break;
+                case EFinish::Glove: Mat=B.Finish({.019f,.151f,.176f},.64f); break;
+                case EFinish::Honey: Mat=B.Finish({.84f,.375f,.038f},.42f,.11f); break;
+                case EFinish::Kraft: Mat=B.Finish({.458f,.261f,.123f},.76f); break;
+                case EFinish::Green: Mat=B.Finish({.427f,.84f,.102f},.34f,0.f,1.63f); break;
+                case EFinish::Light: Mat=B.Finish({.93f,.422f,.076f},.34f,0.f,1.8f); break;
+                case EFinish::Blue: Mat=B.Finish({.091f,.154f,.342f},.72f); break;
+                case EFinish::Skin: Mat=B.Finish({.57f,.226f,.116f},.58f); break;
+                case EFinish::Hair: Mat=B.Finish({.041f,.022f,.043f},.57f); break;
+                case EFinish::Red: Mat=B.Finish({.721f,.082f,.031f},.46f); break;
+                default: Mat=B.Finish({.023f,.034f,.042f},.58f,.11f); break;
+            }
+            Mat->SetScalarParameterValue(TEXT("Detail"),Finish==EFinish::Kraft ? .37f : .10f);
+            if(Finish==EFinish::Blue) Mat->SetScalarParameterValue(TEXT("Fabric"),.64f);
+            return Mat;
+        }
+        void Mount(FParts& Pieces45,ERole Role,const TCHAR* Label,int Slot=0,USceneComponent* Cart=nullptr)
+        {
+            auto* Mesh=NewObject<UProceduralMeshComponent>(Garage);
+            B.Configure(Mesh,Cart ? Cart : Garage->GetRootComponent(),Material(EFinish::Ink));
+            Mesh->SetVisibleInRayTracing(false);
+            Mesh->ComponentTags.Add(FName(TEXT("GarageMotion45"),1+int(Role)));
+            Mesh->ComponentTags.Add(Label);
+            if(!Cart) Mesh->ComponentTags.Add(TEXT("GarageFittings44"));
+            if(Role==ERole::Stock || Role==ERole::Lot || Role==ERole::Pack)
+                Mesh->ComponentTags.Add(FName(TEXT("Shelf45"),1+Slot));
+            int32 Section=0;
+            for(int Index=0;Index<int(EFinish::Count);++Index)
+            {
+                const FBatch& Shape=Pieces45.Batches[Index];
+                if(Shape.Points.IsEmpty()) continue;
+                Mesh->CreateMeshSection(Section,Shape.Points,Shape.Indices,Shape.Normals,Shape.UV,
+                    TArray<FColor>(),Shape.Tangents,false);
+                Mesh->SetMaterial(Section++,Material(EFinish(Index)));
+            }
+            Mesh->SetVisibility(Role==ERole::Fixed || Role==ERole::Head || Role==ERole::RightArm ||
+                Role==ERole::LeftArm || Role==ERole::Slider || Role==ERole::Nozzle);
+            Mesh->RegisterComponent();
+        }
+
+        // A two-tier parts trolley, entirely inside the 85 x 53 cm footprint.
+        // The root belongs to the property, not to a particular equipment set.
+        void Trolley()
+        {
+            for(USceneComponent* Child:Garage->GetRootComponent()->GetAttachChildren())
+                if(IsValid(Child) && Child->ComponentHasTag(TEXT("GarageStock45"))) return;
+            auto* Cart=B.Group({150.,306.,0.});
+            Cart->ComponentTags.Add(TEXT("GarageStock45"));
+            FParts Body;
+            auto& Steel=Body[EFinish::Steel];
+            auto& Rubber=Body[EFinish::Ink];
+            auto& Paint=Body[EFinish::Glove];
+            for(double X:{-38.,38.}) for(double Y:{-22.,22.})
+            {
+                Steel.Block({X,Y,49.},{3.,3.,83.});
+                Steel.Block({X,Y,9.3},{6.,6.,1.5});
+                for(double S:{-1.,1.}) Steel.Block({X,Y+S*2.1,6.5},{3.6,.73,5.4});
+                Rubber.Tube({{X,Y-1.7,4.3},{X,Y+1.7,4.3}},4.22,FVector::UpVector,14);
+                Steel.Tube({{X,Y-2.7,4.3},{X,Y+2.7,4.3}},1.3,FVector::UpVector,10);
+            }
+            for(double Z:{20.,66.})
+            {
+                Paint.Housing({0.,0.,Z-1.4},{84.,52.,2.8},1.6);
+                Rubber.Block({0.,0.,Z+.1},{74.,47.,.2});
+                Paint.Block({0.,24.6,Z+4.},{81.,2.,8.});
+                for(double X:{-41.,41.}) Paint.Block({X,0.,Z+2.8},{1.2,50.,5.6});
+                for(double X:{-32.,32.}) Body[EFinish::Honey].Block({X,-26.,Z-1.4},{7.5,.23,1.8});
+            }
+            for(double X:{-38.,38.})
+                Rubber.Tube({{X,-23.,90.},{X,23.,90.}},1.74,FVector::UpVector,12);
+            Steel.Block({0.,-25.,63.5},{36.,2.,8.});
+            Rubber.Block({0.,-26.08,63.5},{34.,.2,6.9});
+            Legend(Body[EFinish::Ivory],{0.,-26.22,63.5},-FVector::ForwardVector,4.8,"KITS");
+            Mount(Body,ERole::Fixed,TEXT("GarageCartFrame45"),0,Cart);
+            // Four boxes per shelf, two side by side and two high. Barcode,
+            // printed picking tab and packing tape are part of their own kit.
+            for(int I=0;I<8;++I)
+            {
+                FParts Kit;
+                const FVector P(I%2 ? 17.8 : -17.8,-.4,66.2-46.*(I/4)+11.3*((I/2)%2));
+                Kit[EFinish::Kraft].Housing(P+FVector(0,0,5.55),{34.,40.,11.1},.35);
+                auto& Band=Kit[EFinish::Ivory];
+                Band.Block(P+FVector(0.,0.,11.18),{4.,39.9,.16});
+                Band.Block(P+FVector(0.,-20.,8.3),{4.,.15,5.8});
+                Band.Block(P+FVector(8.9,-20.05,5.4),{11.6,.21,6.3});
+                Band.Block(P+FVector(-10.3,-20.07,5.3),{4.3,.18,4.3});
+                auto& Ink=Kit[EFinish::Ink];
+                for(int K=0;K<11;++K) Ink.Block(P+FVector(4.5+K*.86,-20.19,5.9),{K%3 ? .25 : .59,.12,3.});
+                Ink.Block(P+FVector(8.8,-20.19,3.58),{9.1,.12,.45});
+                Ink.Block(P+FVector(-10.3,-20.2,5.3),{2.2,.11,2.2});
+                Mount(Kit,ERole::Stock,TEXT("KitBox45"),I,Cart);
+            }
+        }
+
+        void Technician()
+        {
+            FParts Board,Driver,Probe;
+            const FVector P(145.,-319.,83.56);
+            Board[EFinish::Glove].Block(P,{30.,12.,.24});
+            Board[EFinish::Steel].Block(P+FVector(0,0,.42),{5.4,5.4,.67});
+            for(double S:{-1.,1.})
+            {
+                for(int I=0;I<4;++I)
+                    Board[EFinish::Ink].Block(P+FVector(S*5.2,-4.+I*2.6,.31),{2.4,1.85,.47});
+                for(double X:{7.,9.7})
+                    Board[EFinish::Honey].Revolve(P+FVector(X*S,X<8. ? 1.74 : .75,0),
+                        {{.74,.12},{.74,.35},{.24,.35},{0.,.18}},10);
+            }
+            Mount(Board,ERole::Jig,TEXT("SamBoard45"));
+            // Tools are local to the bit tip. Position follows the actual palm
+            // and the bit stays perpendicular to the fixture during contact.
+            Driver[EFinish::Steel].Revolve(FVector::ZeroVector,{{.18,0.},{.22,4.2},{.97,4.8},{.97,6.}},12);
+            Driver[EFinish::Ink].Revolve(FVector::ZeroVector,{{1.,5.8},{1.65,6.8},{1.61,16.4},{1.88,17.2},{1.88,21.1},{0.,21.2}},16);
+            Driver[EFinish::Honey].Revolve(FVector::ZeroVector,{{1.88,16.7},{2.,17.4},{2.,21.4},{1.78,21.7},{0.,21.7}},16);
+            Driver[EFinish::Ivory].Revolve(FVector::ZeroVector,{{1.67,6.9},{1.67,7.7}},16);
+            Driver[EFinish::Ink].Block({1.94,0.,19.3},{.18,.72,3.});
+            Mount(Driver,ERole::Driver,TEXT("SamDriver45"));
+            Probe[EFinish::Steel].Revolve(FVector::ZeroVector,{{.08,0.},{.23,2.3},{.24,5.8}},9);
+            Probe[EFinish::Red].Revolve(FVector::ZeroVector,{{.24,5.5},{.92,6.2},{1.46,6.3},{1.46,6.9},{.88,7.2},{.88,18.5},{.56,19.2},{0.,19.2}},12);
+            Probe[EFinish::Ink].Revolve(FVector::ZeroVector,{{.92,15.2},{.92,17.7}},12);
+            Probe[EFinish::Green].Revolve(FVector::ZeroVector,{{.9,17.8},{.9,18.4}},12);
+            Mount(Probe,ERole::Probe,TEXT("SamProbe45"));
+        }
+        void Build(int Mask,bool Hired);
+    };
+
+    inline void FMeshes::Build(int Mask,bool Hired)
+    {
+        Trolley();
+        if(Hired) Technician();
+        const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
+        // A new lot consumes the corresponding kits. Labelled sleeves sit in
+        // the dispatch rack, with the top one removed for Sam's active jig.
+        FParts Rack;
+        auto& Frame=Rack[EFinish::Ink];
+        Frame.Housing({-220.,302.,89.},{58.,47.,2.},1.);
+        for(double Side:{-1.,1.})
+        {
+            Frame.Block({-220.+Side*27.,302.,107.},{2.,43.,36.});
+            for(int I=0;I<8;++I)
+                Rack[EFinish::Steel].Block({-220.+Side*24.,302.,90.+4.32*I},{5.,41.,.48});
+        }
+        Mount(Rack,ERole::Fixed,TEXT("GarageRack45"));
+        for(int I=0;I<8;++I)
+        {
+            const FVector P(-220.,302.,90.24+I*4.32);
+            FParts Case;
+            Case[EFinish::Glove].Housing(P+Z*1.72,{49.6,42.,3.44},.83);
+            Case[EFinish::Ink].Block(P-Y*21.06+Z*1.07,{45.,.17,.51});
+            Case[EFinish::Ivory].Block(P-Y*21.15+Z*2.+X*13.,{11.,.2,1.78});
+            Case[EFinish::Ivory].Block(P-Y*21.15+Z*2.-X*17.,{4.1,.2,1.78});
+            Mount(Case,ERole::Lot,TEXT("GarageLot45"),I);
+        }
+        // The scales hold only a tested, unshipped parcel. Pack height
+        // increases with the real lot, allowing eight cards in a double row.
+        for(int I=0;I<FLine45::BuyerCount;++I)
+        {
+            FParts Parcel;
+            const double H=12.+5.*I,W=38.+I*3.6;
+            const FVector P(2.,295.,95.6),Lid=P+Z*(H+.08);
+            Parcel[EFinish::Kraft].Housing(P+Z*(H*.5),{W,32.,H},.47);
+            Parcel[EFinish::Honey].Block(Lid,{W,5.1,.16});
+            Parcel[EFinish::Ink].Line(Lid-X*(W*.5)+Z*.13,Lid+X*(W*.5)+Z*.13,.18);
+            for(double S:{-1.,1.})
+                Parcel[EFinish::Honey].Block(Lid+X*(S*W*.5)-Z*3.5,{.24,5.1,7.});
+            const FVector Label=P-Y*16.1+Z*(H*.52);
+            Parcel[EFinish::Ivory].Block(Label,{15.,.2,9.});
+            for(int K=0;K<17;++K)
+                Parcel[EFinish::Ink].Block(Label+FVector(-5.8+.73*K,-.15,1.4),{K%3 ? .23 : .52,.16,4.5});
+            for(double H2:{-2.,-3.4}) Parcel[EFinish::Ink].Block(Label+FVector(0.,-.15,H2),{12.,.16,.47});
+            Mount(Parcel,ERole::Pack,TEXT("GarageParcel45"),I);
+        }
+        if(Mask&4)
+        {
+            FParts Head,Bit;
+            Head[EFinish::Ink].Housing({412.,-102.,127.},{13.,19.,25.},1.5);
+            Head[EFinish::Ivory].Housing({405.,-102.,127.},{3.,18.,24.},1.26);
+            Head[EFinish::Steel].Block({412.,-102.,140.},{4.,6.,3.});
+            Head[EFinish::Honey].Block({403.38,-102.,126.},{.43,13.,3.1});
+            Bit[EFinish::Steel].Revolve({417.2,-102.,0.},{{.45,103.},{1.6,107.},{1.6,110.},{3.4,111.},{3.4,119.}},16);
+            Mount(Head,ERole::Slider,TEXT("Placer45"));
+            Mount(Bit,ERole::Nozzle,TEXT("PlacerVacuum45"));
+        }
+        if(Mask&1)
+        {
+            FParts Oven;
+            for(int K=0;K<5;++K)
+                Oven[EFinish::Light].Block({386.39,-231.,102.92+K*1.94},{.13,55.,.88});
+            Mount(Oven,ERole::Oven,TEXT("ReflowHeat45"));
+        }
+        if(Mask&2)
+        {
+            FParts Ready,Testing;
+            for(int K=0;K<4;++K)
+            {
+                Testing[EFinish::Light].Block({402.35,192.,103.7+K*14.7},{.37,9.,.96});
+                Ready[EFinish::Green].Block({402.35,192.,103.7+K*14.7},{.37,9.,1.4});
+            }
+            Mount(Testing,ERole::Test,TEXT("TestChannels45"));
+            Mount(Ready,ERole::Dispatch,TEXT("Qualified45"));
+        }
+        // A shop-floor annunciator over the two stations. Words distinguish
+        // every state even with reduced motion or poor color discrimination.
+        FParts Rail;
+        Rail[EFinish::Ink].Housing({400.,0.,203.},{12.,168.,34.},2.);
+        for(double S:{-1.,1.})
+        {
+            Rail[EFinish::Steel].Block({401.,S*49.,184.},{4.,5.,11.});
+            Rail[EFinish::Honey].Block({393.83,S*77.,203.},{.55,3.,25.});
+        }
+        Rail[EFinish::Steel].Block({393.91,0.,192.},{.28,122.,1.3});
+        Mount(Rail,ERole::Fixed,TEXT("LinePanel45"));
+        const auto LegendPlate=[&](ERole Role,const char* Copy,EFinish Tint){
+            FParts Words;
+            Legend(Words[Tint],{393.67,0.,205.},Y,14.,Copy);
+            Mount(Words,Role,TEXT("LineState45"));
+        };
+        LegendPlate(ERole::Idle,"IDLE",EFinish::Ivory);
+        LegendPlate(ERole::Pick,"KITS READY",EFinish::Light);
+        LegendPlate(ERole::Assembly,"ASSEMBLY",EFinish::Light);
+        LegendPlate(ERole::Ready,"TEST NEXT",EFinish::Ivory);
+        LegendPlate(ERole::Tested,"SHIP NOW",EFinish::Green);
+        LegendPlate(ERole::Transit,"IN TRANSIT",EFinish::Ivory);
+        LegendPlate(ERole::Delivered,"COLLECT",EFinish::Green);
+        FParts TestWord,Progress;
+        Legend(TestWord[EFinish::Light],{393.67,0.,205.},Y,14.,"TESTING");
+        Mount(TestWord,ERole::Test,TEXT("LineState45"));
+        Progress[EFinish::Green].Block({393.5,61.,192.},{.39,122.,1.88});
+        Mount(Progress,ERole::Progress,TEXT("LineProgress45"));
+    }
+}
+
+namespace Vectra
+{
+    inline void UpdateGarageArt45(AActor* Garage,UMaterialInterface* Paint,const FLine45& Line,
+                                  double Now,bool Hired,bool ReducedMotion)
+    {
+        using GarageArt45::ERole;
+        if(!IsValid(Garage) || !Garage->GetRootComponent() || !Paint) return;
+        const int Stage=Line.Stage(Now),Quantity=FLine45::Qty(Line.Active);
+        const bool Assemble=Stage==FLine45::Assembling,Test=Stage==FLine45::Testing;
+        const bool Working=Hired && Line.Auto && (Assemble || Test);
+        const bool Placing=Assemble && (Line.Tools&4);
+        const double Duration=Assemble ? Line.AssemblySeconds() : Test ? Line.TestSeconds() : Line.ShipSeconds();
+        const double Done=Duration>0. ? FMath::Clamp(1.-Line.Left(Now)/Duration,0.,1.) : 0.;
+        const double Age=(Assemble || Test) ? Done*Duration : 0.;
+        // Match UpdateFloorMix45's contact interval. During the middle half
+        // of each cycle the driver rises, crosses to the other pad and seats.
+        const double Cycle=ReducedMotion ? 0. : Age/(Test ? 1.44 : Placing ? .86 : 1.36);
+        const double Phase=Cycle-FMath::FloorToDouble(Cycle);
+        const double Lift=FMath::Square(FMath::Max(0.,-FMath::Cos(Phase*2.*UE_DOUBLE_PI)));
+        const double Wave=ReducedMotion ? 0. : FMath::Sin(Now*1.38);
+        const double Shift=FMath::Clamp(1.42*FMath::Cos(UE_DOUBLE_PI*Cycle),-1.,1.);
+        const auto About=[](FVector Pivot,FRotator Angle){
+            const auto Rotation=Angle.Quaternion();
+            return FTransform(Rotation,Pivot-Rotation.RotateVector(Pivot));
+        };
+        // Bend each forearm about its baked elbow. The support hand remains
+        // against the left clamp while the tool hand clears the test pads.
+        const auto Right=About({161.91,-289.12,95.28},FRotator(0.,
+            Working ? -13.28+2.81*Shift : 7.+Wave,Working ? 15.+Lift*(Test ? 4. : 9.) : 9.+1.6*Wave));
+        const auto Support=About({128.09,-289.12,95.28},FRotator(0.,
+            Working ? 1.3 : -8.-2.*Wave,Working ? 1.+.65*Lift : 6.-1.2*Wave));
+        const auto Head=About({145.,-282.95,136.94},FRotator(0.,
+            Working ? 9.+4.*Shift : 24.+9.*Wave, Working ? 1.5+4.*Lift : 18.+2.6*Wave));
+        const auto Grip=Right.TransformPosition({160.15,-318.27,88.5});
+        const auto Tool=FTransform(FRotator(0.,Test ? 0. : 78.*FMath::Sin(Phase*2.*UE_DOUBLE_PI),0.),
+            FVector(Grip.X,Grip.Y,83.89+FMath::Max(0.,Grip.Z-96.29)));
+        const double Rail=Placing && !ReducedMotion ? 14.*Shift : 0.;
+        const double Feed=Placing ? 2.94*(1.-Lift) : 0.;
+        const auto SetVisible=[](USceneComponent* Part,bool On){
+            if(Part->IsVisible()!=On) Part->SetVisibility(On);
+        };
+        const auto Pose=[](USceneComponent* Part,const FTransform& Requested){
+            if(!Part->GetRelativeTransform().Equals(Requested,.00001))
+                Part->SetRelativeTransform(Requested);
+        };
+        static const FName MotionTag(TEXT("GarageMotion45")),SlotTag(TEXT("Shelf45"));
+        static const FName FanTag(TEXT("GarageFan45")),CartTag(TEXT("GarageStock45"));
+        // Only visit existing scene children. Updating a load or moving a
+        // trolley cannot allocate replacement geometry or reset its position.
+        for(USceneComponent* Part:Garage->GetRootComponent()->GetAttachChildren())
+        {
+            if(!IsValid(Part)) continue;
+            if(Part->ComponentHasTag(CartTag))
+            {
+                for(USceneComponent* Box:Part->GetAttachChildren())
+                {
+                    if(!IsValid(Box) || Box->ComponentTags.Num()<3) continue;
+                    const auto& Shelf=Box->ComponentTags.Last();
+                    if(Shelf.GetComparisonIndex()==SlotTag.GetComparisonIndex())
+                        SetVisible(Box,Shelf.GetNumber()<=int(Line.Stock));
+                }
+                continue;
+            }
+            if(Part->ComponentHasTag(FanTag))
+            {
+                Pose(Part,ReducedMotion ? FTransform::Identity :
+                    About({463.,0.,253.},FRotator(0.,0.,FMath::Fmod(Now*133.,360.))));
+                continue;
+            }
+            const auto& Tags=Part->ComponentTags;
+            if(Tags.IsEmpty() || Tags[0].GetComparisonIndex()!=MotionTag.GetComparisonIndex()) continue;
+            const ERole Role=ERole(Tags[0].GetNumber()-1);
+            switch(Role)
+            {
+                case ERole::Head: Pose(Part,Head); break;
+                case ERole::RightArm: Pose(Part,Right); break;
+                case ERole::LeftArm: Pose(Part,Support); break;
+                case ERole::Driver:
+                case ERole::Probe:
+                    if(Working) Pose(Part,Tool);
+                    SetVisible(Part,Working && (Role==ERole::Probe ? Test : Assemble));
+                    break;
+                case ERole::Jig: SetVisible(Part,Working); break;
+                case ERole::Slider: Pose(Part,FTransform(FVector(0.,Rail,0.))); break;
+                case ERole::Nozzle: Pose(Part,FTransform(FVector(0.,Rail,-Feed))); break;
+                case ERole::Oven: SetVisible(Part,Assemble && (Line.Tools&1)); break;
+                case ERole::Test: SetVisible(Part,Test); break;
+                case ERole::Dispatch:
+                case ERole::Tested: SetVisible(Part,Stage==FLine45::Tested); break;
+                case ERole::Assembly: SetVisible(Part,Assemble); break;
+                case ERole::Ready: SetVisible(Part,Stage==FLine45::Built); break;
+                case ERole::Pick: SetVisible(Part,Stage==FLine45::Ready); break;
+                case ERole::Transit: SetVisible(Part,Stage==FLine45::Shipping); break;
+                case ERole::Delivered: SetVisible(Part,Stage==FLine45::Delivered); break;
+                case ERole::Idle: SetVisible(Part,Stage==FLine45::Idle); break;
+                case ERole::Stock:
+                case ERole::Fixed: break;
+                case ERole::Lot:
+                    SetVisible(Part,Stage>=FLine45::Ready && Stage<=FLine45::Testing &&
+                        Tags.Last().GetNumber()<=Quantity-int(Working));
+                    break;
+                case ERole::Pack:
+                    SetVisible(Part,Stage==FLine45::Tested && Tags.Last().GetNumber()==Line.Active+1);
+                    break;
+                case ERole::Progress:
+                {
+                    const bool Running=Assemble || Test || Stage==FLine45::Shipping;
+                    SetVisible(Part,Running && Done>.001);
+                    if(Running)
+                    {
+                        const double Fill=ReducedMotion ? FMath::FloorToDouble(Done*10.)*.1 : Done;
+                        Pose(Part,FTransform(FQuat::Identity,{0.,-61.,0.},{1.,FMath::Max(.001,Fill),1.}));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}

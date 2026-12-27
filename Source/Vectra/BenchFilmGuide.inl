@@ -26,8 +26,23 @@ for(double Sign:{-1.,1.})
             Edge(.445,.4015,FLinearColor(.69f,.36f,.036f,.51f),TapeWidth);
             Edge(.446,.435,FLinearColor(.96f,.65f,.13f,.62f),1.3f);
         }
-        Edge(.321,.321,Signal.CopyWithNewOpacity(.33f),1.1f);
+        Edge(.3203125,.3203125,Signal.CopyWithNewOpacity(.78f),1.5f);
+        if(Def.bUseLiquidMetal && !Def.bBarrierTapeApplied)
+            Edge(.34375,.34375,WarnAmber.CopyWithNewOpacity(.72f),1.f);
     }
+}
+if(!Def.bLiquidMetalShort && !Def.bBarrierTapeApplied && !bAlcoholEraser &&
+    PasteMask[Design].Num()==PasteCanvasRes*PasteCanvasRes)
+{
+    bool Excess40=false;
+    for(int Row40=0;Row40<PasteCanvasRes && !Excess40;Row40+=3)
+        for(int Col40=0;Col40<PasteCanvasRes;Col40+=3)
+        {
+            if(Row40>=46 && Row40<=209 && Col40>=46 && Col40<=209) continue;
+            if(PasteMask[Design][Row40*PasteCanvasRes+Col40]>=48) { Excess40=true; break; }
+        }
+    MicroLabel(Excess40 ? TEXT("EXCESS DOESN'T COUNT") : TEXT("FILL INSIDE GREEN"),
+        1522,WY+12,Excess40 ? WarnAmber : GlassMicro,1.f,11.f);
 }
 if((Def.bLiquidMetalShort || (Def.bBarrierTapeApplied && Def.bThermalPasteApplied)) &&
     PasteMask[Design].Num()==PasteCanvasRes*PasteCanvasRes && PasteKindMask[Design].Num()==PasteMask[Design].Num())

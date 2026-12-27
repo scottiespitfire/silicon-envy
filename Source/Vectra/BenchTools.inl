@@ -46,9 +46,9 @@ const auto PickupBay=[&](int32 Kind,const FString& Label,const FString& Shortcut
 {
     const bool Picked=Kind==4 ? bDriverPicked : bToolHeld;
     const auto& Dock=ToolDocks[Kind];
-    const bool Hot=!Picked && Over(Dock.X-Dock.HalfWidth,Dock.Y-Dock.HalfHeight,
+    const bool Hot=!Picked && BenchZoomAlpha<.025f && Over(Dock.X-Dock.HalfWidth,Dock.Y-Dock.HalfHeight,
         2.*Dock.HalfWidth,2.*Dock.HalfHeight);
-    if (!Picked)
+    if (!Picked && BenchZoomAlpha<.025f)
     {
         for (int SX : {-1,1}) for (int SY : {-1,1})
         {
@@ -58,14 +58,21 @@ const auto PickupBay=[&](int32 Kind,const FString& Label,const FString& Shortcut
         }
     }
     const float BX=1154.f, BY=ToolBarY, BW=382.f, BH=44.f;
-    const bool CardHot=!Picked && Over(BX,BY,BW,BH);
+    const bool CardHot=Over(BX,BY,bToolBarShowGuide ? BW-104.f : BW,BH);
+    const bool Return40=Picked && !bBenchKeyTool && (Kind==1 || Kind==3 || Kind==4);
+    if(Return40 && ControlClick && CardHot && Kind!=4)
+    {
+        bToolHeld=bHadPrevPasteUV=bReflowHeatActive=false;
+        ToolCharge=0.f;
+        Cue(Vectra::UiBack);
+    }
     const bool AnyHot=Hot || CardHot;
     Round(BX-1.f,BY-1.f,BW+2.f,BH+2.f,7.f,AnyHot ? Signal.CopyWithNewOpacity(0.75f) : GlassSpec.CopyWithNewOpacity(0.65f));
     Round(BX,BY,BW,BH,6.f,AnyHot ? BenchHover : GlassWell);
     Box(BX+6.f,BY,BW-12.f,1.f,AnyHot ? Signal.CopyWithNewOpacity(0.8f) : GlassSpec.CopyWithNewOpacity(0.55f));
-    const float KW=KeyPill(Shortcut,BX+10.f,BY+10.f,24.f,false,AnyHot);
+    const float KW=KeyPill(Return40 ? CancelCaption : Shortcut,BX+10.f,BY+10.f,24.f,false,AnyHot);
     const float GuideReserve=bToolBarShowGuide ? 106.f : 12.f;
-    Text(Label,BX+18.f+KW,BY+12.f,17.f,ReadoutWhite,0.f,true,BW-KW-24.f-GuideReserve);
+    Text(Return40 ? FString(TEXT("Return tool")) : Label,BX+18.f+KW,BY+12.f,17.f,ReadoutWhite,0.f,true,BW-KW-24.f-GuideReserve);
     if (bToolBarShowGuide)
     {
         Box(BX+BW-104.f,BY+10.f,1.f,24.f,GlassSpec.CopyWithNewOpacity(0.6f));
@@ -73,7 +80,7 @@ const auto PickupBay=[&](int32 Kind,const FString& Label,const FString& Shortcut
         Text(TEXT("Guide"),BX+BW-86.f+GW,BY+12.f,16.f,GlassMicro,0.f,true,54.f);
     }
     PickupKind=Kind;
-    return AnyHot;
+    return AnyHot && (!Picked || Kind==4);
 };
 int32 PadTarget=INDEX_NONE;
 Vectra::Bench39::FPadPick PadPick39;
@@ -170,15 +177,45 @@ const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Durat
 const bool StencilNow=NeedsStencil();
 if (StencilNow)
 {
-    const auto Center=OnGlass(FVector(0.,0.,-1.67));
-    const float X=Center.X-132, Y=Center.Y-122;
-    const bool OverBoard=Over(X-55,Y-45,380,330);
-    BeginStroke(OverBoard && ControlClick);
+    const auto Screen46=OnGlass(FVector(0.,0.,-1.67));
+    const FVector2D Center(FMath::Clamp(Screen46.X,201.,896.),FMath::Clamp(Screen46.Y,304.,640.));
+    const bool Start40=Over(Center.X-187.,Center.Y-112.,380.,224.) && ControlClick && !bToolHeld;
+    BeginStroke(Start40);
+    constexpr float Track40=float(Vectra::Bench39::FGesture40::TrackHalf);
     if (bBenchKeyTool) ToolCharge=FMath::Min(1.f,ToolCharge+FMath::Min(Dt,.08f)/.65f);
     else if (bToolHeld)
     {
-        if (!ToolDown) { bToolHeld=false; }
-        else if (OverBoard) ToolCharge=FMath::Min(1.f,ToolCharge+FMath::Min(Dt,.08f)/.95f);
+        ToolCharge=Mouse ? Gesture40.Sweep46(MX,MY,Center.X,Center.Y,Start40) : -1.f;
+        if(ToolCharge<0.f || (!ToolDown && ToolCharge<.985f))
+        {
+            ShowToast(ToolCharge<0.f ? TEXT("Off the stencil. Start a fresh pass along the track.") :
+                TEXT("Incomplete pass. Drag from one stop to the other."),2.1f);
+            bToolHeld=false;
+            ToolCharge=0.f;
+        }
+    }
+    const FVector2D TrackCenter46=bToolHeld && !bBenchKeyTool ? FVector2D(Gesture40.TrackX,Gesture40.TrackY) : Center;
+    const float X=TrackCenter46.X-132, Y=TrackCenter46.Y-122;
+    // Stroke width drives deposition. Either direction can start a pass.
+    if(!bBenchKeyTool)
+    {
+        const float GuideY40=TrackCenter46.Y+53.f;
+        const float GuideX40=TrackCenter46.X-Track40;
+        StrokeBench(GuideX40,GuideY40,TrackCenter46.X+Track40,GuideY40,ReadoutWhite.CopyWithNewOpacity(.56f),2.f);
+        if(bToolHeld) StrokeBench(GuideX40+Gesture40.StrokeLeft*2.*Track40,GuideY40,
+            GuideX40+Gesture40.StrokeRight*2.*Track40,GuideY40,Signal,4.f);
+        for(int Direction40:{-1,1})
+        {
+            const float Edge40=TrackCenter46.X+Direction40*Track40;
+            StrokeBench(Edge40,GuideY40-13.f,Edge40,GuideY40+13.f,Signal,3.f);
+            for(int Side40:{-1,1})
+                StrokeBench(Edge40-Direction40*7,GuideY40,Edge40-Direction40*16,GuideY40+Side40*6,Signal,2.f);
+        }
+        if(bToolHeld)
+        {
+            const float Handle46=FMath::Clamp(MX,GuideX40,GuideX40+2.f*Track40);
+            Round(Handle46-4,GuideY40-12,8,24,3,ReadoutWhite);
+        }
     }
     // Each pass covers one fifth of the GPU or one VRAM footprint. The
     // physical silver rows share these progress intervals in BenchStencil.
@@ -198,7 +235,9 @@ if (StencilNow)
     const float CardX=X-58.f, CardY=Y-88.f, CardW=382.f, CardH=56.f;
     Round(CardX-1.f,CardY-1.f,CardW+2.f,CardH+2.f,6.f,Swatch(0x2D353F));
     Round(CardX,CardY,CardW,CardH,5.f,Swatch(0x0E1115).CopyWithNewOpacity(0.94f));
-    Text(TEXT("Hold LMB / ")+ToolCaption+TEXT(" to dispense BGA solder dots"),CardX+14.f,CardY+10.f,15.5f,White,0.f,true,302.f);
+    Text(bBenchKeyTool ? TEXT("Assisted stencil pass") : bToolHeld && ToolCharge<.02f ?
+        TEXT("Move along the rail to print") : TEXT("Drag across both stops to print solder"),
+        CardX+14.f,CardY+10.f,15.5f,White,0.f,true,302.f);
     Readout(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(ToolCharge*100.f)),CardX+CardW-14.f,CardY+11.f,14.5f,Signal,1.f);
     Round(CardX+14.f,CardY+37.f,CardW-28.f,7.f,3.5f,GlassBase);
     if (ToolCharge>0.01f)

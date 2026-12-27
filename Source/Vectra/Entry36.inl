@@ -83,12 +83,16 @@ if(bEntry36 && !bSettings && !bTitle && View==EView::Walk && Walker)
     else if(LastEntryTime>=0. && LastEntryTime<1.99 && Entry36.Elapsed>=1.99) CarryHands.Hide();
     if(Entry36.Elapsed<0.)
     {
-        Round(575,769,450,76,10,Graphite.CopyWithNewOpacity(.93f));
-        Round(591,783,72,48,6,Signal);
-        Text(Walker->Bindings.Label(EKeys::E),627,795,23,Graphite,.5f,true,62);
-        Text(Entry36.Retry ? TEXT("Try saving again") : TEXT("Unlock apartment 3B"),686,779,25,White,0,true,322);
-        Text(Entry36.Retry ? TEXT("Entry couldn't be saved") : TEXT("Cherry Hill Flats"),686,812,18,
-            Entry36.Retry ? WarnAmber : MutedUI,0,false,320);
+        Round(502,700,596,150,10,Graphite.CopyWithNewOpacity(.96f));
+        Round(518,716,118,118,5,VectraUI::Swatch(0xA2C3B9));
+        VectraUI::DrawFounderPortrait(Canvas,Left+518*Scale,Top+716*Scale,118*Scale,FounderProfile);
+        Text(TEXT("CHERRY HILL FLATS"),658,717,17,MutedUI,0,true,267);
+        Text(TEXT("APT 3B"),1076,713,23,Signal,1,true,127);
+        Text(UTF8_TO_TCHAR(FounderProfile.Name),658,744,24,White,0,true,417);
+        Round(658,788,74,44,5,Signal);
+        Text(Walker->Bindings.Label(EKeys::E),695,797,22,Graphite,.5f,true,66);
+        Text(Entry36.Retry ? TEXT("Retry failed save") : TEXT("Unlock apartment 3B"),748,797,24,
+            Entry36.Retry ? WarnAmber : White,0,true,328);
     }
     return;
 }

@@ -26,8 +26,13 @@ bool AVectraLab::SettleCartons(uint8 Mask)
     auto Occupied=[&](const FTurned& Piece){
         return Piece.Hits(Eye.X,Eye.Y) || CartonsHit(Piece,MoveInBits|Added);
     };
+    if((Added&16) && FTurned(-400.,102.,0.,24.,22.).Hits(Eye.X,Eye.Y))
+    {
+        ShowToast(TEXT("Step toward the desk to leave room for the lamp table."),3.f);
+        return false;
+    }
     if(((Added&1) && Occupied(P.Couch())) || ((Added&2) && Occupied(P.Console())) ||
-       ((Added&8) && Occupied(Chair)) || ((Added&16) && FTurned(-400.,102.,0.,24.,22.).Hits(Eye.X,Eye.Y)))
+       ((Added&8) && Occupied(Chair)))
     {
         ShowToast(TEXT("Step clear of the furniture or choose another spot."),2.6f);
         return false;
@@ -55,6 +60,12 @@ bool AVectraLab::SettleCartons(uint8 Mask)
         else Cue(Vectra::UiConfirm);
     }
     if(MoveInBits==0x7F) ShowToast(TEXT("Last box unpacked. Welcome home."),3.f);
+    else if((Added&1) && !(MoveInBits&2))
+        ShowToast(TEXT("Unpack the TV and media cabinet to watch from the sofa."),3.f);
+    else if((Added&32) && !(MoveInBits&16) && Home.DecorIndex(7)!=1)
+        ShowToast(TEXT("Books on the bedroom shelf until you unpack the lamps."),3.f);
+    else if((Added&16) && !(MoveInBits&2))
+        ShowToast(TEXT("Side table set up. Unpack the TV box to clear this corner."),3.f);
     return true;
 }
 

@@ -11,8 +11,9 @@ namespace Vectra
         std::uint8_t Kind=0;
         const char* Label() const
         {
-            static constexpr const char* Names[]={"Opening balance","Parts order","Customer paid","Groceries","Home purchase","Company activity","Rent","Utilities","Contract credit","Test bench","Test PC","ESD mat","Driver set","Compound","Soldering kit","Hot air tool","Label printer"};
-            return Kind<17 ? Names[Kind] : "Activity";
+            static constexpr const char* Names[]={"Opening balance","Parts order","Customer paid","Groceries","Home purchase","Company activity","Rent","Utilities","Contract credit","Test bench","Test PC","ESD mat","Driver set","Compound","Soldering kit","Hot air tool","Label printer",
+                "Power stage","Warranty service","Line equipment","Garage setup","Onboarding","Material kits","Kits returned","Line wages","Shipment paid"};
+            return Kind<26 ? Names[Kind] : "Activity";
         }
         bool operator==(const FAccountLine36&) const = default;
     };
@@ -54,6 +55,14 @@ namespace Vectra
             else if(After.Dispatch==EDispatch::Collected && Before.Dispatch!=After.Dispatch) Kind=2;
             else if(After.RailPaid!=Before.RailPaid || After.SecondSpin!=Before.SecondSpin) Kind=4;
             else if(After.Household!=Before.Household) Kind=3;
+            else if(After.Service.RepairCost!=Before.Service.RepairCost) Kind=17;
+            else if(After.Service.Spent()!=Before.Service.Spent()) Kind=18;
+            else if(After.Expansion43.Mask!=Before.Expansion43.Mask) Kind=19;
+            else if(After.Team44.Leased!=Before.Team44.Leased) Kind=20;
+            else if(After.Team44.Hired!=Before.Team44.Hired) Kind=21;
+            else if(After.Line45.Orders()!=Before.Line45.Orders()) Kind=25;
+            else if(After.Line45.Wages()!=Before.Line45.Wages()) Kind=24;
+            else if(After.Line45.InProgress()!=Before.Line45.InProgress()) Kind=After.Cash>Running?23:22;
             else if(After.Cash>Running) Kind=8;
             Push(Kind,After.Cash-Running,After.Cash,Day);
         }
@@ -66,8 +75,8 @@ namespace Vectra
             {
                 const auto& R=Rows[I];
                 if(I>=Count) { if(R!=FAccountLine36{}) return false; continue; }
-                if(R.Kind>=17 || R.Day<1 || R.Day>Day || R.Balance<0 || R.Balance>1000000 ||
-                    R.Delta < -1000000 || R.Delta>1000000 || (R.Kind==0 && (R.Delta || I!=Count-1)) ||
+                if(R.Kind>=26 || R.Day<1 || R.Day>Day || R.Balance<0 || R.Balance>20000000 ||
+                    R.Delta < -20000000 || R.Delta>20000000 || (R.Kind==0 && (R.Delta || I!=Count-1)) ||
                     (I && (Rows[I-1].Day<R.Day || Rows[I-1].Balance-Rows[I-1].Delta!=R.Balance))) return false;
             }
             return true;

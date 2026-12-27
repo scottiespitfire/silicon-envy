@@ -28,6 +28,33 @@ namespace Vectra::Craft
     {
         return BaseValue(Marks)+((Marks&Fast)?12:0)+((Marks&Cool)?8:0)+((Marks&Quiet)?10:0);
     }
+    // A view of two recorded certifications. A change in challenge cash is
+    // separate from every dollar here, including a retest with no awards.
+    struct FAwardChange40
+    {
+        int Before=0, After=0;
+        constexpr int Delta(int Bits=Known) const {return Value(After&Bits)-Value(Before&Bits);}
+        constexpr int Lost() const {return Before&~After;}
+        template<class Visitor> void Each(Visitor Visit) const
+        {
+            constexpr const char* Names[]={"Clean reflow","Precision pads","Die contact","Film",
+                                           "Stability","Speed","Cooling","Quiet"};
+            for(int I=0;I<8;++I)
+            {
+                const int Bit=1<<I;
+                const int Change=Delta(Bit);
+                if(Change) Visit(Bit,Names[I],Change);
+            }
+        }
+        const char* Repair() const
+        {
+            if(Lost()&Pads) return "B   Align every pad to 95% or more at the bench, then retest.";
+            if(Lost()&Contact) return "B   Clean the die and cover at least 90%, then retest.";
+            if(Lost()&Film) return "B   Check the cooler film at the bench, then retest.";
+            if(Lost()&Joints) return "B   Check marked joints at the bench before retesting.";
+            return nullptr;
+        }
+    };
     constexpr int GradeCount(int Marks)
     {
         return !!(Marks&Joints)+!!(Marks&Pads)+!!(Marks&Contact)+!!(Marks&Film)+!!(Marks&Stable);

@@ -1,4 +1,5 @@
 #include "WorkshopPawn.h"
+#include "GaragePlan44.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
@@ -128,6 +129,13 @@ void AWorkshopPawn::Tick(float DeltaSeconds)
 void AWorkshopPawn::MoveInOffice(FVector2D Delta)
 {
     if (Delta.IsNearlyZero()) return;
+    if(bGarage44)
+    {
+        FVector Inside=GetActorLocation()-GarageOrigin44();
+        Vectra::FGaragePlan44::Move(Inside.X,Inside.Y,Delta.X,Delta.Y,GarageCart45);
+        SetActorLocation(GarageOrigin44()+Inside);
+        return;
+    }
     const FVector Local=GetActorLocation()-OfficeOrigin;
     WorkshopMovement::FTravel Travel{Local.X,Local.Y};
     Travel.Move(Delta.X,Delta.Y,bBalconyAccess,bCourtAccess,bHoldingBall,ChairState,bHasBench,BenchShift.X,BenchShift.Y,DeskX,BenchYaw,&Seats,MoveInBits);

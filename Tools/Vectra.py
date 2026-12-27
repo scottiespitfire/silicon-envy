@@ -240,6 +240,38 @@ def verify_mix(profile):
             raise ValueError(f"Unexpected level in {name}")
 
 
+def verify_steps40(profile):
+    """Compare actual mixer output. An Outdoor/concrete call cannot stand in for Yard or Patio."""
+    path = profile / "Saved/BouncedWavFiles/Footsteps40.wav"
+    with wave.open(str(path),"rb") as wav:
+        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000,2,2):
+            raise ValueError("Expected stereo 48 kHz footsteps")
+        data = array("h", wav.readframes(wav.getnframes()))
+    size = 72000  # one isolated 750 ms contact in interleaved stereo
+    if not 20*size <= len(data) <= 21*size:
+        raise ValueError("Footstep sequence incomplete")
+    levels = []
+    for group, name in enumerate(("Wood", "Patio", "Yard", "Patio wet run", "Yard wet run")):
+        peaks, powers = [], []
+        for i in range(group*4, group*4+4):
+            clip = data[i*size:(i+1)*size]
+            peaks.append(max(map(abs,clip)))
+            powers.append(sum(x*x for x in clip)/size)
+        if min(powers) < 16 or min(peaks) < 40 or max(peaks) >= 32767:
+            raise ValueError(f"Silent or clipped footfall in {name}")
+        if max(powers) > 4*min(powers):
+            raise ValueError(f"Uneven footfalls in {name}")
+        level = 10*math.log10(sum(powers)/4/32768**2)
+        peak = 20*math.log10(max(peaks)/32768)
+        levels.append(level)
+        print(f"{name} steps: peak {peak:.1f}, RMS {level:.1f} dBFS")
+        if group and (peak > -31 or level > levels[0] - 1 or level < levels[0] - 13):
+            raise ValueError(f"Unexpected outdoor level in {name}")
+    for dry, wet in ((1,3),(2,4)):
+        if not .25 < levels[wet]-levels[dry] < 3:
+            raise ValueError("Unexpected change when running in rain")
+
+
 def verify_apartment_mix(profile):
     path = profile / "Saved/BouncedWavFiles/ApartmentMix.wav"
     with wave.open(str(path), "rb") as wav:
@@ -267,6 +299,23 @@ def verify_apartment_mix(profile):
     for start, stop in ((.10,.34), (1.13,1.33), (11.99,12.19), (30.30,30.8)):
         if level(start,stop) > -78:
             raise ValueError(f"Unexpected background sound at {start}")
+
+
+def verify_floor45(profile):
+    path = profile / "Saved/BouncedWavFiles/GarageMix45.wav"
+    with wave.open(str(path), "rb") as wav:
+        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (2, 2, 48000):
+            raise ValueError("Expected stereo 48 kHz PCM16")
+        data = array("h", wav.readframes(wav.getnframes()))
+    if not 9.65 <= len(data)/96000 <= 10.15 or max(map(abs, data)) >= 32767:
+        raise ValueError("Garage recording truncated or clipped")
+    def level(a,b):
+        values=data[int(a*96000):int(b*96000)]
+        return 10*math.log10(max(.00001,sum(x*x for x in values)/len(values))/32768**2)
+    contact, motor, mute, resume = (level(*p) for p in ((.5,3.9),(4.65,6.8),(7.5,8.),(8.65,9.7)))
+    print("Garage dBFS, assembly / test / mute / resume", *(round(x, 1) for x in (contact,motor,mute,resume)))
+    if min(contact,motor,resume)<-70 or mute>-78:
+        raise ValueError("Garage line missing contact, motor, mute or resume")
 
 
 def verify_fan_mix(profile):
@@ -379,6 +428,19 @@ def verify_acoustics_mix(profile):
         clip = data[a:b] if side is None else data[a+side:b:2]
         return 10*math.log10(max(.01, sum(x*x for x in clip)/len(clip))/32768**2)
 
+    with wave.open(str(path.with_name("Isolated46.wav")), "rb") as stem:
+        if (stem.getframerate(), stem.getnchannels(), stem.getsampwidth()) != (rate, 2, 2):
+            raise ValueError("Isolation format changed")
+        original = data
+        data = array("h", stem.readframes(stem.getnframes()))
+        if not 27.4 <= len(data)/(rate*2) <= 28.0 or max(map(abs, data)) >= 32767:
+            raise ValueError("Truncated or clipped isolated layers")
+        for name, a, b in (("room", .5, 11.5), ("desk fan", 12.5, 16.5), ("wind", 17.5, 21.5), ("rain", 22.5, 26.5)):
+            active, stopped = db(a+.35,b-.1), db(b+.42,b+.86)
+            print(f"{name} isolated {active:.1f} dBFS / stopped {stopped:.1f} dBFS")
+            if active < -76 or stopped > -78 or stopped > active-14:
+                raise ValueError(f"{name} did not play and stop cleanly")
+        data = original
     print(f"Acoustics stereo {rate} Hz | {path}")
     dry, left, right = [[db(a, b, i) for i in (0, 1)]
                         for a, b in ((.95, 1.95), (2.65, 3.95), (4.65, 5.95))]
@@ -607,12 +669,14 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         elif mode == "acoustics":
             command += ["-VectraAcoustics"]
             (profile / "Saved/BouncedWavFiles/Acoustics.wav").unlink(missing_ok=True)
+            (profile / "Saved/BouncedWavFiles/Isolated46.wav").unlink(missing_ok=True)
             (profile / "Saved/BouncedWavFiles/PrinterMix.wav").unlink(missing_ok=True)
         elif mode == "radio":
             command += ["-VectraRadioMix"]
             (profile / "Saved/BouncedWavFiles/RadioMix.wav").unlink(missing_ok=True)
         else:
             (profile / "Saved/BouncedWavFiles/WorkshopMix.wav").unlink(missing_ok=True)
+            (profile / "Saved/BouncedWavFiles/Footsteps40.wav").unlink(missing_ok=True)
     elif monitor:
         command += ["-VectraMonitorTest"]
         if mode in ("glass", "glassprofile"):
@@ -679,6 +743,12 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             with target.open("xb") as dest:
                 dest.write(data)
             print("Checkpoint source", stage_run, resume_stage, hashlib.sha256(data).hexdigest())
+            if resume_stage=="approval" and os.environ.get("VECTRA_GARAGE_MIX45")=="1":
+                command.remove("-nosound")
+                # UE's offline mixer renders 1/30 s per frame. Match its
+                # clock so contact positions and the mute window use real time.
+                command[command.index("-fps=45")]="-fps=30"
+                command += ["-NonRealtimeAudio","-VectraFloorMix45"]
             command.append("-VectraResume38=" + resume_stage)
             views = ["Restored38"] + ([f"Motion38_{i}" for i in range(8)] if resume_stage=="tim" else [])
     elif mode == "starter":
@@ -936,6 +1006,9 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
     passed=f"VECTRA_{marker}_PASS" in report
     if resume_stage:
         passed="VECTRA_RESUME38_PASS" in report and f"QA38 restore {resume_stage} ok=1" in report
+        if resume_stage=="approval" and os.environ.get("VECTRA_GARAGE_MIX45")=="1":
+            passed = passed and "VECTRA_GARAGE_MIX45 recorded=1" in report
+            verify_floor45(profile)
         if resume_stage=="tim":
             passed = passed and "QA38 stroke ok=1" in report and "QA38 pads ok=1" in report
         for line in report.splitlines():
@@ -982,6 +1055,10 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
                 return 1
             print(shot)
     if audio:
+        if mode == "audio":
+            if report.count("VECTRA_FOOTSTEPS40_CAPTURE") != 1:
+                raise ValueError("Missing isolated outdoor step recording")
+            verify_steps40(profile)
         if mode == "audio" and os.environ.get("VECTRA_TEST_FALLBACK") == "1" and "Private hardware bank ready" in report:
             raise ValueError("Private hardware bank unexpectedly active")
         if "Workshop audio bank missing" in report:

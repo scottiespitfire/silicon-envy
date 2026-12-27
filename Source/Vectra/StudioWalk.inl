@@ -43,11 +43,14 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     const int32 BoxItem=WaitingEquipment.Held ? WaitingEquipment.Next() : INDEX_NONE;
     const bool BoxChanged=BoxBeforeInput!=BoxItem;
     const bool HasPrompt=!BoxChanged && !Prompt.IsEmpty();
+#if !UE_BUILD_SHIPPING
+    if(bRecordPrompt46) WalkPrompt46=HasPrompt ? Prompt : FString();
+#endif
     const bool WalkBoxTool=BoxItem>=Vectra::EquipComputer && BoxItem<=Vectra::EquipHeatGun;
     const bool CanInstallBox=BoxItem==Vectra::EquipBench || BoxItem==Vectra::EquipPrinter || (WalkBoxTool && Walker->bHasBench);
     const bool ChooseSpot=CanInstallBox && Local.X<60. && BreakStarted<0.;
     const bool QuickSetup=CanInstallBox && HasPrompt && !Break && !bOnSofa;
-    const FString WalkSize=GB(Sim.BoardAt(Sim.Tier()).MemoryGB);
+    const FString WalkSize=GB(Sim.Capacity(Sim.JobIndex()));
     const FString WalkerBuyer(UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),Sim.BuildSpec().Buyer)));
     FString SenderName=(Sim.Starter() || Sim.BuildSpec().Buyer) ? WalkerBuyer.ToUpper() : FString(TEXT("NORTHLINE RETAIL")), NextAction;
     bool MailIcon=false;
@@ -77,10 +80,10 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             {
                 // Quick setup is available only when the actual reach check
                 // offers it. Build opens the placement preview from inside.
-                if (QuickSetup) NextAction=WalkKeys.Label(EKeys::E)+TEXT("  Quick setup");
+                if (QuickSetup) NextAction=WalkKeys.Label(EKeys::E)+TEXT("  Use default spot");
                 else NextAction=BoxItem==Vectra::EquipPrinter ? TEXT("Aim at the desk") :
                     BoxItem==Vectra::EquipBench ? TEXT("Face the wall") : TEXT("Aim at the bench");
-                NextAction+=TEXT("  /  ")+WalkKeys.Label(EKeys::B)+TEXT("  Position");
+                NextAction+=TEXT("  /  ")+WalkKeys.Label(EKeys::B)+TEXT("  Choose a spot");
             }
         }
         else NextAction=!ArrivedEquipment ? FString::Printf(TEXT("Equipment arriving in %d s"),FMath::CeilToInt32(FMath::Max(0.,WaitingEquipment.Due-Sim.ElapsedSeconds()))) :
@@ -124,17 +127,17 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     else if (Dispatch==EDispatch::Carrying)
     {
         if (!AtDeskRoom) SenderName=WalkDeskBedroom ? TEXT("PACKING   /   BEDROOM") : TEXT("PACKING   /   LIVING ROOM");
-        NextAction=TEXT("Pack at PC or return to mat.");
+        NextAction=WalkCertified46 ? TEXT("Pack beside PC or return to mat.") : TEXT("Score only. Pack or retest.");
     }
     else if (Kit==EKit::Empty)
     {
         MailIcon=true;
-        if (!(ReadMail&1)) NextAction=FString(TEXT("Open Mail on the "))+DeskDestination+TEXT(".");
+        if (!(ReadMail&1)) NextAction=FString(DeskDestination)+TEXT("  /  1  Open Mail");
         else if (!Sim.Equipment().BuildReady())
         {
             MailIcon=false;
             SenderName=FString::Printf(TEXT("WORKSHOP  /  %d OF %d"),Sim.Equipment().Count(),int32(Vectra::EquipmentCount));
-            NextAction=FString(TEXT("Open Workshop on the "))+DeskDestination+TEXT(".");
+            NextAction=FString(DeskDestination)+TEXT("  /  W  Open Workshop");
         }
         else
         {
@@ -160,8 +163,12 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             TEXT("LIVING ROOM BENCH / "))+GB(Sim.GetOrder().Lab.Board().MemoryGB);
         if (Sim.IsRunning())
             NextAction=FString::Printf(TEXT("Testing card   /   %d%%"),FMath::FloorToInt(100.f*Sim.Progress()));
-        else if (Sim.HasResult() && !Sim.MeetsSpec()) NextAction=TEXT("Select the ")+WalkSize+TEXT(" layout.");
-        else if (Sim.HasResult() && IsSecured()) NextAction=TEXT("Lift card from the bench.");
+        else if (!VrmOk) NextAction=TEXT("Service the power stage.");
+        else if (WalkGuide40==EGuide40::Capacity) NextAction=TEXT("Select the ")+WalkSize+TEXT(" layout.");
+        else if (Edited40 && IsSecured() && bRigConnected && (Fault40 || Sim.HasResult())) NextAction=TEXT("Test new settings on Relay.");
+        else if (NeedsReview40) NextAction=TEXT("Review fault on Relay.");
+        else if (WalkGuide40==EGuide40::Score) NextAction=FString::Printf(TEXT("Relay   /   %s of %s pts"),*Digits(Sim.GetOrder().Lab.LastScore()),*Digits(Sim.RequiredScore()));
+        else if (WalkGuide40==EGuide40::Passed && IsSecured()) NextAction=TEXT("Lift card from the bench.");
         else if (ReflowDesign!=INDEX_NONE) NextAction=TEXT("Wait for reflow to finish.");
         else if (!Sim.Assembled()) NextAction=TEXT("Assemble the card.");
         else if (!IsSecured()) NextAction=TEXT("Fasten the cooler.");
@@ -170,14 +177,15 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     }
 
     // An apartment first, with a working PC available from the first step.
-    const bool MovingDay=Sim.Starter() && !bDeskVisited && !(ReadMail&1) && Sim.JobIndex()==0 &&
+    const bool MovingDay=Sim.Starter() && !Sim.BuildSpec().Buyer && !(ReadMail&1) && Sim.JobIndex()==0 &&
         Kit==EKit::Empty && !Sim.Equipment().Count() && !WaitingEquipment.Mask;
     const bool HomeArrival=MovingDay && !MoveInBits && !bArrivalAlert && !UsePC && !bPhoneOpen && Now-ArrivedAt<25.;
     if(MovingDay)
     {
-        MailIcon=!HomeArrival;
-        SenderName=HomeArrival ? TEXT("CHERRY HILL  /  MOVING DAY") : EliReply36 ? TEXT("MAIL   /   ELI") : TEXT("MESSAGES   /   ELI");
-        NextAction=HomeArrival ? TEXT("Unpack or check your PC.") : EliReply36 ? TEXT("Read Eli's order on your PC.") : TEXT("Q then 1   /   Text from Eli");
+        MailIcon=true;
+        SenderName=TEXT("FIRST ORDER   /   ELI");
+        NextAction=WalkKeys.Label(EKeys::E)+TEXT("  Use ")+(WalkDeskBedroom ? TEXT("bedroom PC") : TEXT("living room PC"))+
+            TEXT("  /  1  Open Mail");
         if(HomeArrival && !FounderProfile.Keys)
         {
             SenderName=TEXT("CHERRY HILL FLATS  /  3B");
@@ -201,9 +209,13 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     }
     // No synthetic E prompts. Keep instructions for the current object in
     // reach, including the second action for a full mug or a finished card.
-    const bool Context=!BoxChanged && !Status.IsEmpty() && (!NormalRoute || bOnSofa || Break || Lift || ShowPrinterHint ||
+    const bool Context=!BoxChanged && !Status.IsEmpty() && (!NormalRoute || bOnSofa || Break || Lift || (Pack && Dispatch==EDispatch::Carrying) || ShowPrinterHint ||
+        ((UseBench || UseMonitor) && !Sim.IsRunning() && (NeedsReview40 || WalkGuide40==EGuide40::Score || WalkGuide40==EGuide40::Capacity)) ||
         (Kit==EKit::Delivered && Receiving && bCartonOpen));
-    const bool ShowTip=bGuided36 && !bWalkHints && ShowControlsTip;
+    const bool ShowTip=bGuided36 && !bWalkHints && !bPhoneOpen && (ShowControlsTip || MovingDay);
+    const bool FirstSteps40=ShowTip && MovingDay && !bOnSofa && !Break && !Court.Held() &&
+        !IsCoopGuest() && !Kitchen.Carrying() && !Neighborhood.Carrying() && PizzaState!=3 &&
+        SpinPlace!=1 && !bInspectWeather && !SlidingRail && Now-ArrivedAt<30.;
     const FString HintKey=ShowTip ? WalkKeys.Label(EKeys::H) : FString();
     const FString UseKey=HasPrompt ? WalkKeys.Label(EKeys::E) : FString();
     const float HintWidth=FMath::Max(22.f,12.f+10.f*HintKey.Len());
@@ -246,6 +258,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         Card(HudW-121-HintWidth,HudH-48,109+HintWidth,36,6);
         Keycap(HudW-113-HintWidth,HudH-41,HintWidth,22);
     }
+    if(FirstSteps40) Card(HudW-333,HudH-166,321,110,7);
     if (bWalkHints) Card(HudW-299,HudH-239,287,227,7);
     const float ActionY=HudH-56;
     constexpr float AllowedWidth=760.f;
@@ -269,9 +282,12 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             Keycap(HudCX-InfoArea*.5f+14.f,InfoY-10.f,SKeyW,20.f);
         if (HasPrompt) Keycap(HudCX-KeyArea*.5f+8,ActionY-12,UseWidth,24);
     }
-    Plate(HudCX-3,HudCY-3,6,6,3,StudioInk.CopyWithNewOpacity(.76f));
-    Plate(HudCX-1.8f,HudCY-1.8f,3.6f,3.6f,1.8f,StudioWhite);
-    const bool ShowNews=(MoveInBits&2) && RadioStation==4 && RadioVolume>0 && Local.X<80. && !bWalkHints;
+    if(!bPhoneOpen)
+    {
+        Plate(HudCX-3,HudCY-3,6,6,3,StudioInk.CopyWithNewOpacity(.76f));
+        Plate(HudCX-1.8f,HudCY-1.8f,3.6f,3.6f,1.8f,StudioWhite);
+    }
+    const bool ShowNews=(MoveInBits&2) && RadioStation==4 && RadioVolume>0 && Local.X<80. && !bWalkHints && !bPhoneOpen;
     if(ShowNews)
     {
         Card(HudCX-303,14,606,34,7);
@@ -334,6 +350,17 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         HudUI.Type(HintKey,HudW-113-HintWidth*.5f,HudH-30,16,StudioLime,700,.5f,HintWidth-6);
         HudUI.Type(TEXT("CONTROLS"),HudW-103,HudH-30,16,StudioWhite,600);
     }
+    if(FirstSteps40)
+    {
+        const float X=HudW-316;
+        HudUI.Type(TEXT("APARTMENT 3B"),X,HudH-145,17,StudioLime,600);
+        const FString Steps40=WalkKeys.Label(EKeys::W)+TEXT(" ")+WalkKeys.Label(EKeys::A)+TEXT(" ")+
+            WalkKeys.Label(EKeys::S)+TEXT(" ")+WalkKeys.Label(EKeys::D);
+        HudUI.Body(Steps40+TEXT("  Move     Mouse  Look"),X,HudH-119,19,StudioWhite,0,289);
+        HudUI.Body(WalkKeys.Label(EKeys::E)+TEXT("  Use what you aim at"),X,HudH-95,18,StudioWhite,0,289);
+        HudUI.Body(MoveInBits==0x7f ? TEXT("Q then 1   Texts from Eli") : TEXT("Q then 4   Optional unpacking"),
+            X,HudH-72,17,StudioMuted,0,289);
+    }
     if (bWalkHints)
     {
         const auto Directions=[&](FKey A,FKey B,FKey C,FKey D)
@@ -346,7 +373,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             {Directions(EKeys::W,EKeys::A,EKeys::S,EKeys::D),TEXT("Move")},
             {DefaultLook ? FString(TEXT("Mouse / arrows")) : Directions(EKeys::Up,EKeys::Left,EKeys::Down,EKeys::Right),TEXT("Look")},
             {WalkKeys.Label(EKeys::LeftShift),TEXT("Move faster")},
-            {WalkKeys.Label(EKeys::E),QuickSetup ? TEXT("Quick setup") : TEXT("Interact")},
+            {WalkKeys.Label(EKeys::E),QuickSetup ? TEXT("Default spot") : TEXT("Interact")},
             {Court.Held() ? FString(TEXT("Page Up")) : WalkKeys.Label(BoxItem!=INDEX_NONE && !ChooseSpot ? EKeys::R : EKeys::B),
                 Court.Held() ? TEXT("Next game") : ChooseSpot ? TEXT("Position") : BoxItem!=INDEX_NONE ? TEXT("Return box") :
                 ShowPrinterHint ? TEXT("Move printer") : TEXT("Build")},

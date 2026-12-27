@@ -86,6 +86,10 @@ namespace
 
     const FWorkshopBank& GetHardwareBank()
     {
+#if PLATFORM_ANDROID
+        // The licensed bank is a Win64-only dependency. Use the packaged workshop effects.
+        static const FWorkshopBank Bank;
+#else
         static const FWorkshopBank Bank=[](){
             FWorkshopBank Result;
 #if WITH_EDITOR
@@ -108,6 +112,7 @@ namespace
             }
             return Result;
         }();
+#endif
         return Bank;
     }
 
@@ -370,6 +375,53 @@ namespace
         return true;
     }
 
+    // The four field recordings have very different lengths of audible
+    // contact. Match energy per footfall, keeping the impact below the wood
+    // reference even in rain. Prepare the mono takes once, outside the walk loop.
+    const TArray<int16>& YardFootfall40(uint32 Index)
+    {
+        struct FFootfalls
+        {
+            TArray<int16> Clips[4];
+            FFootfalls()
+            {
+                TArray<float> Raw[4];
+                for (int32 N=0;N<4;++N)
+                {
+                    if(!Vectra::CopyRecording(*FString::Printf(TEXT("YardStep%d"),N),Raw[N]) ||
+                        Raw[N].Num()<WorkshopSampleRate/10) Raw[N].Reset();
+                }
+                for (int32 N=0;N<4;++N)
+                {
+                    auto& Take=Raw[N];
+                    if(Take.IsEmpty()) continue;
+                    float Smooth=0.f,Heel=0.f,Peak=0.f;
+                    double Energy=0.;
+                    for (int32 I=0;I<Take.Num();++I)
+                    {
+                        // The second strike is mostly an isolated 15 ms click.
+                        // Blend it with the scuff from take 3 before the filter.
+                        const float X=N==1 && Raw[2].IsValidIndex(I) ?
+                            .32f*Take[I]+.58f*Raw[2][I] : Take[I];
+                        Smooth+=.18f*(X-Smooth);
+                        Heel+=.035f*(Smooth-Heel);
+                        const float Body=(Smooth+.42f*Heel)*1.13f;
+                        Take[I]=Body/FMath::Sqrt(1.f+FMath::Square(Body/.24f));
+                        Peak=FMath::Max(Peak,FMath::Abs(Take[I]));
+                        Energy+=double(Take[I])*Take[I];
+                    }
+                    if(Energy<.0001 || Peak<.0001f) continue;
+                    const float Level=FMath::Min(.19f,FMath::Min(.027f/Peak,
+                        float(.0031*FMath::Sqrt(double(WorkshopSampleRate)/Energy))));
+                    Clips[N].Reserve(Take.Num());
+                    for(float Sample:Take) Clips[N].Add(int16(Sample*Level*32767.f));
+                }
+            }
+        };
+        static const FFootfalls Prepared;
+        return Prepared.Clips[Index&3u];
+    }
+
     void PlayWorkshopTake(UWorld* World, int32 Take, float Pan, float Room, float Gain, float Speed, float Delay=0.f)
     {
         const auto& Bank = GetWorkshopBank();
@@ -442,6 +494,7 @@ void Vectra::PrimeWorkshopAudio(UWorld* World)
     (void)GetWorkshopBank();
     (void)GetHardwareBank();
     (void)PlantPour();
+    (void)YardFootfall40(0);
     for (int32 I=0;I<4;++I) (void)LeafGust(I);
 }
 
@@ -640,8 +693,7 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
     if (RawFloor > 4) return;
     const bool IsYard = Footing == EFooting::Yard;
     const bool IsPatio = Footing == EFooting::Patio;
-    // Patio & Yard share bank 2 (Outdoor) until dedicated grass takes are imported,
-    // with distinct acoustic shaping: Patio is crisper/brighter, Yard softer/lower.
+    // Patio uses hard-surface foley. The yard uses this bank only as a fallback.
     const uint32 BankFloor = (IsYard || IsPatio) ? 2u : RawFloor;
     const int32 Variation = int32((Step*11u + 6u*(Step/TakesPerFloor) + 4u*BankFloor) % TakesPerFloor);
     FRandomStream Gesture(static_cast<int32>((Step ^ (Step >> 7)) * 2654435761u + RawFloor*179u));
@@ -651,25 +703,15 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
     const float Pitch = (1.f + .04f * Wet) * (bQuick ? 1.07f : 1.f) * Gesture.FRandRange(.977f,1.025f);
     if (IsYard)
     {
-        static const TCHAR* const YardTakes[4]={TEXT("YardStep0"),TEXT("YardStep1"),TEXT("YardStep2"),TEXT("YardStep3")};
-        TArray<float> Raw;
-        if (CopyRecording(YardTakes[Step & 3u], Raw) && Raw.Num() > 16)
+        const auto& Samples=YardFootfall40(Step);
+        if(!Samples.IsEmpty())
         {
-            TArray<int16> Pcm;
-            Pcm.SetNumUninitialized(Raw.Num());
-            float Smooth=0.f;
-            for (int32 I=0; I<Raw.Num(); ++I)
-            {
-                // Soften brittle high frequencies so grass/gravel steps never sound like breaking glass.
-                Smooth+=0.18f*(Raw[I]-Smooth);
-                Pcm[I]=int16(FMath::Clamp(Smooth*Gain*1.15f,-0.92f,0.92f)*32767.f);
-            }
-            const auto Stereo=WorkshopStereo(Pcm.GetData(),Pcm.Num(),Pan,.25f,1.f,0.f);
-            PlayWorkshopSamples(World,Stereo,2,Pitch*.88f,1.f,EWorkshopBus::Effects);
+            const auto Stereo=WorkshopStereo(Samples.GetData(),Samples.Num(),Pan,.025f,Gain,0.f);
+            PlayWorkshopSamples(World,Stereo,2,Pitch*.88f);
             return;
         }
     }
-    const float Surface = IsYard ? .52f : IsPatio ? .66f : Footing==EFooting::Concrete ? 1.09f : Footing==EFooting::Carpet ? .92f : 1.f;
+    const float Surface = IsYard ? .43f : IsPatio ? .50f : Footing==EFooting::Concrete ? 1.09f : Footing==EFooting::Carpet ? .92f : 1.f;
     const float Room = IsYard ? .025f : IsPatio ? .06f : Footing == EFooting::Wood ? .32f : Footing == EFooting::Carpet ? .10f : .07f;
     PlayWorkshopTake(World, int32(BankFloor)*TakesPerFloor+Variation, Pan, Room, Gain*Surface, Pitch*(IsYard ? .78f : IsPatio ? .86f : 1.f));
 }
@@ -1036,7 +1078,7 @@ void Vectra::PlayDelivery(UWorld* World,AActor* Entrance)
         TArray<int16> BellPcm;
         BellPcm.SetNumUninitialized(RawBell.Num());
         for (int32 I=0; I<RawBell.Num(); ++I)
-            BellPcm[I]=int16(FMath::Clamp(RawBell[I]*.145f,-0.92f,0.92f)*32767.f);
+            BellPcm[I]=int16(FMath::Clamp(RawBell[I]*.092f,-0.92f,0.92f)*32767.f);
         if (IsValid(Entrance))
         {
             const FVector Bell=Entrance->GetActorLocation()+FVector(0.,0.,168.);
@@ -1072,7 +1114,7 @@ void Vectra::PlayDelivery(UWorld* World,AActor* Entrance)
             const float First=Strike(T,659.26f);
             const float Chime=First+.94f*Strike(T-.315f,523.25f);
             const float Fade=FMath::Min(1.f,float(Count-1-I)/(WorkshopSampleRate*.06f));
-            Mono[I]=int16(4650.f*FMath::Clamp(Chime,-1.15f,1.15f)*Fade);
+            Mono[I]=int16(3100.f*FMath::Clamp(Chime,-1.15f,1.15f)*Fade);
         }
         return Mono;
     }();

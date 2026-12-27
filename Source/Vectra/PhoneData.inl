@@ -22,7 +22,14 @@ if (EliActive)
         TEXT("Settled in yet? Think you can save my old PC?"),
         TEXT("How's the new place? I promised you a first sale.")};
     PState.EliMessage=Greetings[FounderProfile.Story];
-    PState.Subject=FString::Printf(TEXT("%d GB VX 10   /   $%d at pickup"),Sim.Capacity(0),Sim.PriceFor(0));
+}
+else if (PState.EliDone)
+{
+    const int Referral40=Sim.ReferralFor(0);
+    PState.EliMessage=Referral40>=0 ?
+        FString::Printf(TEXT("I introduced you to Nora. Your five stars also earned a referral to %s."),
+            UTF8_TO_TCHAR(Sim.BuyerName(0,Referral40))) :
+        FString(TEXT("I introduced you to Nora for the next build. A five-star review earns a separate referral."));
 }
 if (WaitingEquipment.Held) PState.GearOrder=TEXT("In hand");
 else if (GearReady && WaitingEquipment.Due>Sim.ElapsedSeconds())
@@ -41,7 +48,7 @@ if (Shipped)
 }
 else if (Dispatch==EDispatch::Scheduled)
     PState.Outbound=FString::Printf(TEXT("Pickup in %d s"),FMath::CeilToInt32(Sim.PickupSecondsLeft()));
-else PState.Outbound=Dispatch==EDispatch::Staged ? TEXT("Book in Orders") : TEXT("No pickup booked");
+else PState.Outbound=Dispatch==EDispatch::Staged ? TEXT("Book at the parcel") : TEXT("No pickup booked");
 
 if (NoticeApp==2) PState.Notice=TEXT("Delivery at your front door");
 else if (NoticeApp==1) PState.Notice=EliActive && !EliReply36 ? FString(TEXT("Eli sent you a message")) : PState.Sender+TEXT("   /   Mail on PC");

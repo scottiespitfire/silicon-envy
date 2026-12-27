@@ -24,7 +24,8 @@ namespace Vectra
         uint8 Recipe() const;
         static bool ValidBreakfast(uint16 Bits,uint8 Breakfast,uint8 Dish=0);
         uint8 CoffeeProfile() const;
-        void Restore(uint16 Bits,bool Egg=false,bool Basil=false,uint8 Breakfast=0,uint8 CoffeeProfileCode=0,uint8 Dish=0);
+        void Restore(uint16 Bits,bool Egg=false,bool Basil=false,uint8 Breakfast=0,uint8 CoffeeProfileCode=0,uint8 Dish=0,
+                     bool TrayAvailable=true);
         // Settle unattended cooking before the clock skip is saved.
         void SkipTime();
         void SetPaused(bool Paused,bool Muted);
@@ -34,7 +35,8 @@ namespace Vectra
 #endif
         // Eye and Aim use office-local centimeters and a unit view direction.
         void Tick(float Delta,FVector Eye,FVector Aim,bool Muted,bool ReducedMotion);
-        bool Interact(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,FCompanySimulation& Sim);
+        bool Interact(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,FCompanySimulation& Sim,
+                      bool TrayAvailable=true);
         static FVector CanHome() { return {-65.,170.,91.}; }
         static FVector Tray() { return {-394.,112.,58.}; }
         static FVector EggSpot() { return {-112.25,194.,93.}; }

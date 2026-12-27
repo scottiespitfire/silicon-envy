@@ -36,7 +36,7 @@ namespace Vectra
         // The top measures 79 x 180 cm, with a rounded edge. Leave a 1 cm
         // margin for the 16 x 16 housing and the tilted 11.2 x 8.7 label.
         if(X< -30.5 || X>30.5 || Y< -81. || Y>81.) return TEXT("Keep the printer on the desktop");
-        if(X< -20.) return TEXT("Leave space on the desk for the printed label");
+        if(X< -20.) return TEXT("Move back from the edge for the label");
         const auto Blocked=[X,Y](double Left,double Right,double Low,double High)
         {
             const bool Housing=X-8.<Right && X+8.>Left && Y-8.<High && Y+8.>Low;
@@ -44,7 +44,7 @@ namespace Vectra
             return Housing || Label;
         };
         // The open carton reserves the inclined lid sweep as well as its base.
-        if(Blocked(-2.5,30.,33.,73.)) return TEXT("Keep the shipping box and lid clear");
+        if(Blocked(-2.5,30.,33.,73.)) return TEXT("Keep the mailer and its lid clear");
         if(Blocked(-20.,-8.,13.,21.) || Blocked(-9.,9.,7.8,17.5))
             return TEXT("Leave room for the mouse and cord");
         if(Blocked(-21.5,-6.5,-32.,4.) || Blocked(-8.,39.,-14.5,8.5) ||

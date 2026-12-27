@@ -27,6 +27,8 @@
 #include "CoopBot.h"
 #include "MarketTrend.h"
 #include "PizzaBoxProp.h"
+#include "BenchFeel39.h"
+#include "BenchService41.h"
 #include "VectraLab.generated.h"
 
 class UStaticMesh;
@@ -143,11 +145,13 @@ private:
     FVector2D ToolSmoothedPixel=FVector2D(800.,450.);
     FVector2D ToolVel=FVector2D::ZeroVector;
     int32 LastHeldToolId=0;
+    double SyringeGripAt40=-1.;
     uint8 BenchRepairSlot[Vectra::BoardCount]{};
     Vectra::FRunBook37 Runs37{};
     Vectra::FBenchRunSummary Outcome37{};
     void Diagnose37(const Vectra::FRun37& Run,bool Notify);
     void ArmRelay37();
+    void ResetJobTune40();
     void RecordRelay37(bool Aborted);
     void SaveBoard37(Vectra::FWorkshopProgress& Work);
     void LoadBoard37(const Vectra::FWorkshopProgress& Work);
@@ -202,6 +206,44 @@ private:
     bool bStenciled[Vectra::BoardCount]{};
     Vectra::FPadRun PlacedPads[Vectra::BoardCount]{};
     float ToolCharge=0.f;
+    Vectra::Bench39::FGesture40 Gesture40{};
+    Vectra::FBenchService41 Service41{};
+    bool bServiceDesk41=false;
+    int32 CompanyPage42=INDEX_NONE,Study42=1,Trial42=0;
+    double StudyAt42=-1.;
+    FString StudyNote42;
+    int32 Asset43=0,Quote43=INDEX_NONE;
+    unsigned PriceRev43=0;
+    FString AssetNote43;
+    UPROPERTY() TObjectPtr<AActor> GarageSpace44;
+    bool bAtGarage44=false;
+    uint8 GarageStyle45=0;
+    int32 GaragePreview45=INDEX_NONE;
+    UPROPERTY() TObjectPtr<UAudioComponent> FloorMotor45;
+    int GarageLastStage45=INDEX_NONE, GarageLastContact45=INDEX_NONE;
+    void UpdateFloorMix45();
+    int32 Confirm44=INDEX_NONE;
+    unsigned Rev44=0;
+    FString Note44;
+    int32 Order45=0,Action45=INDEX_NONE,Quantity45=1;
+    unsigned QuoteRev45=0;
+    Vectra::FLine45 QuotedLine45;
+    Vectra::FLine45::FContext QuotedTerms45;
+    int32 QuotedBuyer45=INDEX_NONE,QuotedUnits45=0;
+    FString LineNote45;
+    FVector HomeAnchor44=FVector::ZeroVector;
+    FRotator HomeLook44=FRotator::ZeroRotator;
+    void ToggleGarage44();
+    void ReturnHome44();
+    void WalkGarage44();
+    int32 ServiceJob41=0, ServiceChoice41=0;
+    UPROPERTY() TObjectPtr<AActor> ReturnCard45;
+    int32 ReturnJob45=INDEX_NONE, ReturnShown45=INDEX_NONE;
+    bool bReturnWork45=false, bReturnReady45=false;
+    float ReturnStroke45=0.f;
+    unsigned ReturnRev45=0;
+    bool DrawReturn45(bool AtMat,bool EmptyHands);
+    void ResetReturn45();
     float PrintProgress() const;
     double PrintAt=-10.;
     void RefreshParts(bool bAnimate);
@@ -237,6 +279,7 @@ private:
     UPROPERTY() TObjectPtr<UAudioComponent> BenchVoice;
     Vectra::FEnvironmentalAudio Environment;
     int32 RadioStation = 1;
+    bool bRoomTone46=true;
     int32 MusicLevel = 7;
     int32 RadioVolume=10;
     int32 DisplayedEquipment=-2;
@@ -349,6 +392,7 @@ private:
     bool bCalendar = false;
     bool bAdvanceDay = false;
     bool bAdvanceHour = false;
+    bool bWaitForReply=false;
     bool bWaitForDusk = false;
     Vectra::FYardLife YardLife;
     Vectra::FPatioCourt Court;
@@ -380,6 +424,10 @@ private:
     bool SettleCartons(uint8 Mask);
     void FoldCarton();
     uint8 PizzaState=0, PizzaKind=0, PizzaSlices=0;
+#if !UE_BUILD_SHIPPING
+    FString WalkPrompt46;
+    bool bRecordPrompt46=false;
+#endif
     bool bPizzaEverOrdered=false;
     double PizzaDue=0.;
     Vectra::FGpuTuning ActiveTuning=Vectra::FGpuTuning::Stock();
@@ -405,7 +453,8 @@ private:
     float BenchFailProgress=0.f;
     float BenchFailTempC=0.f;
     float BenchFailClockMHz=0.f;
-    FString BenchFailDetail;
+    FString BenchFailDetail, BenchAdvice46;
+    bool bRelayGuide46=false;
     bool bVrmScorched[Vectra::BoardCount]{};
     int32 TuneFocus37=INDEX_NONE;
     Vectra::FRelayPanel39 RelayPanel39{};

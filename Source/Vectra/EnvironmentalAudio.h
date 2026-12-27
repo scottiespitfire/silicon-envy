@@ -32,6 +32,8 @@ namespace Vectra
     // Game thread only. Door, window and motor positions are fractions.
     struct FEnvironmentalAudio
     {
+        enum : uint8 { RoomTone46=1, DeskMotor46=2, Wind46=4, Rain46=8, All46=15 };
+        uint8 Audible46=All46;
         void Update(UWorld* World,FVector OfficeOrigin,FVector LocalEar,FVector LocalFan,
                     const FInWorldTime& Time,float DoorOpen,float WindowOpen,float FanSpeed01,
                     bool bMuted,bool bPaused,bool bRadioPlaying);

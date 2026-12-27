@@ -541,7 +541,32 @@ void AVectraLab::TestWorkshopMix()
             else { UE_LOG(LogTemp,Display,TEXT("VECTRA_BITE_PAUSE_PASS")); }
             Kitchen.Reset();
         });
-        At(Job+12.4f,[Passed,Probe,WorktopChecks](){
+        // One fixed listener and weather state. Each isolated layer must stop
+        // before the next recording starts. Include a full room-tone splice.
+        constexpr float Bed46=Job+14.f;
+        At(Bed46,[this](){ Mixer::StartRecordingOutput(this,30.f); });
+        auto Solo46=[this,&At,&Count](float Offset,uint8 Layer,float Duration,int Expected){
+            At(Bed46+Offset,[this,Layer](){
+                FVector Ear; FRotator Facing;
+                PlayerOwner->GetPlayerViewPoint(Ear,Facing);
+                const FVector Local(-193.,566.,165.);
+                Environment.Audible46=Layer;
+                Environment.Update(GetWorld(),Ear-Local,Local,Local+Facing.RotateVector(FVector(42.,92.,0.)),
+                    Vectra::WorldTime(906.),0.f,1.f,1.f,false,false,false);
+            });
+            Count(Bed46-Start+Offset+.6f,Expected);
+            At(Bed46+Offset+Duration,[this](){Environment.Stop();});
+            Count(Bed46-Start+Offset+Duration+.45f,0);
+        };
+        Solo46(.5f,Environment.RoomTone46,11.f,1);
+        Solo46(12.5f,Environment.DeskMotor46,4.f,1);
+        Solo46(17.5f,Environment.Wind46,4.f,2);
+        Solo46(22.5f,Environment.Rain46,4.f,2);
+        At(Bed46+27.6f,[this](){
+            Environment.Audible46=Environment.All46;
+            Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("Isolated46"),FString());
+        });
+        At(Bed46+28.8f,[Passed,Probe,WorktopChecks](){
             Probe->Audio.Stop();
             if(Probe->PauseChecks!=4)
             {
@@ -689,8 +714,7 @@ void AVectraLab::TestWorkshopMix()
     At(9.f,[this](){Vectra::UpdateRadio(RadioChannel,2,.70f);});
     At(17.f,[this](){Vectra::UpdateRadio(RadioChannel,3,.70f);});
     At(25.f,[this](){Vectra::UpdateRadio(RadioChannel,0,0.f);});
-    // Keep the existing silent interval for verify_mix. Each pass crosses
-    // wood, rug and the balcony at the corresponding in-game cadence.
+    // Preserve the legacy wood, rug and generic concrete comparison.
     const Vectra::EFooting Floors[]={Vectra::EFooting::Wood,Vectra::EFooting::Carpet,Vectra::EFooting::Outdoor};
     for(int32 I=0;I<12;++I)
     {
@@ -711,7 +735,23 @@ void AVectraLab::TestWorkshopMix()
         Vectra::StopRadio(RadioChannel);
         RadioChannel=nullptr;
     });
-    At(41.4f,[](){
+    // Walk a reference surface, then the actual two outdoor paths selected
+    // by FirstOrderScreen. Isolate all four yard takes and replay in rain.
+    // Separate WAV keeps the original radio, contact and silence tests intact.
+    At(41.5f,[this](){ Mixer::StartRecordingOutput(this,16.f); });
+    constexpr Vectra::EFooting Surfaces40[]={Vectra::EFooting::Wood,Vectra::EFooting::Patio,
+        Vectra::EFooting::Yard,Vectra::EFooting::Patio,Vectra::EFooting::Yard};
+    for(int32 I=0;I<20;++I)
+    {
+        At(41.75f+.75f*I,[this,I,Floor=Surfaces40[I/4]](){
+            Vectra::PlayStep(GetWorld(),Floor,I>=12,I%4,I>=12 ? 1.f : 0.f);
+        });
+    }
+    At(56.75f,[this](){
+        Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("Footsteps40"),FString());
+    });
+    At(58.35f,[](){
+        UE_LOG(LogTemp,Display,TEXT("VECTRA_FOOTSTEPS40_CAPTURE"));
         UE_LOG(LogTemp,Display,TEXT("VECTRA_AUDIO_PASS"));
         FPlatformMisc::RequestExit(false);
     });

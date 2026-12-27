@@ -30,6 +30,11 @@ __pycache__/
 *.pem
 *.pfx
 *.p12
+*.jks
+*.keystore
+*.apk
+*.aab
+*.obb
 *.key
 *.zip
 *.7z

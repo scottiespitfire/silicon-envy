@@ -169,8 +169,8 @@
             }
             QuizOnFinal=false;
             const auto& Item=CherryQuiz::At(Quiz.Index());
-            Label(QuizTopic,FString::Printf(TEXT("%d/%d  %s"),Quiz.Round(),CherryQuiz::FGame::Rounds,Item.Category),4.24f,24.5f);
-            const FString Prompt(Item.Prompt);
+            Label(QuizTopic,FString::Printf(TEXT("%d/%d  %s"),Quiz.Round(),CherryQuiz::FGame::Rounds,WCHAR_TO_TCHAR(Item.Category)),4.24f,24.5f);
+            const FString Prompt(WCHAR_TO_TCHAR(Item.Prompt));
             int32 Split=INDEX_NONE;
             if(Prompt.Len()>23)
                 for(int32 J=1;J<Prompt.Len()-1;++J)
@@ -193,12 +193,12 @@
             }
             for(int32 I=0;I<3;++I)
             {
-                Label(QuizAnswers[I],Item.Answers[Quiz.Choice(I)],5.24f,34.8f);
+                Label(QuizAnswers[I],WCHAR_TO_TCHAR(Item.Answers[Quiz.Choice(I)]),5.24f,34.8f);
                 const bool Mine=I==Quiz.Selected(), Right=I==Quiz.CorrectSlot();
                 QuizMarks[I]->SetVisibility(Reveal && (Mine || Right));
                 if(Reveal && (Mine || Right))
                     Label(QuizMarks[I],Mine ? (Right ? TEXT("You got it!") : TEXT("Your pick")) :
                         TEXT("Correct"),4.68f,33.f);
             }
-            Label(QuizFooter,Reveal ? Item.Reveal : TEXT("Choose your answer"),4.6f,82.f);
+            Label(QuizFooter,Reveal ? WCHAR_TO_TCHAR(Item.Reveal) : TEXT("Choose your answer"),4.6f,82.f);
         }

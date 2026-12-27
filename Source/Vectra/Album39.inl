@@ -31,7 +31,8 @@ const bool Next39=Button39(1196,86,68,TEXT(">"),false,Total39>1);
 if(Total39>1 && (Prev39 || Next39 || Pressed(EKeys::Left) || Pressed(EKeys::Right)))
 {
     AlbumJob39=(J39+Total39+(Prev39 || Pressed(EKeys::Left)?-1:1))%Total39;
-    Cue(Vectra::UiNavigate); return;
+    Cue(Vectra::UiNavigate);
+    return;
 }
 auto* Photo39=VectraUI::CustomerSnapshot(Vectra::Keepsake39::Photo(Sim,J39));
 if(Photo39 && Photo39->GetResource())
@@ -46,27 +47,59 @@ Text(TEXT("From ")+Name39,124,624,23,White,0,true,459);
 for(int32 N39=0;N39<5;++N39) Box(692+41*N39,631,34,10,N39<Stars39 ? StudioLime : StudioRule);
 Text(Line39,124,662,21,StudioBody,0,false,770);
 const bool Pinned39=Entertainment.CameraRoll && Entertainment.CameraRoll->Award39==J39+1;
-const bool Show39=(MoveInBits&32)!=0 && (Photo39 || Pinned39);
+const bool ArtReady46=(MoveInBits&32)!=0;
+const bool Show39=ArtReady46 && ((Photo39 && Photo39->GetResource()) || Pinned39);
 const bool Replace39=Entertainment.CameraRoll && (Entertainment.CameraRoll->Lens.Framed>=0 || Entertainment.CameraRoll->Award39);
-if(Button39(124,721,386,Pinned39 ? TEXT("W   Restore original art") :
-    !Show39 ? TEXT("Unpack the art carton first") :
-    Replace39 ? TEXT("W   Replace wall print") : TEXT("W   Frame build on wall"),false,Show39) ||
-    (Show39 && Pressed(EKeys::W)))
+const uint8 Extras46=Pinned39 ? Entertainment.CameraRoll->AwardExtras46 : 0;
+const bool Frame46=Button39(124,721,326,Pinned39 ? TEXT("W   Restore original art") :
+    !ArtReady46 ? TEXT("Unpack the art carton first") : !Show39 ? TEXT("Waiting for photo") :
+    Replace39 ? TEXT("W   Replace wall print") : TEXT("W   Frame photo on wall"),false,Show39) ||
+    (Show39 && Pressed(EKeys::W));
+uint8 Toggle46=0;
+if(Pinned39)
+{
+    const auto AddOn46=[&](float X,uint8 Bit,const TCHAR* Label,const FKey& Key){
+        const bool On=(Extras46&Bit)!=0;
+        const bool Pick=Button39(X,721,206,FString(Label)+(On ? TEXT("  On") : TEXT("  Off")),false,Show39);
+        if(On) Box(X+9,766,188,3,StudioLime);
+        return Pick || (Show39 && Pressed(Key));
+    };
+    const bool Archive46=AddOn46(468,1,TEXT("A  Archive"),EKeys::A);
+    const bool Score46=AddOn46(686,2,TEXT("S  Score"),EKeys::S);
+    if(Archive46!=Score46) Toggle46=Archive46 ? 1 : 2;
+}
+else Text(TEXT("Living room photo. Add panels after framing."),468,734,19,StudioMuted,0,false,424);
+if((Frame46 || Toggle46) && bAcceptKeys && Clock>=AllowClickAt)
 {
     if(!Entertainment.CameraRoll) Entertainment.CameraRoll=MakeShared<Vectra::AfterHours::FPhotoStudio>();
     auto& Studio39=*Entertainment.CameraRoll;
     Studio39.Slot=ActiveSlot;
-    if(Pinned39) { Studio39.Wall.Clear(); Studio39.Award39=0; }
-    else if(!Studio39.Develop39(Office.Get(),Sim,J39)) { Cue(Vectra::UiMiss); return; }
+    if(Frame46 && Pinned39)
+    {
+        Studio39.Wall.Clear();
+        Studio39.Award39=Studio39.AwardExtras46=0;
+    }
+    else
+    {
+        const uint8 OldExtras46=Studio39.AwardExtras46;
+        Studio39.AwardExtras46=Pinned39 ? uint8(Extras46^Toggle46) : 0;
+        if(!Studio39.Develop39(Office.Get(),Sim,J39))
+        {
+            Studio39.AwardExtras46=OldExtras46;
+            Cue(Vectra::UiMiss);
+            return;
+        }
+    }
+    AllowClickAt=Clock+.28;
     Cue(SaveProgress(true) ? Vectra::UiReview : Vectra::UiMiss);
     return;
 }
-Text(Pinned39 ? TEXT("On the living room wall") : TEXT("Photo + score certificate"),534,734,19,StudioMuted,0,false,353);
 const FString RepText39=J39 ? FString::Printf(TEXT("Reputation  %d > %d / 5"),Sim.Reputation(J39),Rep39) :
     FString::Printf(TEXT("First rating  %d / 5"),Rep39);
 Text(RepText39,124,797,18,StudioLime,0,true,317);
-Text(Ref39>=0 ? FString(TEXT("Referred "))+FString(UTF8_TO_TCHAR(Sim.BuyerName(J39,Ref39)))+TEXT("   /   +$5 quote room") :
-    J39+1<Sim.JobCount() && Sim.RepeatBuyer(J39+1,Who39) ? FString(TEXT("Returning buyer   /   +$5 quote room")) :
+const bool Repeat40=Sim.RepeatBuyer(J39+1,Who39);
+Text(Ref39>=0 ? FString(Repeat40 ? TEXT("Repeat + referral to ") : TEXT("Referral to "))+FString(UTF8_TO_TCHAR(Sim.BuyerName(J39+1,Ref39)))+TEXT("   /   +$5 limit") :
+    Repeat40 ? FString(TEXT("Repeat earned at 4 stars   /   +$5 limit")) :
     J39+1<Sim.JobCount() ? FString(TEXT("Five stars earn a specialist referral.")) : FString(TEXT("Series complete.")),
     462,797,17,StudioMuted,0,false,430);
 
@@ -106,13 +139,13 @@ const TCHAR* const Studies39[]={TEXT("Power routing"),TEXT("Cold plate"),TEXT("F
 const TCHAR* const Effects39[]={TEXT("2% less load power"),TEXT("2 C lower core temperature"),TEXT("$2 less per heatsink"),TEXT("$2 less per processor"),
     TEXT("2% higher score"),TEXT("15 MHz more stable core margin"),TEXT("8% slower fans"),TEXT("$1 less per memory chip"),
     TEXT("$5 more quote room"),TEXT("65 MHz more stable memory margin")};
-Text(TEXT("FIELD NOTES   /   ")+Digits(Sim.Credits())+TEXT(" RESEARCH POINTS"),X39,573,18,StudioLime,0,true,529);
+Text(TEXT("APPROVAL  +2 POINTS    /    ")+Digits(Sim.Credits())+TEXT(" AVAILABLE"),X39,573,18,StudioLime,0,true,529);
 Text(Studies39[Node39],X39,608,28,White,0,true);
 Text(Effects39[Node39],X39,652,21,StudioBody);
 Text(Known39 ? TEXT("Both studies in this branch are complete.") :
     Sim.Kit()==EKit::Empty ? TEXT("Applies to your next purchase.") : TEXT("Takes effect on the next order."),X39,689,18,StudioMuted);
 const bool CanStudy39=!Known39 && Sim.Credits()>0;
-if(Button39(X39,741,531,Known39 ? TEXT("Branch mastered") : CanStudy39 ? TEXT("R   Develop   /   1 point") :
+if(Button39(X39,741,531,Known39 ? TEXT("Branch mastered") : CanStudy39 ? TEXT("R   Research   /   1 point") :
    TEXT("Next approval unlocks two points"),true,CanStudy39) || (CanStudy39 && Pressed(EKeys::R)))
 {
     if(Sim.Study(Node39,Sim.Revision()))

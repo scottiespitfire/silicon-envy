@@ -181,6 +181,91 @@ namespace
         Publish(2,Fibres,{.108f,.05f,.028f},.63f,9.f);
     }
 
+    // Both the loose and latched plugs route to the same guide, strain
+    // relief and tangent. Changing meshes on release must not reroute a cord.
+    void RouteLead40(FVector (&Path)[Rings],FVector Start,FVector End,FVector Out,double Unit,double Side,FVector MatOffset)
+    {
+        const FVector Bench=FVector(0.,460.,MatTop+CordRadius+.025)+MatOffset;
+        // Feed both leads through the free space just past the PH1 handle.
+        // The guide stays fixed on the mat as the cradle turns. Starting the
+        // sweep at the port instead would pull it across the parked tools.
+        constexpr int32 FeedSections=10;
+        const FVector Guide=Bench+FVector(Side<0. ? -5.3 : -3.5,-21.4,0.);
+        Path[0]=Start;
+        for (int32 I=1; I<=FeedSections; ++I)
+            Path[I]=HarnessCurve(Start,Start+FVector(0.,5.,0.),Guide-FVector(0.,4.,0.),Guide,
+                double(I)/FeedSections);
+
+        // Follow separate radii outside the board, then lift to the boot.
+        const FVector Approach = End + Out*12. - Bench;
+        const double StartAngle = FMath::Atan2(Guide.X-Bench.X,Bench.Y-Guide.Y);
+        const double Angle = FMath::Atan2(Approach.X,-Approach.Y);
+        // atan2 changes sign on the far edge. Blend the two possible mat
+        // arcs in Cartesian space, with equal weight exactly at the seam.
+        // No winding history to reset on unplug, reload or another turn.
+        constexpr double BlendWidth=1.25;
+        const double Other=Angle>0. ? Angle-2.*UE_DOUBLE_PI : Angle+2.*UE_DOUBLE_PI;
+        const double Cross=FMath::SmoothStep(-BlendWidth,BlendWidth,FMath::Abs(Angle)-UE_DOUBLE_PI);
+        // A loose plug can be dragged directly through the centre. Fade
+        // the angular response there instead of amplifying pointer jitter.
+        const double Influence=FMath::SmoothStep(0.,9.,Approach.Size2D());
+        const auto Radial=[](double A){return FVector(FMath::Sin(A),-FMath::Cos(A),0.);};
+        const FVector Feed=Radial(StartAngle);
+        const double Radius = Side<0. ? 20.2 : 18.8;
+        const double InitialRadius = (Guide-Bench).Size2D();
+        for (int32 I=FeedSections+1; I<=MatSections; ++I)
+        {
+            const double T = double(I-FeedSections)/(MatSections-FeedSections);
+            const double BendEase = T*T*(3.-2.*T);
+            FVector Direction=Radial(FMath::Lerp(StartAngle,Angle,BendEase));
+            if(Cross>0.)
+                Direction=FMath::Lerp(Direction,Radial(FMath::Lerp(StartAngle,Other,BendEase)),Cross);
+            const double R = FMath::Lerp(InitialRadius,Radius,T*(1.7-.7*T));
+            Path[I]=Bench+FMath::Lerp(Feed,Direction,Influence)*R;
+        }
+        // When the card faces back across the feed, the two runs trade
+        // sides. Arch the riser over the power lead at the crossing.
+        if (Side<0.)
+        {
+            const double Rise=1.18*Influence*FMath::Lerp(FMath::SmoothStep(-.85,-.2,Angle),
+                FMath::SmoothStep(-.85,-.2,Other),Cross);
+            for (int32 I=FeedSections-3; I<MatSections-1; ++I)
+            {
+                const double U=FMath::Min((I-FeedSections+4)/5.,(MatSections-1-I)/8.);
+                Path[I].Z+=Rise*FMath::SmoothStep(0.,1.,U);
+            }
+        }
+        // Roll into the rising run before turning inward. This keeps the
+        // sweep from doubling back on the mat when both arcs overlap.
+        const double Rise=FMath::Clamp((End.Z-Bench.Z-.5)*.38,0.,2.6);
+        for(int32 I=MatSections-11; I<=MatSections; ++I)
+            Path[I].Z+=Rise*FMath::SmoothStep(0.,12.,double(I-MatSections+12));
+        const FVector Bend = Path[MatSections];
+        const FVector Tangent = (End-Bend)/FMath::Max(3.5,(End-Bend).Size2D());
+        FVector NearPlug = End+Out*(3.15*Unit);
+        NearPlug.Z=FMath::Max(NearPlug.Z,Bench.Z+.06);
+        for (int32 I=1; I<=LiftSections; ++I)
+            Path[MatSections+I]=HarnessCurve(Bend,Bend+FVector(Tangent.X*3.5,Tangent.Y*3.5,0.),NearPlug,End,double(I)/LiftSections);
+
+        // Round the guide and outer elbow, preserving the two boot rings
+        // and port feed. Keep the hidden run below the swivel's rubber foot.
+        for(int32 Pass=0;Pass<5;++Pass)
+        {
+            FVector Previous=Path[4];
+            for(int32 I=5;I<MatSections+8;++I)
+            {
+                const FVector Current=Path[I];
+                Path[I]=(Previous+Current*2.+Path[I+1])*.25;
+                Previous=Current;
+            }
+        }
+        for(int32 I=FeedSections;I<=MatSections;++I)
+        {
+            const double Under=1.-FMath::SmoothStep(6.,8.5,(Path[I]-Bench).Size2D());
+            Path[I].Z=FMath::Lerp(Path[I].Z,Bench.Z-.86,Under);
+        }
+    }
+
     // The two leads share one indexed section. Transport each ring along
     // the centreline so a steep lift cannot flip a fixed-axis cross section.
     // The end rings sit flush against the wider, capped strain reliefs.
@@ -226,16 +311,14 @@ void AVectraLab::UpdatePickupLead(const FTransform& Connector,bool bAuxiliary)
     const double Side=bAuxiliary ? 1. : -1.;
     const FVector Out=LocalPlug.GetRotation().RotateVector(FVector(Side,0.,0.));
     const FVector RigPort=DefaultRigPort+Home.ToolDelta(DisplayedWorktop,Vectra::EquipComputer);
-    const FVector Start=RigPort+FVector(1.13*Side,-.05,0.);
-    const FVector End=LocalPlug.TransformPosition(FVector(2.96*Side,0.,0.));
-    const double Z=MatTop+CordRadius+.025;
-    const FVector Bend(bAuxiliary ? 23. : -12.,428.,Z);
+    const FVector Start=RigPort+FVector(1.13*Side,3.91,0.);
+    const FVector End=LocalPlug.TransformPosition(FVector(3.82*Side,0.,0.));
     FVector Path[Rings];
-    for (int32 I=0; I<=MatSections; ++I)
-        Path[I]=HarnessCurve(Start,Start+FVector(0.,3.,0.),Bend-Out*6.,Bend,
-            double(I)/MatSections);
-    for (int32 I=1; I<=LiftSections; ++I)
-        Path[MatSections+I]=HarnessCurve(Bend,Bend+Out*9.,End+Out*8.,End,double(I)/LiftSections);
+    RouteLead40(Path,Start,End,Out,LocalPlug.GetScale3D().X,Side,Home.ToolDelta(DisplayedWorktop,Vectra::EquipMat));
+    // Until the rig housing and sleeve appear on connection, continue
+    // straight through the hidden sleeve to the physical port.
+    Path[1]=Start;
+    Path[0]=Start-FVector(0.,3.96,0.);
     KitchenGeometry::FShape Cord;
     SweepLead(Cord,Path,Out);
     if (!PickupLead)
@@ -496,7 +579,6 @@ void AVectraLab::UpdateHarness()
         Pieces[Style].Emplace(FQuat::FindBetweenNormals(FVector::UpVector,Axis.GetSafeNormal()),
             (A+B)*.5,FVector(Diameter,Diameter,Axis.Size()+.015)*.01);
     };
-    const FVector Bench(0.,460.,MatTop+CordRadius+.025);
     KitchenGeometry::FShape Leads;
     const int32 Vertices=LeadCount*Rings*(CordSides+1);
     Leads.Points.Reserve(Vertices);
@@ -520,48 +602,8 @@ void AVectraLab::UpdateHarness()
             Segment(CableSleeve,Rib,Rib+Out*(.15*Unit),Unit*(1.13-.08*I));
         }
 
-        // Feed both leads through the free space just past the PH1 handle.
-        // The guide stays fixed on the mat as the cradle turns. Starting the
-        // sweep at the port instead would pull it across the parked tools.
-        constexpr int32 FeedSections=10;
-        const FVector Guide=Bench+FVector(Side<0. ? -5.3 : -3.5,-21.4,0.);
         FVector Path[Rings];
-        Path[0]=Start;
-        for (int32 I=1; I<=FeedSections; ++I)
-            Path[I]=HarnessCurve(Start,Start+FVector(0.,5.,0.),Guide-FVector(0.,4.,0.),Guide,
-                double(I)/FeedSections);
-
-        // Follow separate radii outside the board, then lift to the boot.
-        const FVector Approach = End + Out*12.;
-        const double StartAngle = FMath::Atan2(Guide.X,Bench.Y-Guide.Y);
-        const double Angle = FMath::Atan2(Approach.X,Bench.Y-Approach.Y);
-        const double Radius = Side<0. ? 20.2 : 18.8;
-        const double InitialRadius = (Guide-Bench).Size2D();
-        for (int32 I=FeedSections+1; I<=MatSections; ++I)
-        {
-            const double T = double(I-FeedSections)/(MatSections-FeedSections);
-            const double BendEase = T*T*(3.-2.*T);
-            const double A = FMath::Lerp(StartAngle,Angle,BendEase);
-            const double R = FMath::Lerp(InitialRadius,Radius,T*(1.7-.7*T));
-            Path[I]=FVector(R*FMath::Sin(A),Bench.Y-R*FMath::Cos(A),Bench.Z);
-        }
-        // When the card faces back across the feed, the two runs trade
-        // sides. Arch the riser over the power lead at the crossing.
-        if (Side<0. && Power && Angle>-.85)
-        {
-            const double Rise=1.18*FMath::SmoothStep(-.85,-.2,Angle);
-            for (int32 I=FeedSections-3; I<MatSections-1; ++I)
-            {
-                const double U=FMath::Min((I-FeedSections+4)/5.,(MatSections-1-I)/8.);
-                Path[I].Z+=Rise*FMath::SmoothStep(0.,1.,U);
-            }
-        }
-        const FVector Bend = Path[MatSections];
-        const FVector Tangent = (End-Bend).GetSafeNormal2D();
-        FVector NearPlug = End+Out*(3.15*Unit);
-        NearPlug.Z=FMath::Max(NearPlug.Z,Bench.Z+.06);
-        for (int32 I=1; I<=LiftSections; ++I)
-            Path[MatSections+I]=HarnessCurve(Bend,Bend+Tangent*3.5,NearPlug,End,double(I)/LiftSections);
+        RouteLead40(Path,Start,End,Out,Unit,Side,Home.ToolDelta(DisplayedWorktop,Vectra::EquipMat));
         SweepLead(Leads,Path,Out);
     }
     Leads.Write(CastChecked<UProceduralMeshComponent>(HarnessLinks[CableCore].Get()));

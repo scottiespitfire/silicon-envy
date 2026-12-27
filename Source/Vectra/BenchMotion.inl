@@ -44,7 +44,7 @@ const bool BenchEnter=Pressed(EKeys::Enter) &&
     !PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
 bBenchEnterDown=PlayerOwner->IsInputKeyDown(ToolInput);
 if (!bPartLatched) bBenchKeyPart=false;
-const auto OverTray = [&](FVector2D P) { return InPartBay(Sim,P); };
+const auto OverTray = [&](FVector2D P) { return BenchZoomAlpha<.025f && InPartBay(Sim,P); };
 const auto ReleasePart = [&]()
 {
     bHoldingPart=false;
@@ -85,7 +85,8 @@ const auto OnContact = [&](FVector2D Pointer,FVector Target,int Stage,int Socket
     const FVector LocalRay=Inspection.InverseTransformVector(ViewRay(Pointer));
     if (LocalRay.Z>=-.001 || LocalEye.Z<=Target.Z) return false;
     const FVector Delta=LocalEye+LocalRay*((Target.Z-LocalEye.Z)/LocalRay.Z)-Target;
-    return Vectra::FitsBenchContact(Stage,Socket,Delta.X,Delta.Y);
+    return Vectra::FitsBenchContact(Stage,Socket,Delta.X,Delta.Y) &&
+        (!HandsOn || GuestMat() || Vectra::Bench39::OnSite(Stage,Socket,Delta.X,Delta.Y));
 };
 const bool Aligned = !Complete && OnContact(PartPointer,Seat,Fitted,PadIndex);
 bool PlacePart = false;
@@ -125,6 +126,24 @@ const double SnapLift = bReducedMotion ? 0. : (Fitted<2 ? 3.5 : 4.5) *
 if (!NeedsStencil() && !Complete && !Preparing && (Fitted<=1 || InHand || (Mouse && OverTray(FVector2D(MX,MY)))))
 {
     const bool Captured = InHand && Aligned;
+    if(InHand)
+    {
+        const auto Mark40=OnGlass(Seat);
+        if(!Captured)
+        {
+            const FVector2D Error40=Mark40-PartPointer;
+            const auto Guide40=Error40.GetSafeNormal();
+            const auto From40=Mark40-Guide40*FMath::Min(64.,Error40.Size());
+            DrawLine(Left+From40.X*Scale,Top+From40.Y*Scale,Left+Mark40.X*Scale,Top+Mark40.Y*Scale,WarnAmber,1.3f*Scale);
+        }
+        const float CX40=FMath::Clamp(float(Mark40.X),112.f,1000.f);
+        const float CY40=FMath::Clamp(float(Mark40.Y)+(NeedsChip ? 45.f : 106.f),99.f,746.f);
+        Round(CX40-94,CY40,188,24,4,Graphite);
+        const FString Site40=NeedsChip ? SocketID+TEXT("   ") : FString();
+        Readout(Site40+(Captured ? (bBenchKeyPart ? ToolCaption+TEXT(" TO SEAT") :
+            FString(bPartLatched ? TEXT("CLICK TO SEAT") : TEXT("RELEASE TO SEAT"))) : FString(TEXT("CENTER PART"))),
+            CX40,CY40+5,14,Captured ? Signal : WarnAmber,.5f);
+    }
     const FLinearColor IceWhite = Swatch(0xDCE4EC);
     const FLinearColor LimeActive = Swatch(0x76B900);
     const FLinearColor Mark = Captured ? LimeActive : IceWhite;
@@ -207,7 +226,12 @@ const auto PresentPart = [&]()
     const int32 Step = Sim.Fitted();
     if (Step>=4 || PreparingBoard()) return;
     const FVector2D TrayCenter=LooseParts ? MatSlot(Step,Lab.ChipsFitted()) : FVector2D(1345.,405.);
-    const double BaseZ[] = {.167,.17,-1.76,-.42};
+    const double BaseZ[] = {.167,.17,-1.32,-.42};
+    // Present the underside of the loose cooler. Rotate to its mating
+    // orientation while carrying it to the socket.
+    const auto TrayFace40=[&](int32 Type40){
+        return Type40==2 ? Home.BayTurn()*FQuat(FVector::RightVector,UE_DOUBLE_PI) : Home.BayTurn();
+    };
     const double TrayScale[] = {1.,LooseParts ? 1.35 : 2.65,.445,.445};
     if (LooseParts)
     {
@@ -218,7 +242,7 @@ const auto PresentPart = [&]()
             const FVector Ray=MatBaseRay(MatSlot(Type,Package));
             const double Factor=TrayScale[Type];
             const FVector Location=MatBaseEye+Ray*((81.04-BaseZ[Type]*Factor-MatBaseEye.Z)/Ray.Z);
-            const FTransform Target(Home.BayTurn(),Location,FVector(Factor));
+            const FTransform Target(TrayFace40(Type),Location,FVector(Factor));
             if (!Group->GetComponentTransform().Equals(Target,1.e-8)) Group->SetWorldTransform(Target);
             if (!Group->IsVisible()) Group->SetVisibility(true,true);
         };
@@ -231,10 +255,10 @@ const auto PresentPart = [&]()
     const bool Held = bHoldingPart || bPartLatched;
     const bool Snap = Held && Aligned;
     const double RestZ[] = {-1.9,-1.9,0.,1.7};
-    const double Travel = Held ? Vectra::Bench39::Ease((1160.-PartPointer.X)/155.) : 0.;
+    const double Travel = Snap ? 1. : Held ? Vectra::Bench39::Ease((1160.-PartPointer.X)/155.) : 0.;
     const double Size = FMath::Lerp(TrayScale[Step],Inspection.GetScale3D().X,Travel);
-    const FQuat Facing = !Held ? Home.BayTurn() : Snap || bReducedMotion ? Inspection.GetRotation() :
-            FQuat::Slerp(Home.BayTurn(),Inspection.GetRotation(),Travel);
+    const FQuat Facing = !Held ? TrayFace40(Step) : Snap || bReducedMotion ? Inspection.GetRotation() :
+            FQuat::Slerp(TrayFace40(Step),Inspection.GetRotation(),Travel);
     FVector Pos;
     if (Snap)
     {
@@ -264,20 +288,11 @@ const auto PresentPart = [&]()
         const double AboveMat = Step<2 ? 87. : 91.;
         const double Z = Distance>0. ? FMath::Max(AboveMat,AboveBoard) : AboveMat;
         Pos = Eye + Ray*((Z-Eye.Z)/Ray.Z);
-        const bool Zooming = FMath::Abs(BenchZoomAlpha - PrevBenchZoomAlpha) > 0.001f;
-        if (bHasDragAnchor && Zooming)
-        {
-            const FVector2D DesiredXY(Pos.X, Pos.Y);
-            const FVector2D DeltaXY = DesiredXY - DragAnchorWorldXY;
-            if (DeltaXY.Size() > 1.2)
-            {
-                const FVector2D ClampedXY = DragAnchorWorldXY + DeltaXY.GetClampedToMaxSize(1.2);
-                Pos.X = ClampedXY.X;
-                Pos.Y = ClampedXY.Y;
-            }
-        }
-        Pos.X = FMath::Clamp(Pos.X, LabCenter.X - 36., LabCenter.X + 36.);
-        Pos.Y = FMath::Clamp(Pos.Y, LabCenter.Y - 40., LabCenter.Y + 46.);
+        // Keep the projection attached to the pointer. A frame-based XY
+        // limiter used to lag the release gate and snap after the zoom.
+        const FVector Local40=Home.BayTurn().UnrotateVector(Pos-LabCenter);
+        Pos=LabCenter+Home.BayTurn().RotateVector(FVector(FMath::Clamp(Local40.X,-36.,36.),
+            FMath::Clamp(Local40.Y,-40.,46.),Local40.Z));
         DragAnchorWorldXY = FVector2D(Pos.X, Pos.Y);
         bHasDragAnchor = true;
     }

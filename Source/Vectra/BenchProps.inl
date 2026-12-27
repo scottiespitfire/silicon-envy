@@ -110,7 +110,7 @@ namespace BenchProps
             Mesh->SetMaterial(0,Finish);
             const FQuat Wrist=FRotator(0.,Aux ? -39. : 141.,0.).Quaternion();
             const FVector Contact(Aux ? 2.8 : -2.8,0.,0.);
-            Mesh->SetRelativeTransform(FTransform(Wrist,Contact));
+            Mesh->SetRelativeTransform(FTransform(Wrist,Contact-Wrist.RotateVector(FVector(.21,0.,0.))));
             Mesh->RegisterComponent();
             BuildCableGrip(Mesh,Surface);
             Palm=Mesh;
@@ -151,6 +151,7 @@ namespace BenchProps
             Rubber.Housing({-.2,0.,.575},{.4,1.2,.12},.022);
         }
         Trim.Block({D*2.63,0.,.73},{.27,1.65,.11});
+        Rubber.Housing({D*3.39,0.,0.},{.88,.815,.815},.15);
         for (int32 J=0; J<4; ++J)
             Shell.Block({D*(3.06+.23*J),0.,0.},{.15,1.13-.08*J,1.03-.06*J});
         Hardware.Finish(Root,Rubber,Hardware.Carbon,.54f,.03f);
@@ -166,6 +167,7 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
     const bool AtTable=View==EView::Lab && !bTitle && !bSettings && !bBenchGuide &&
         Mode && Office && Surface && ViewCamera;
     Vectra::UseToolDocks(Office,AtTable);
+    if (!AtTable || !bToolHeld || Kind!=3 || bAlcoholEraser || bReducedMotion) SyringeGripAt40=-1.;
     if (!AtTable)
     {
         if(PowerPod37) PowerPod37->SetVisibility(false,true);
@@ -210,7 +212,7 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
         // next stroke. A tilt only changes the ray, not the painted UV.
         const double Lift39=Id==3 && !Stenciling && !Engaged && !bReducedMotion ?
             .43*(1.-FMath::SmoothStep(0.,.65,double(SyringePlungerPress))) : 0.;
-        const double Plane=Id==1 ? 2.15 : Id==2 ? .595 : Stenciling ? .19 : .515+Lift39;
+        const double Plane=Id==1 ? 2.15 : Id==2 ? .59 : Stenciling ? .19 : .515+Lift39;
         if(Strike.Z>=-.001 || Source.Z<=Plane) return Hover;
         const FVector Touch=Source+Strike*((Plane-Source.Z)/Strike.Z);
         const double Edge=Stenciling || Id==1 || Id==2 ? 6.9 : 2.85;
@@ -474,9 +476,18 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
                 UpdatePickupLead(Pose,Id==6);
         }
         if (!Tool->IsVisible()) Tool->SetVisibility(true,true);
+        // On pickup, slide the glove up to the plunger from the rear of the
+        // barrel. Do not delay a stroke or move its nozzle off the die.
+        double Reach40=0.;
+        if(Id==3 && Held && !StencilSyringe && !bReducedMotion)
+        {
+            const double Now40=GetWorld()->GetTimeSeconds();
+            if(SyringeGripAt40<0.) SyringeGripAt40=Now40;
+            Reach40=5.8*(1.-FMath::SmoothStep(0.,.24,Now40-SyringeGripAt40));
+        }
         if(Plug) BenchProps::HoldCable(Tool.Get(),Surface.Get(),Id==6,Held);
         else BenchProps::PrecisionGrip(Tool.Get(),Id,Surface.Get(),Held,
-            bReducedMotion ? 0. : GripPressure,false,GripYaw);
+            bReducedMotion ? 0. : GripPressure,false,GripYaw,Reach40);
     }
     if (!AnyLooseLead && PickupLead && PickupLead->IsVisible()) PickupLead->SetVisibility(false);
 

@@ -85,6 +85,29 @@ TAKES = [
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
+def steady_room(samples):
+    """Derive a steady air bed from the room recording without repeating its bird calls."""
+    # Use a typical short window's spectrum, excluding the isolated taps
+    # and chirps. Smooth neighboring bins to keep a sustained note out of the bed.
+    n = 4096
+    frames = np.lib.stride_tricks.sliding_window_view(samples,n)[::n//4]
+    bands = np.fft.rfft(frames*np.hanning(n))
+    median = np.median(np.abs(bands),axis=0)
+    floor = np.convolve(np.pad(median,(3,3),mode="edge"),np.ones(7)/7,mode="valid")
+    f = np.fft.rfftfreq(len(samples),1/RATE)
+    color = np.interp(f,np.fft.rfftfreq(n,1/RATE),floor)
+    # Use the recording's own spectral variation but break the timing
+    # alignment of individual transients with deterministic phase offsets.
+    transform = np.fft.rfft(samples)
+    phase = np.random.Generator(np.random.PCG64(46)).uniform(-np.pi,np.pi,len(f))
+    mag = np.abs(transform)
+    envelope = np.maximum(np.convolve(np.pad(mag,(40,40),mode="edge"),np.ones(81)/81,mode="valid"),1.e-8)
+    spectrum = np.exp(1j*phase)*np.minimum(mag/envelope,2.8)*color / np.sqrt(1+(f/2500)**4)
+    spectrum *= np.minimum(1.,(f/50.)**2)
+    bed = np.fft.irfft(spectrum,n=len(samples))
+    return bed*np.sqrt(np.mean(samples**2)/np.mean(bed**2))
+
+
 def render(key,src,start,length,hp,speed):
     path=CACHE/(src+'.wav')
     if src.startswith('R41'):
@@ -95,6 +118,8 @@ def render(key,src,start,length,hp,speed):
         '-t',str(length),'-f','f32le','-'])
     samples=np.frombuffer(pcm,'<f4').astype('float64')
     assert abs(len(samples)-int(length*RATE))<96,(key,len(samples))
+    if key=='Room':
+        samples=steady_room(samples)
     samples-=np.mean(samples)
     n=int(RATE*(.001 if length<.8 else .009))
     samples[:n]*=np.linspace(0,1,n)
@@ -190,7 +215,7 @@ def main():
             usage+=' | '+ROOM_USES[k]
         rows.append(['SE-ROOM-'+k,author,site,raw.name,k,fmt+' to mono 48k PCM16',int(round(d*1000)),rights,
                      url,'Credit supplied in WorkshopAudio/Credits.txt',usage,
-                     f'In {t}s, HP {hp} Hz, speed {rate}, edge fades, {db} dBFS RMS',sha(raw.read_bytes()),sha(data)])
+                     f'In {t}s, HP {hp} Hz, speed {rate}, edge fades, {db} dBFS RMS'+(' / steady spectrum, phase edit 46' if k=='Room' else ''),sha(raw.read_bytes()),sha(data)])
     # Only call the cached renderer. Neither verification nor rebuilding
     # requests new takes, checks a subscription or needs service credentials.
     agy=runpy.run_path(str(ROOT/'Tools/GenerateElevenLabsSFX.py'))

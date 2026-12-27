@@ -20,7 +20,7 @@ This unsigned solo playtest is for 64-bit Windows with DirectX 12. You don't nee
 - Quote builds for different buyers, see their installations and earn repeat business.
 - Cook, play basketball, take photos and care for plants.
 
-The current Windows development build is **0.21.39** on Unreal Engine 5.9. The version appears at the bottom of the main menu. Co-op is on hold.
+The current source checkpoint is **0.21.46 — Player Agency & Immersion** on Unreal Engine 5.9. The downloadable Windows playtest is still **0.21.39**. Co-op is on hold.
 
 ## Development
 

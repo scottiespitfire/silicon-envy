@@ -184,8 +184,36 @@ if(Restore38)
         At(6.88f,[this,Passed](){
             if(BenchZoomAlpha>.15f || PlayerOwner->IsInputKeyDown(EKeys::RightMouseButton)) *Passed=false;
         });
+    if(Stage38==TEXT("power"))
+    {
+        At(1.23f,[this,&Sim,Passed](){
+            bRigConnected=bRiserSeated=false;
+            ScrewCount[0]=0;
+            if(!Sim.ScorchPower41(0) || !Sim.UndoFit(Sim.Revision()) || !Sim.UndoFit(Sim.Revision())) *Passed=false;
+            bVrmScorched[0]=true;
+            Prep[0]=2;
+            SetView(EView::Lab);
+        });
+        Key(2.62f,EKeys::Enter,1.32f);
+        Shot(4.32f,TEXT("Regulator41.png"));
+        At(4.58f,[this,&Sim,Passed](){
+            const bool Good=Service41.Confirming && Sim.PowerDamaged41(0) && Sim.Cash()==461;
+            UE_LOG(LogTemp,Display,TEXT("QA41 exposed=%d confirm=%d cash=%d ok=%d"),int(Sim.PowerDamaged41(0)),int(Service41.Confirming),Sim.Cash(),int(Good));
+            if(!Good) *Passed=false;
+        });
+        Key(4.92f,EKeys::Enter);
+        At(5.60f,[this,&Sim,Passed](){
+            const bool Good=!Sim.PowerDamaged41(0) && !bVrmScorched[0] && Sim.Cash()==443 && !Sim.HasResult() && !Sim.LiftCard(Sim.Revision());
+            UE_LOG(LogTemp,Display,TEXT("QA41 replaced=%d cash=%d"),int(Good),Sim.Cash());
+            if(!Good) *Passed=false;
+        });
+    }
     float Exit39=8.32f;
 #include "EngineeringPlayback39.inl"
+    if(Stage38==TEXT("mat") && FPlatformMisc::GetEnvironmentVariable(TEXT("VECTRA_MANUAL46"))==TEXT("1"))
+    {
+#include "ManualPlayback46.inl"
+    }
     Shot(Exit39-1.36f,TEXT("Restored38.png"));
     At(Exit39,[Passed](){
         if(*Passed) { UE_LOG(LogTemp,Display,TEXT("VECTRA_RESUME38_PASS")); }

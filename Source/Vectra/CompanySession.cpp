@@ -19,6 +19,9 @@
 void AVectraLab::OpenTitle()
 {
     using namespace Vectra;
+    ReturnHome44();
+    ResetReturn45();
+    GarageStyle45=0; GaragePreview45=INDEX_NONE;
     PauseInteractions(false,true);
     Entry36.Reset();
     CarryHands.Hide();
@@ -37,7 +40,7 @@ void AVectraLab::OpenTitle()
     SelectedSlot=0;
     TitleCursor=0;
     bTitleSlots=bTitleNew=false;
-    bAlbum39=false; AlbumJob39=0; RelayPanel39={};
+    Confirm44=INDEX_NONE; Note44.Reset(); CompanyPage42=INDEX_NONE; bServiceDesk41=false; ServiceJob41=ServiceChoice41=0; bAlbum39=false; AlbumJob39=0; RelayPanel39={};
     bBrandView=false; VenturePage=-1; VentureRow=0; VentureNote.Reset(); AppliedLook=INDEX_NONE;
     TitlePointer=FVector2D(-1.,-1.);
     TitleFocusAt=-1.;
@@ -73,7 +76,7 @@ void AVectraLab::OpenTitle()
     for (auto& State : Prep) State=0;
     for (auto& Ready : bStenciled) Ready=false;
     for (auto& Run : PlacedPads) Run={};
-    bDriverPicked=bToolHeld=false; ToolCharge=0.f;
+    bDriverPicked=bToolHeld=false; ToolCharge=0.f; Gesture40={}; Service41={}; bWaitForReply=false;
     bBenchGuide=bRiserSeated=bCartonOpen=bRigConnected=bExploded=false;
     PadAt=PasteAt=-10.;
     DropSound=-1;
@@ -109,6 +112,7 @@ void AVectraLab::OpenTitle()
     ArrivalKeys.Show(false);
     MoveInBits=0x7F;
     PizzaState=PizzaKind=PizzaSlices=0;
+    PizzaBox.AtDoor();
     PizzaDue=0.;
     PhoneGoalsPage=0;
     ActiveTuning=LastPassingTuning=Vectra::FGpuTuning::Stock();
@@ -272,6 +276,8 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     Home.Seats=Record.Work.Seats;
     Home.PickedAt=Record.Work.PickedAt;
     Presets=Record.Work.Presets;
+    ResetReturn45();
+    GarageStyle45=Record.Work.GarageStyle45; GaragePreview45=INDEX_NONE;
     InstrumentSetup=Record.Work.Rail;
     OpenMovingBox=PendingCarton=INDEX_NONE;
     bArrivalAlert=false;
@@ -313,7 +319,9 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     MoveInProps.Sync(MoveInBits);
     PizzaBox.PlacedPos={Record.Work.PizzaX,Record.Work.PizzaY,Record.Work.PizzaZ};
     PizzaBox.PlacedYaw=Record.Work.PizzaYaw;
-    PizzaBox.LidOpen=(PizzaState==4 || PizzaState==5) ? -102.f : 0.f;
+    PizzaBox.LidOpen=(PizzaState==4 || PizzaState==5) ? 102.f : 0.f;
+    if(PizzaState>=4) PizzaBox.BindSurface(Home.DeskTransform(Record.Work.Seats,Record.Work.Layout),Home.ConsoleDelta(Record.Work.Seats));
+    else PizzaBox.AtDoor();
     if (Walker) Walker->MoveInBits=MoveInBits;
     SlidingRail=0;
     bRailUndo=bInspectWeather=false;
@@ -355,7 +363,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
         FVector(-80.,0.,Home.RugTurned()?90.:0.)+Home.RugOffset();
     ApplyRug(FreeRug);
     Kitchen.Restore(Record.Work.Kitchen,Record.Work.Egg!=0,Record.Work.Basil!=0,
-        Record.Work.Breakfast,Record.Work.CoffeeProfile,Record.Work.Recipe);
+        Record.Work.Breakfast,Record.Work.CoffeeProfile,Record.Work.Recipe,Home.MoveInReady(4));
     Kitchen.UpdateStock(Mode->Simulation);
     bHarborOn=Record.Work.FanOn!=0;
     Home.Update(WorldTime(Mode->Simulation.ElapsedSeconds()));
@@ -365,6 +373,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
         Entertainment.CameraRoll->Restore(SelectedSlot,Record.Work.Album,Office.Get());
         Entertainment.PhotoCount=Record.Work.Album.Count;
         Entertainment.CameraRoll->Award39=Record.Work.Award39;
+        Entertainment.CameraRoll->AwardExtras46=Record.Work.AwardExtras46;
         if(Record.Work.Award39)
             Entertainment.CameraRoll->Develop39(Office.Get(),Mode->Simulation,Record.Work.Award39-1);
         Entertainment.PinnedPhoto=Entertainment.CameraRoll->Lens.Pinned;
@@ -423,7 +432,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     DisplayedBench=DisplayedPieces=-1;
     PreviousKit=Record.State.Kit;
     bGroceryPending=Mode->Simulation.GroceriesOrdered() && !Mode->Simulation.GroceriesAtDoor();
-    bWorkshopApp=false;
+    Confirm44=INDEX_NONE; Note44.Reset(); CompanyPage42=INDEX_NONE; bServiceDesk41=false; bWorkshopApp=false;
     DisplayedEquipment=-2;
     PreviousDispatch=Record.State.Dispatch;
     Turn=Tilt=Gap=0.f;
@@ -467,7 +476,7 @@ bool AVectraLab::SaveProgress(bool bForce)
     const bool Changed=Save.Work!=Last.Work || LastSaveRevision!=Sim.Revision() || Save.ReadMail!=Last.ReadMail || Save.HomeBits!=Last.HomeBits || Save.Fasteners!=Last.Fasteners ||
         Save.bCartonOpen!=Last.bCartonOpen || Save.bRigConnected!=Last.bRigConnected ||
         Save.bDeskVisited!=Last.bDeskVisited || Save.bWindowOpen!=Last.bWindowOpen || Save.bPatioOpen!=Last.bPatioOpen;
-    const bool Timed=PizzaState==1 || SpinDue>Sim.ElapsedSeconds() || WaitingEquipment.Due>Sim.ElapsedSeconds() || Sim.Pairs().Active>=0 || (Sim.GroceriesOrdered() && !Sim.GroceriesAtDoor()) || Sim.Kit()==EKit::Ordered || Sim.IsRunning() || Sim.Dispatch()==EDispatch::Scheduled ||
+    const bool Timed=Sim.Line45().Active>=0 || PizzaState==1 || SpinDue>Sim.ElapsedSeconds() || WaitingEquipment.Due>Sim.ElapsedSeconds() || Sim.Pairs().Active>=0 || (Sim.GroceriesOrdered() && !Sim.GroceriesAtDoor()) || Sim.Kit()==EKit::Ordered || Sim.IsRunning() || Sim.Dispatch()==EDispatch::Scheduled ||
         (Sim.Dispatch()==EDispatch::Collected && !Sim.AtDestination());
     NextSaveAt=Now+.35;
     if (!bForce && !bSaveFailed && !Changed &&
@@ -527,8 +536,10 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     {
         Save.Work.Album=Entertainment.CameraRoll->Snapshot();
         Save.Work.Award39=Entertainment.CameraRoll->Award39;
+        Save.Work.AwardExtras46=Save.Work.Award39 ? Entertainment.CameraRoll->AwardExtras46 : 0;
     }
     Save.Work.Presets=Presets;
+    Save.Work.GarageStyle45=GarageStyle45;
     Save.Work.Rail=InstrumentSetup;
     Save.Work.MoveInBits=MoveInBits;
     Save.Work.Founder=FounderProfile;
@@ -547,10 +558,12 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     Save.Work.Records=PersonalRecords;
     Save.Work.MasteryFlags=MasteryFlags;
     Save.Work.BonusEarnedUSD=BonusEarnedUSD;
-    Save.Work.PizzaX=float(PizzaBox.PlacedPos.X);
-    Save.Work.PizzaY=float(PizzaBox.PlacedPos.Y);
-    Save.Work.PizzaZ=float(PizzaBox.PlacedPos.Z);
-    Save.Work.PizzaYaw=PizzaBox.PlacedYaw;
+    // Never serialize the unconfirmed furniture preview.
+    const auto PizzaPoint=PizzaBox.LocationOn(Home.DeskTransform(Home.Seats,Home.Layout()),
+        Home.ConsoleDelta(Home.Seats),Save.Work.PizzaYaw);
+    Save.Work.PizzaX=float(PizzaPoint.X);
+    Save.Work.PizzaY=float(PizzaPoint.Y);
+    Save.Work.PizzaZ=float(PizzaPoint.Z);
     Entertainment.Console.ExportBest(Save.Work.ArcadeBest);
     Save.Work.PickedAt=Home.PickedAt;
     Save.Work.Bay=Home.bBayInset ? 1 : 0;

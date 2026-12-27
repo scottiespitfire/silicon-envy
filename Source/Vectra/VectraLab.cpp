@@ -122,6 +122,7 @@ void AVectraLab::BeginPlay()
             Vectra::ReadStudioMix(GetWorld());
             Graphics.Read(GGameUserSettingsIni);
             GConfig->GetBool(TEXT("Workshop"), TEXT("Mute"), bMuted, GGameUserSettingsIni);
+    GConfig->GetBool(TEXT("Workshop"), TEXT("RoomTone"), bRoomTone46, GGameUserSettingsIni);
             GConfig->GetBool(TEXT("Workshop"), TEXT("ReduceMotion"), bReducedMotion, GGameUserSettingsIni);
             GConfig->GetFloat(TEXT("Workshop"), TEXT("LookSpeed"), LookSpeed, GGameUserSettingsIni);
             LookSpeed=FMath::Clamp(LookSpeed, .4f, 2.f);
@@ -897,11 +898,11 @@ void AVectraLab::RefreshParts(bool bAnimate)
         if (CoolerPeelFilm->IsVisible()!=ShowFilm) CoolerPeelFilm->SetVisibility(ShowFilm,true);
         if (ShowFilm)
         {
-            if (PeelingAnim)
+            if (PeelingAnim || (Gesture40.Peeling && !bReducedMotion))
             {
-                const float T = FMath::Clamp(float(PeelElapsed / 0.35), 0.f, 1.f);
+                const float T = PeelingAnim ? FMath::Clamp(float(PeelElapsed / 0.35), 0.f, 1.f) : Gesture40.Pull;
                 const float Ease = T * T * (3.f - 2.f * T);
-                CoolerPeelFilm->SetRelativeLocation(FVector(Ease * 5.8, Ease * 3.8, -Ease * 1.2));
+                CoolerPeelFilm->SetRelativeLocation(FVector(-Ease * 5.8, Ease * 7.8, -Ease * 2.8));
                 CoolerPeelFilm->SetRelativeRotation(FRotator(Ease * 38.f, Ease * 18.f, -Ease * 28.f));
                 CoolerPeelFilm->SetRelativeScale3D(FVector(1.f - Ease * 0.52f, 1.f - Ease * 0.30f, 1.f));
             }
@@ -944,7 +945,7 @@ void AVectraLab::RollSiliconQuality(int32 DesignIndex)
     const float Floor=Qualified ? 1.f : Cfg.SiliconQualityMin;
     SiliconQuality[DesignIndex] = FMath::FRandRange(Floor,FMath::Max(Floor,Cfg.SiliconQualityMax));
     bSiliconRolled[DesignIndex] = true;
-    bVrmScorched[DesignIndex] = false;
+    bVrmScorched[DesignIndex] = Mode && Mode->Simulation.PowerDamaged41(DesignIndex);
 }
 
 float AVectraLab::CurrentSiliconQuality(int32 DesignIndex)
@@ -1332,6 +1333,8 @@ void AVectraLab::ResetBenchFailure()
     BenchFailTempC = 0.f;
     BenchFailClockMHz = 0.f;
     BenchFailDetail.Empty();
+    BenchAdvice46.Empty();
+    bRelayGuide46=false;
 }
 
 #include "FaultSound37.inl"
@@ -1405,7 +1408,7 @@ void AVectraLab::UpdateFans()
         }
     }
 
-    const float AudioRPM = (!bTitle && Mode) ? CurrentFanRPM : 0.f;
+    const float AudioRPM = (!bTitle && !bAtGarage44 && Mode) ? CurrentFanRPM : 0.f;
     if ((!bAutomated || bRouteAudio) && (AudioRPM > 0.f || BenchVoice))
     {
         UAudioComponent* Voice = BenchVoice.Get();
@@ -1601,8 +1604,14 @@ void AVectraLab::CreateCard()
         // (clean low-profile coldplate film with no protruding white tab block through the fins).
         CoolerPeelFilm = MakeLayer(Cooler->GetOwner(), Cooler);
         VectraHardware::FMetalwork FilmBody, FilmBorder;
-        FilmBody.Housing({0., 0., -0.58}, {5.4, 5.4, 0.05}, 0.02);
-        FilmBorder.Housing({0., 0., -0.55}, {5.55, 5.55, 0.02}, 0.02);
+        // Cold plate bottom is -1.374 cm. Wrap only the perimeter of the liner.
+        FilmBody.Housing({0.,0.,-1.399},{5.4,5.4,.05},.02);
+        for(double Side40 : {-1.,1.})
+        {
+            FilmBorder.Block({2.74*Side40,0.,-1.396},{.08,5.56,.036});
+            FilmBorder.Block({0.,2.74*Side40,-1.396},{5.4,.08,.036});
+        }
+        FilmBorder.Housing({-1.86,3.38,-1.404},{1.38,1.32,.052},.09);
         Hardware.Finish(CoolerPeelFilm, FilmBody, {.14f, .70f, 1.0f}, .08f, .14f);
         Hardware.Finish(CoolerPeelFilm, FilmBorder, {.48f, .90f, 1.0f}, .12f, .10f);
         CoolerPeelFilm->SetVisibility(false, true);

@@ -119,6 +119,9 @@ namespace Vectra::Acoustics
                 PCM.Reset();
                 return;
             }
+            // The studio room take has a short isolated transient at 11 s.
+            // Keep an uninterrupted section of room tone and crossfade the seam.
+            if(Layer==Room && PCM.Num()==147*Rate/10) PCM.SetNum(10*Rate,EAllowShrinking::No);
             // The wind take ends in a strong gust. Let that gust settle into
             // the quieter head, keeping the shorter splice for rain and motors.
             const int32 Fade=FMath::Min(Layer==Wind ? 2*Rate : Rate/2,PCM.Num()/5), End=PCM.Num()-Fade;
@@ -484,7 +487,9 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
     const float Level=Master*NoticeDuck(World,false)*(bRadioPlaying ? 1.f-.24f*(1.f-.55f*Workshop)*(1.f-Outside) : 1.f);
     const float MotorSpeed=FMath::Clamp(FanSpeed01,0.f,1.f);
     const float Interior=Level*FMath::Lerp(1.f,.07f+.34f*Door,Outside)*(1.f-.9f*Court);
-    Bank->Mix(0,Room,OfficeOrigin+FVector(-210.,103.,145.),Interior*.026f,
+    // Leave the steady room layer 4 dB below the previous mix so rain
+    // on closed glass is audible before the player opens the window.
+    Bank->Mix(0,Room,OfficeOrigin+FVector(-210.,103.,145.),(Audible46&RoomTone46) ? Interior*.0164f : 0.f,
         FMath::Lerp(5900.f,950.f,Outside),1.f);
     const float Across=FMath::Abs(Workshop-FMath::SmoothStep(142.f,343.f,float(LocalFan.Y)));
     const float Wall=FMath::Lerp(PartitionShade(LocalFan,LocalEar),
@@ -492,7 +497,7 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
     // Some loss through an open doorway, full transmission loss behind
     // plaster. Keep the actual spinning fan at the committed desk position.
     const float OtherRoom=.18f*Across+.82f*Wall;
-    Bank->Mix(1,Motor,OfficeOrigin+LocalFan,Interior*.096f*MotorSpeed*(1.f-.39f*OtherRoom),
+    Bank->Mix(1,Motor,OfficeOrigin+LocalFan,(Audible46&DeskMotor46) ? Interior*.076f*MotorSpeed*(1.f-.39f*OtherRoom) : 0.f,
         FMath::Lerp(1100.f,8600.f,(1.f-Outside)*(1.f-.64f*OtherRoom)),.42f+.58f*MotorSpeed);
 
     // Two localized paths through the apartment shell plus a third at the
@@ -510,12 +515,12 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
         const float WindGain=Level*(.020f+.024f*Breeze+.008f*Gust+.012f*Time.Overcast+.009f*Time.Rain);
         const float Cut=FMath::Lerp(640.f,2350.f,Openness);
         const float WindCut=FMath::Lerp(480.f,1650.f+920.f*Breeze+140.f*Gust,Openness);
-        Bank->Mix(Index,Wind,OfficeOrigin+Point,Strength*WindGain,WindCut,Pitch*(.89f+.06f*Breeze+.012f*Gust));
+        Bank->Mix(Index,Wind,OfficeOrigin+Point,(Audible46&Wind46) ? Strength*WindGain : 0.f,WindCut,Pitch*(.89f+.06f*Breeze+.012f*Gust));
         // Nearby drops also excite the pane. Keep high frequencies softly rolled
         // off so outdoor rain reads as warm patter instead of a frying sizzle.
         const float Glass=1.f-Openness;
         Bank->Mix(Index+1,Rain,OfficeOrigin+RainPoint,
-            Strength*RainGain*(.92f+.55f*Glass),Cut+280.f*Glass,Pitch*.94f);
+            (Audible46&Rain46) ? Strength*RainGain*(.92f+.55f*Glass) : 0.f,Cut+280.f*Glass,Pitch*.94f);
     };
     const float ThroughRoom=.35f+.65f*Workshop;
     // Closed rain belongs on the moving pane. Reveal the outdoor patter

@@ -23,7 +23,7 @@ const auto ShopTab=[&](float X,float W,const TCHAR* Label,const FString& Detail,
     Text(Label,X+15,66,21,Active || Hot ? White : BodyText,0,true,W-114);
     Text(Detail,X+W-14,68,18,Active ? Mint : BodyText,1,true,86);
 };
-ShopTab(513,224,TEXT("GPU parts"),TEXT("Order ")+Digits(Sim.JobIndex()+1)+TEXT(" / ")+Digits(Sim.JobCount()),
+ShopTab(513,224,TEXT("GPU parts"),Purchased ? FString(TEXT("Paid")) : FString(TEXT("Catalog")),
     !bHouseholdShop,PartsTabHot);
 const FString BagStatus=Sim.GroceriesAtDoor() ? FString(TEXT("At door")) :
     Sim.GroceriesOrdered() ? Digits(FMath::CeilToInt32(Sim.GrocerySecondsLeft()))+TEXT(" s") :

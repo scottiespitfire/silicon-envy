@@ -197,16 +197,21 @@ namespace HomeInterior
         void Throw(InteriorJoinery::FSurface& Tassel)
         {
             const auto Sample=[](double U,double V){
-                const double Ripple=1.21*FMath::Sin(14.*U+V*.13)+.64*FMath::Sin(26.*U-.19*V);
+                // Fit the cloth to the arm's 4 cm corner and crowned upholstery.
+                // Keep folds shallow where the fabric is pulled over the arm.
+                const double Slack=FMath::Clamp((30.-V)/18.,0.,1.);
+                const double Ripple=(.42+.44*Slack)*FMath::Sin(14.*U+V*.13)+.22*FMath::Sin(26.*U-.19*V);
                 const double X=-392.+U*29.+FMath::Sin(V*.16+U*1.3);
                 const double Corner=FMath::Clamp((V-31.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
-                const double Roll=FMath::Clamp((V-45.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
-                const double Y=-74.9+4.9*(1.-FMath::Cos(Corner))+FMath::Clamp(V-37.,0.,8.)+
-                    4.9*FMath::Sin(Roll)+FMath::Max(0.,V-51.)*.25;
-                const double Z=27.7+FMath::Min(31.,V)+4.9*FMath::Sin(Corner)-
-                    4.9*(1.-FMath::Cos(Roll))-FMath::Max(0.,V-51.)+.76*FMath::Sin(X*.35);
+                const double Roll=FMath::Clamp((V-41.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
+                const double Tail=FMath::Max(0.,V-47.);
+                const double Turn=FMath::Clamp((V-57.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
+                const double Y=-73.8+5.8*(1.-FMath::Cos(Corner))+FMath::Clamp(V-37.,0.,4.)+
+                    5.8*FMath::Sin(Roll)+.18*Tail+2.2*(1.-FMath::Cos(Turn))+FMath::Max(0.,V-63.)-.45*Slack;
+                const double Z=26.65+FMath::Min(31.,V)+5.8*FMath::Sin(Corner)-
+                    5.8*(1.-FMath::Cos(Roll))-FMath::Min(10.,Tail)-1.48*FMath::Sin(Turn)+.19*FMath::Sin(X*.35);
                 const double Arc=Corner+Roll;
-                return FVector(X,Y-Ripple*FMath::Cos(Arc),Z+Ripple*FMath::Sin(Arc));
+                return FVector(X,Y-Ripple*FMath::Cos(Arc),Z+Ripple*(FMath::Sin(Arc)+.38*FMath::Sin(Turn)));
             };
             constexpr int32 Columns=35,Rows=66;
             for(int J=0;J<=Rows;++J)
@@ -451,7 +456,7 @@ namespace HomeInterior
             }
             Place(SeatBase,{-391,0,14.2},{69,141,4.8});
             Sea.Pad({-391.,0.,23.},{72.,133.,14.4},4.);
-            SeatPillow.Pad({-386.5,-40.,60.},{12.,37.,36.},5.,{20.,-20.,8.},3.4);
+            SeatPillow.Pad({-388.,-28.,60.},{12.,34.,36.},5.,{20.,-16.,5.},3.4);
             ThrowCloth.Pad({-385.5,39.,60.},{13.,40.,34.},5.8,{26.,18.,-7.},3.5);
             ThrowCloth.Throw(Fringe);
 
@@ -476,7 +481,8 @@ namespace HomeInterior
             }
             Tiebacks.Tube(PillowEdge,.29,FVector::UpVector,6);
             Quilt.Pad({-391.,469.,44.1},{71.,146.,6.3},2.9,FRotator::ZeroRotator,.7);
-            Quilt.Cover(395.,147.,50.2,23.,0.,true,Piping);
+            // Bed linen stays with the bed even before the sofa carton opens.
+            Quilt.Cover(395.,147.,50.2,23.,0.,true,Tiebacks);
             Linen.Cover(394.4,17.,52.1,18.,1.25,false,Tiebacks);
             Apricot.Cover(493.,39.,52.6,26.,1.9,false,Tiebacks);
             Place(Walnut,{-394.,558.,25.},{53.,31.,49.});
@@ -625,7 +631,6 @@ namespace HomeInterior
                 return Batch;
             };
             auto* Stack=Group(TEXT("HomePaperbacks"));
-            Stack->ComponentTags.Add(TEXT("MoveInLamps"));
             Shelves(Owner,Stack,Paint);
             auto* ReadLampBase=Finish({.052f,.181f,.16f},Ball);
             ReadLampBase->ComponentTags.Add(TEXT("MoveInLamps"));

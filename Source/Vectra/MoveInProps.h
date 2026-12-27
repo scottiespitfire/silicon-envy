@@ -32,7 +32,7 @@ namespace Vectra
         CartonSpec(1,TEXT("TV, Console & Radio"),TEXT("TV + MEDIA\nRADIO")),
         CartonSpec(2,TEXT("Area Rug"),TEXT("AREA RUG")),
         CartonSpec(3,TEXT("Desk Chair"),TEXT("DESK\nCHAIR")),
-        CartonSpec(4,TEXT("Reading & Bed Lamps"),TEXT("LAMPS")),
+        CartonSpec(4,TEXT("Lamps & Side Table"),TEXT("LAMPS +\nTABLE")),
         CartonSpec(5,TEXT("Art & Books"),TEXT("ART +\nBOOKS")),
         CartonSpec(6,TEXT("Houseplants"),TEXT("PLANTS")),
     };

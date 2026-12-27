@@ -9,9 +9,10 @@ const auto HistoryGrid=Swatch(0x283638);
 const bool CanReturn=Sim.Dispatch()==Vectra::EDispatch::Bench && Sim.Kit()==Vectra::EKit::AtBench &&
     (Sim.IsRunning() || Sim.HasResult() || BenchFailState!=Vectra::EBenchFailReason::None || ReadyRig37());
 const bool Personal=Sim.JobCount()>Vectra::BoardCount;
-const int32 RunSlots=3+FMath::Min(5,Sim.JobCount());
-const FHistoryRun* Attempts[8]={&Runs37.Latest,&Runs37.Previous,&Runs37.Pin};
-for(int32 I=3; I<RunSlots; ++I) Attempts[I]=&Runs37.Shipped[I-3];
+const int32 RunSlots=4+FMath::Min(5,Sim.JobCount());
+const FHistoryRun* Attempts[9]={&Runs37.Latest,&Runs37.Previous,&Runs37.Pin};
+for(int32 I=3; I<RunSlots-1; ++I) Attempts[I]=&Runs37.Shipped[I-3];
+Attempts[RunSlots-1]=&Runs37.Best40;
 const auto Client=[&](const FHistoryRun& R)->FString
 {
     if(R.Product.Buyer) return FString(UTF8_TO_TCHAR(Vectra::FEdition::Contact(R.Product.Buyer)));
@@ -33,15 +34,18 @@ const auto RunVerdict=[](const FHistoryRun& R)->FString{
 // this page, and must never be used as a card or save-file index.
 constexpr int32 ChosenRow=100;
 const FKey HistoryKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,
-    EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight};
+    EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
 const FKey NumericKeys[]={EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,EKeys::NumPadFour,
-    EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight};
+    EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight,EKeys::NumPadNine};
+// One row formula for the label, highlight and click target. Keep the
+// ninth row clear of the bottom navigation at all viewport sizes.
+const auto RowTop46=[](int32 I){ return 190.f+63.f*I; };
 int32 PrimaryIndex=INDEX_NONE;
 for(int32 I=0;I<RunSlots;++I)
 {
     if(!Attempts[I]->Id) continue;
     if(PrimaryIndex==INDEX_NONE) PrimaryIndex=I;
-    if((Click && Over(103,190+I*66,337,63)) || Pressed(HistoryKeys[I]) || Pressed(NumericKeys[I]))
+    if((Click && Over(103,RowTop46(I),337,58)) || Pressed(HistoryKeys[I]) || Pressed(NumericKeys[I]))
     {
         LogLayout=ChosenRow+I;
         Cue(Vectra::UiCompare);
@@ -62,7 +66,8 @@ if(Primary)
     {
         // Compare consecutive tunes first. At a customer handoff use
         // the actual shipped card, even if a different attempt was pinned.
-        if(Candidate(1) && Runs37.Previous.Job==Primary->Job) CompareIndex=1;
+        if(Candidate(RunSlots-1) && Runs37.Best40.Job==Primary->Job) CompareIndex=RunSlots-1;
+        else if(Candidate(1) && Runs37.Previous.Job==Primary->Job) CompareIndex=1;
         else if(Candidate(2) && Runs37.Pin.Job==Primary->Job) CompareIndex=2;
         else if(Primary->Job>0 && Candidate(Primary->Job+2)) CompareIndex=Primary->Job+2;
         else if(Candidate(2)) CompareIndex=2;
@@ -83,24 +88,24 @@ HistoryUI.Type(Sim.IsRunning() ? TEXT("LIVE TEST IN PROGRESS   /   SAVED RUNS ON
 HistoryUI.Type(TEXT("COMPARE WITH LATEST"),117,158,19,StudioMuted);
 for(int32 I=0;I<RunSlots;++I)
 {
-    const float Y=190.f+66.f*I;
+    const float Y=RowTop46(I);
     const auto& R=*Attempts[I];
     const bool Have=R.Id>0;
     const bool Selected=I==PrimaryIndex || I==CompareIndex;
-    const bool Hot=Have && Over(103,Y,337,63);
+    const bool Hot=Have && Over(103,Y,337,58);
     const auto Accent=I==PrimaryIndex ? Signal : Contrast;
-    if(Selected || Hot) Round(103,Y,337,63,5,Hot ? HistoryRule : Graphite);
+    if(Selected || Hot) Round(103,Y,337,58,5,Hot ? HistoryRule : Graphite);
     if(Selected) HistoryUI.Rect(103,Y+7,4,49,Accent);
     const bool NoArchive=!Have && ((I==2 && Order.HasReference()) ||
         (I>=3 && ((I-3)<Sim.JobIndex() || (I-3==Sim.JobIndex() && Order.IsShipped()))) ||
         (I==0 && (Sim.HasResult() || Sim.WasTested(Sim.Tier()) || Sim.JobIndex()>0)));
-    const FString Label=I==0 ? FString(TEXT("Latest")) : I==1 ? FString(TEXT("Previous")) :
+    const FString Label=I==RunSlots-1 ? FString(TEXT("Best stable net")) : I==0 ? FString(TEXT("Latest")) : I==1 ? FString(TEXT("Previous")) :
         I==2 ? FString(TEXT("Pinned")) : Have ? TEXT("Shipped   /   ")+Client(R) :
         FString::Printf(TEXT("Shipment %d"),I-2);
     HistoryUI.Type(Digits(I+1),120,Y+31,22,Selected ? Accent : StudioMuted);
     HistoryUI.Type(Label,150,Y+18,19,Have ? StudioWhite : StudioMuted,600,0,274);
     HistoryUI.Body(Have ? TEXT("#")+Digits(R.Id)+TEXT("    ")+GB(R.Spec.MemoryGB)+TEXT("    ")+RunVerdict(R) :
-        NoArchive ? FString(TEXT("Older save, no trace")) : I>=3 ? FString(TEXT("Not shipped")) :
+        I==RunSlots-1 ? FString(TEXT("Awaiting a stable pass")) : NoArchive ? FString(TEXT("Older save, no trace")) : I>=3 ? FString(TEXT("Not shipped")) :
         I==2 ? FString(TEXT("No run pinned")) : FString(TEXT("No attempt saved")),
         150,Y+43,18,Have && !R.Passed ? Attention : Selected ? Accent : StudioMuted,0,275);
 }
@@ -297,7 +302,19 @@ else
         Field(3,Finished ? FString::Printf(TEXT("%.2f"),R.PeakWatts) : Blank);
         Field(4,Finished ? FString::Printf(TEXT("%.1f \u00B0C"),R.Sample(1.f).Reading.Celsius) : Blank);
         Field(5,R.Passed ? FString::Printf(TEXT("%s$%d"),R.Net<0 ? TEXT("-") : TEXT(""),FMath::Abs(R.Net)) : Blank);
-        Field(6,R.Challenge ? TEXT("+")+Money(R.Challenge) : Blank);
+        // The paid flag has no timestamp. For archived attempts, require
+        // an older receipt before asserting this one was a repeat.
+        bool Earlier46=false;
+        if(!R.Challenge && R.Job>=1 && R.Job<5 && (PersonalRecords.ChallengeFlags&(1u<<R.Job)))
+        {
+            Earlier46=R.Id==Runs37.Latest.Id && R.Job==Sim.JobIndex();
+            for(int32 I46=0;I46<RunSlots && !Earlier46;++I46)
+            {
+                const auto& Paid46=*Attempts[I46];
+                Earlier46=Paid46.Id>0 && Paid46.Id<R.Id && Paid46.Job==R.Job && Paid46.Challenge>0;
+            }
+        }
+        Field(6,R.Challenge ? TEXT("+")+Money(R.Challenge) : Earlier46 ? FString(TEXT("Paid earlier")) : Blank);
     };
     Row(*Primary,561,Signal);
     if(ReferenceRun) Row(*ReferenceRun,593,Contrast);
@@ -336,10 +353,61 @@ else
     const bool NoraTest=Personal && Primary->Job==1 && Primary->Spec.MemoryGB==8;
     const FString Requirement=NoraTest ? FString(TEXT("Optional efficiency test    /    Stable lap, 60+ FPS through the hairpin and 115 W max at peak.")) :
         FString::Printf(TEXT("Run #%d    /    Target %d pts    /    Hairpin 7.10 to 8.40 s    /    Peak power 10 to 12 s"),Primary->Id,Primary->Target);
-    HistoryUI.Body(Requirement,500,675,20,StudioBody,0,970);
-    HistoryUI.Body(Primary->Passed ? FString::Printf(TEXT("%s net includes $%d workmanship. Challenge cash is separate."),
+    const bool RecallBest40=Runs37.Best40.Id && Runs37.Best40.Job==Sim.JobIndex() &&
+        Runs37.Best40.Spec==Sim.GetOrder().Lab.Board() && ReadyRig37() && !Sim.IsRunning() && !GuestMat() &&
+        Vectra::FRunBook37::SameDesign40(Runs37.Best40.Product,Sim.BuildSpec()) &&
+        Runs37.Best40.SQ==CurrentSiliconQuality(Sim.GetOrder().Lab.Selection());
+    const bool BestHot40=RecallBest40 && Over(496,660,971,31);
+    if(BestHot40) Round(496,660,971,31,5,HistoryRule);
+    HistoryUI.Body(Runs37.Best40.Id ? FString::Printf(TEXT("Best stable #%d    $%d net    /    %+d core   %+d memory   %d%% power    %s"),
+        Runs37.Best40.Id,Runs37.Best40.Net,Runs37.Best40.Tune.ClockOffsetMHz(),Runs37.Best40.Tune.MemClockOffsetMHz(),
+        Runs37.Best40.Tune.PowerLimitPct,RecallBest40 ? TEXT("V   Load tuning") : TEXT("")) : Requirement,500,675,19,StudioBody,0,970);
+    using FHistoryBook46=Vectra::FRunBook37;
+    const bool Latest46=Primary->Id==Runs37.Latest.Id;
+    const bool Prior46=Primary->Id==Runs37.Previous.Id;
+    const bool BestRun46=Primary->Id==Runs37.Best40.Id;
+    const int StoredMarks46=ShippedRun(*Primary) ? Sim.CraftMarksForJob(Primary->Job) :
+        Latest46 ? Runs37.Marks40 : Prior46 ? Runs37.PriorMarks40 : BestRun46 ? Runs37.BestMarks40 : -1;
+    const bool HasMarks46=StoredMarks46>=0 && Vectra::Craft::Value(StoredMarks46)==Primary->Premium;
+    const int Bits40=HasMarks46 ? StoredMarks46 : 0;
+    const auto Changes40=ReferenceRun && Primary->Id==Runs37.Latest.Id ?
+        Runs37.AwardChange40(*ReferenceRun) : Vectra::Craft::FAwardChange40{};
+    const auto Mark40=[Bits40](int Bit){return Vectra::Craft::Value(Bits40 & Bit);};
+    if(RecallBest40 && (Pressed(EKeys::V) || (BestHot40 && Click)))
+    {
+        ActiveTuning=Runs37.Best40.Tune;
+        bTestLog=false; RelayPanel39={}; TuneFocus37=TuningDragSlider=INDEX_NONE;
+        SaveProgress(true); Cue(Vectra::UiAdjust);
+        const char* Repair40=Runs37.AwardChange40(Runs37.Best40).Repair();
+        ShowToast(Repair40 ? FString(ANSI_TO_TCHAR(Repair40)) : FString(TEXT("Best profile loaded. Space to retest before shipping.")),3.f);
+        return;
+    }
+    HistoryUI.Body(Primary->Passed && (Bits40 || !Primary->Premium) ?
+        FString::Printf(TEXT("Base $%d   /   Assembly $%d   Stable $%d   Speed $%d   Cool $%d   Quiet $%d    =    $%d net"),
+            Primary->Net-Primary->Premium,Mark40(Vectra::Craft::Prep),Mark40(Vectra::Craft::Stable),
+            Mark40(Vectra::Craft::Fast),Mark40(Vectra::Craft::Cool),Mark40(Vectra::Craft::Quiet),Primary->Net) :
+        Primary->Passed ? FString::Printf(TEXT("%s net includes $%d awards. Challenge cash is separate."),
         ShippedRun(*Primary) ? TEXT("Shipped card") : TEXT("Projected card"),Primary->Premium) :
-        FString(TEXT("This attempt did not pass. No card margin applies.")),500,707,19,StudioMuted,0,966);
+        FString(TEXT("This attempt did not pass. No card margin applies.")),500,701,18,StudioMuted,0,966);
+    if(ReferenceRun && Changes40.Before!=Changes40.After)
+    {
+        FString Items40=FString::Printf(TEXT("vs #%d"),ReferenceRun->Id);
+        Changes40.Each([&](int,const char* Award40,int Shift40)
+        {
+            Items40+=FString::Printf(TEXT("   %s %s$%d"),ANSI_TO_TCHAR(Award40),Shift40>0 ? TEXT("+") : TEXT("-"),FMath::Abs(Shift40));
+        });
+        HistoryUI.Body(Items40,500,726,17,Changes40.Delta()<0 ? Attention : Signal,0,966);
+    }
+    else if(Primary->Passed && HasMarks46)
+    {
+        const auto State46=Latest46 ? static_cast<FHistoryBook46::EQuality40>(Runs37.LastState40) :
+            Prior46 ? static_cast<FHistoryBook46::EQuality40>(Runs37.PriorState40) :
+            BestRun46 ? FHistoryBook46::Stable40 : FHistoryBook46::Unknown40;
+        const char* Why46=FHistoryBook46::StabilityBlock46(Primary->Defects,true,Bits40,true,State46);
+        HistoryUI.Body((Bits40&Vectra::Craft::Stable) ? FString(TEXT("Relay certified stability automatically on this run.")) :
+            Why46 && State46!=FHistoryBook46::Unknown40 ? FString(TEXT("No stability award   /   "))+UTF8_TO_TCHAR(Why46) :
+            FString(TEXT("Score accepted. No stability award recorded.")),500,726,17,StudioMuted,0,966);
+    }
     Round(530,769,344,57,5,JumpHot ? HistoryRule : Graphite);
     HistoryUI.Type(EndA<=TurnEnd ? TEXT("F   Jump to fault") : TEXT("F   Hairpin low"),702,797,21,JumpHot?HoverLime:White,600,.5f,318);
     Round(424,769,101,57,5,ChannelHot39 ? HistoryRule : Graphite);

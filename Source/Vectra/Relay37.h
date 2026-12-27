@@ -65,6 +65,95 @@ namespace Vectra
         static constexpr int32 EmptyBytes=40;
         int32 Serial=0;
         FRun37 Latest{},Previous{},Pin{},Shipped[5]{},Active{};
+        // Best is a reference profile, never a second certification. A tested
+        // margin outranks points, then score breaks ties for the same job.
+        FRun37 Best40{};
+        enum EQuality40 : uint8 { Unknown40, Stable40, Throttled40, Unstable40 };
+        uint8 LastState40=0, PriorState40=0, Marks40=0, PriorMarks40=0, BestMarks40=0;
+        // Relay certifies the actual run. A passing score alone still allows shipping.
+        static const char* StabilityBlock46(const FAssemblyDefects& D,bool Meets,int Marks,bool Secured,EQuality40 State)
+        {
+            if(!Meets) return "Below buyer target";
+            if(State==Throttled40) return "Thermal throttling";
+            if(State==Unknown40) return "Run again for a full check";
+            if(State!=Stable40) return "Unstable under load";
+            if(!Secured) return "Cooler unsecured";
+            if(D.bBoardScorch) return "Heat damage recorded";
+            if(!D.bCoolerFilmRemoved) return "Film on cooler";
+            if(D.MissingVramPads || D.MisalignedVramPads) return "Memory pad contact";
+            if(!D.bThermalPasteApplied || !(D.ThermalPasteCoverage>=.80f)) return "Die coverage below 80%";
+            if(!(Marks&Craft::Prep)) return "No assembly marks";
+            return nullptr;
+        }
+        static constexpr int32 Empty40=9;
+        // A failed run may have no score. A completed run may simply be slow.
+        // Neither one alone tells us the wrong memory was fitted.
+        enum class EGuide40 { Untested, Fault, Capacity, Score, Review, Passed };
+        static EGuide40 Guide40(bool Fault, bool Measured, int InstalledGB, int RequiredGB,
+                                int Score, int Target, bool Passed)
+        {
+            if(Fault) return EGuide40::Fault;
+            if(!Measured) return EGuide40::Untested;
+            if(InstalledGB<RequiredGB) return EGuide40::Capacity;
+            if(Score<Target) return EGuide40::Score;
+            return Passed ? EGuide40::Passed : EGuide40::Review;
+        }
+        static bool CheckPads40(const FRun37& R)
+        {
+            return R.Defects.MissingVramPads || R.Defects.MisalignedVramPads || R.Defects.PadCoveragePct<95.f;
+        }
+        // A measurement updates the invoice but does not replace the board.
+        static bool SameDesign40(FEdition A,FEdition B)
+        {
+            A.Score=A.Watts=A.Temp=A.RPM=0;
+            B.Score=B.Watts=B.Temp=B.RPM=0;
+            return A==B;
+        }
+        static bool SameCard40(const FRun37& A,const FRun37& B)
+        {
+            return A.Id && B.Id && A.Job==B.Job && A.Spec==B.Spec && SameDesign40(A.Product,B.Product) && A.SQ==B.SQ;
+        }
+        // Only these recent run IDs carry an award breakdown. Migrated runs
+        // may have a total without any marks. Never infer an item from a total.
+        Craft::FAwardChange40 AwardChange40(const FRun37& Reference) const
+        {
+            if(!Latest.Passed || !Reference.Passed || Reference.Id==Latest.Id ||
+                !SameCard40(Latest,Reference)) return {};
+            const int Before=Reference.Id==Best40.Id ? BestMarks40 :
+                Reference.Id==Previous.Id ? PriorMarks40 : -1;
+            if(Before<0 || Craft::Value(Before)!=Reference.Premium || Craft::Value(Marks40)!=Latest.Premium ||
+                Latest.Net-Latest.Premium!=Reference.Net-Reference.Premium) return {};
+            return {Before,Marks40};
+        }
+        void Finish40(const FRun37& R,uint8 Quality,uint8 Marks)
+        {
+            Previous=Latest; PriorState40=LastState40; PriorMarks40=Marks40;
+            Latest=R; LastState40=Quality; Marks40=R.Passed ? Marks : 0;
+            if(!SameCard40(Best40,R)) { Best40={}; BestMarks40=0; }
+            if(R.Passed && Quality==Stable40 && (!Best40.Id || R.Net>Best40.Net ||
+               (R.Net==Best40.Net && R.Score>Best40.Score)))
+            {
+                Best40=R;
+                BestMarks40=Marks40;
+            }
+        }
+        bool Fields40(FArchive& Ar)
+        {
+            Ar << LastState40 << PriorState40 << Marks40 << PriorMarks40 << BestMarks40;
+            if(Ar.IsError() || LastState40>Unstable40 || PriorState40>Unstable40 || !Best40.Fields(Ar)) return false;
+            if(Best40.Id)
+            {
+                auto& T=Best40.Tune;
+                Ar << T.UnderSteps << T.Fan40 << T.Fan65 << T.Fan90;
+                if(Ar.IsError() || !Best40.Valid() || !Best40.Passed || Best40.Id>Serial ||
+                    !SameCard40(Best40,Latest) || (Best40.Id==Latest.Id && Best40!=Latest)) return false;
+            }
+            const auto Consistent=[](const FRun37& R,uint8 Bits)
+            {
+                return !Bits || (R.Id && R.Passed && Craft::Valid(Bits,R.Spec.MemoryGB) && Craft::Value(Bits)==R.Premium);
+            };
+            return Consistent(Latest,Marks40) && Consistent(Previous,PriorMarks40) && Consistent(Best40,BestMarks40);
+        }
         // Version 37 appends 11 fixed-size trims to the existing archive.
         // V36 remains byte-identical and loads preset curves, no undervolt.
         static constexpr int32 TrimBytes39=44;

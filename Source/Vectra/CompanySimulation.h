@@ -1,6 +1,11 @@
 #pragma once
 
 #include "FirstOrder.h"
+#include "Service41.h"
+#include "Line45.h"
+#include "Team44.h"
+#include "Expansion43.h"
+#include "Research42.h"
 #include "CraftFeedback.h"
 #include "Foundry.h"
 #include "WorkshopEquipment.h"
@@ -66,7 +71,15 @@ namespace Vectra
             for (int I=1; I<Count-1; ++I)
             {
                 if (I!=LampRow-1 && PairNet[I]!=PairNet[I-1] && Spent[I]==Spent[I-1] && Gross(I)==Gross(I-1))
-                    return Trim(I,1);
+                {
+                    // A buy followed by a full refund may return to precisely the
+                    // preceding balance. Removing one side invents a zero-cost shop
+                    // event on reload. Never fold a household or lamp boundary.
+                    const bool Reversed=I+1!=LampRow &&
+                        PairNet[I+1]==PairNet[I-1] && Spent[I+1]==Spent[I-1] && Gross(I+1)==Gross(I-1);
+                    if(Reversed && I+2==LampRow) continue;
+                    return Trim(I,Reversed ? 2 : 1);
+                }
             }
             // Otherwise an older grocery event must exist. Each grocery event
             // can interrupt at most one rework cycle. Leave the newest basket
@@ -83,6 +96,11 @@ namespace Vectra
     struct FCompanySnapshot
     {
         static constexpr unsigned CurrentFormat = 8;
+        FService41 Service{};
+        FLine45 Line45{};
+        FTeam44 Team44{};
+        FExpansion43 Expansion43{};
+        FResearch42 Research42{};
         // 0 original save, 1 personal orders, 2 retail after both personal orders.
         int Campaign = 0;
         FProductIdentity GamerBrand{};
@@ -284,7 +302,7 @@ namespace Vectra
             if(Expected!=Version || Node<0 || Node>=10 || Credits()<=0 || (Venture.Research&(1<<Node)) ||
                 (Node>=5 && !(Venture.Research&(1<<(Node-5))))) return false;
             Venture.Research|=1<<Node;
-            if(KitState==EKit::Empty) { Venture.Cards[JobIndex()].Tech=Venture.Research; RefreshCapacity(); }
+            if(KitState==EKit::Empty) { Venture.Cards[JobIndex()].Tech=Venture.Research|Data42.TechFor(JobIndex()); RefreshCapacity(); }
             ++Version; return true;
         }
         void RecordPeak(int Watts,int Temp,int RPM)
@@ -343,11 +361,138 @@ namespace Vectra
         double EffectivePickupSeconds() const { return PickupPeriod; }
         double EffectiveTransitDuration() const { return TransitFor(PickupPeriod); }
         int Cash() const { return Balance; }
+        const FService41& Service() const { return ServiceData; }
+        int OperatingCosts41() const { return ServiceData.Spent()+Data43.Cost()+Data44.Spent(); }
+    private:
+        bool Spend41(int Cost, unsigned Expected)
+        {
+            if(Expected!=Version || Cost<0 || Cost>GroceryBudget()) return false;
+            Balance-=Cost; ++Version;
+            return true;
+        }
+    public:
+        bool PowerDamaged41(int Design) const
+        {
+            return Design>=0 && Design<FamilySize() && (ServiceData.DamageMask&(1u<<Design));
+        }
+        bool ScorchPower41(int Design)
+        {
+            if(!CanUseBench(Version) || IsRunning() || !Assembled() || Design!=Order.Lab.Selection() || PowerDamaged41(Design)) return false;
+            BreakSeal();
+            ServiceData.DamageMask|=std::uint8_t(1u<<Design);
+            ++Version;
+            return true;
+        }
+        int RepairPrice41() const { return std::clamp(GroceryBudget(),0,18); }
+        bool ReplacePower41(int Design,unsigned Expected)
+        {
+            const int Cost=RepairPrice41();
+            if(!CanUseBench(Expected) || IsRunning() || Fitted()!=2 || HasResult() ||
+               Order.Lab.Selection()!=Design || !PowerDamaged41(Design) ||
+               ServiceData.RepairCost+Cost>65535 || !Spend41(Cost,Expected)) return false;
+            ServiceData.RepairCost=std::uint16_t(ServiceData.RepairCost+Cost);
+            ServiceData.DamageMask&=std::uint8_t(~(1u<<Design));
+            return true;
+        }
+#include "Service41.inl"
+        const FLine45& Line45() const {return Data45;}
+        FLine45::FContext Context45() const
+        {
+            return {InGarage43(),Data43.Capacity(),int(Data42.Released),Data44.Hired!=0,int(Data43.Mask),History.Elapsed,GroceryBudget()};
+        }
+        bool Act45(int Action,int Arg,unsigned Expected)
+        {
+            if(Expected!=Version) return false;
+            FLine45 Trial=Data45;
+            if(!Trial.Act(Action,Arg,Context45())) return false;
+            const int Delta=Trial.Net()-Data45.Net();
+            if(Delta < -GroceryBudget() || Delta>INT_MAX-Balance) return false;
+            Balance+=Delta;
+            Data45=Trial;
+            if(Delta) RecordValue();
+            ++Version;
+            return true;
+        }
+        bool InGarage43() const {return Data44.Leased!=0;}
+        const FTeam44& Team44() const {return Data44;}
+        bool CanLease44() const
+        {
+            return !InGarage43() && PairUnlocked() && Data43.Has(1) && Jobs.Active<0 && GroceryBudget()>=FTeam44::Lease;
+        }
+        bool Lease44(unsigned Expected)
+        {
+            if(!CanLease44() || !Spend41(FTeam44::Lease,Expected)) return false;
+            Data44.Leased=1; Data44.AtMove=Jobs.Completed(); return true;
+        }
+        bool Hire44(unsigned Expected)
+        {
+            if(!InGarage43() || Data44.Hired || !Spend41(FTeam44::Onboard,Expected)) return false;
+            Data44.Hired=1; return true;
+        }
+        int SavedPairs44() const {return Data44.Leased ? Jobs.Completed()-Data44.AtMove:0;}
+        int PartnerDelta44() const
+        {
+            return Jobs.CashDelta()+Data45.Net()+50*(SavedPairs44()+int(InGarage43() && Jobs.Active>=0 && Jobs.Active!=PairJon));
+        }
+        FPairQuote Quote44(int Route,bool Receipt=false) const
+        {
+            auto Q=FPairOrders::Quote(Route);
+            if(Q.BoardIndex>=0 && InGarage43() && (!Receipt || SavedPairs44()>0))
+            {
+                Q.Profit+=50;
+                if(Route==PairJon) Q.Credit+=50;
+                else Q.Upfront-=50;
+            }
+            return Q;
+        }
+        bool CanSign44(int Route) const
+        {
+            return PairUnlocked() && Jobs.Available(Route) && GroceryBudget()>=Quote44(Route).Upfront;
+        }
+        const FExpansion43& Expansion43() const {return Data43;}
+        static int EquipmentCost43(int Row) {return FExpansion43::Price(Row);}
+        bool CanBuy43(int Row) const
+        {
+            return Row>=0 && Row<3 && !Data43.Has(Row) && GroceryBudget()>=EquipmentCost43(Row) &&
+                (Row==0 ? ApprovedCount()>=2 : Row==1 ? PairUnlocked() :
+                Data43.Has(0) && Data43.Has(1) && Jobs.Completed()>0);
+        }
+        bool Buy43(int Row,unsigned Expected)
+        {
+            if(!CanBuy43(Row) || !Spend41(EquipmentCost43(Row),Expected)) return false;
+            Data43.Mask|=std::uint8_t(1u<<Row);
+            return true;
+        }
+        const FResearch42& Research42() const {return Data42;}
+        bool CanRelease42() const
+        {
+            return ApprovedCount()>0 && !Data42.Released && Data42.Proofs==3 && (AtDestination() || KitState==EKit::Empty);
+        }
+        bool Choose42(int Design,unsigned Expected)
+        {
+            if(Version!=Expected || !Data42.Choose(Design,ApprovedCount())) return false;
+            ++Version; return true;
+        }
+        bool Prove42(int Design,int Trial,unsigned Expected)
+        {
+            if(Version!=Expected || !Data42.Prove(Design,Trial,ApprovedCount())) return false;
+            ++Version; return true;
+        }
+        bool Release42(int Design,unsigned Expected)
+        {
+            if(Version!=Expected || !CanRelease42() || !Data42.Release(Design,ApprovedCount())) return false;
+            if(KitState==EKit::Empty)
+            {
+                Venture.Cards[JobIndex()].Tech|=Data42.TechFor(JobIndex());
+                RefreshCapacity();
+            }
+            ++Version; return true;
+        }
         FCompanyStatement Statement() const
         {
             FCompanyStatement Report;
             Report.Opening=StartingCash;
-            Report.Equipment=Gear.Spent();
+            Report.Equipment=Gear.Spent()+Data43.Cost();
             Report.Household=HomeSpend()+RailSpend()+LeasePaid;
             // Pickup pays immediately. The buyer's transit and review do not
             // defer that sale, and an unsubmitted parts cart moves no cash.
@@ -382,6 +527,14 @@ namespace Vectra
             AddPairs(PairJon,Jobs.JonPaid);
             Report.InProgress+=FPairOrders::Quote(Jobs.Active).Upfront;
             Report.Revenue+=BonusPaidUSD;
+            Report.Fees+=ServiceData.Spent()+Data44.Spent();
+            Report.CostOfSales+=Data45.Costs()-SavedPairs44()*50;
+            Report.Fees+=Data45.Wages();
+            Report.Orders+=Data45.Orders();
+            Report.Units+=Data45.Units();
+            Report.InProgress+=Data45.InProgress();
+            Report.Revenue+=Data45.Revenue();
+            if(Data44.Leased && Jobs.Active>=0 && Jobs.Active!=PairJon) Report.InProgress-=50;
             Report.Profit=Report.Revenue-Report.CostOfSales-Report.Fees;
             Report.Balance=Report.Opening+Report.Profit-Report.Equipment-Report.Household-Report.InProgress;
             return Report;
@@ -463,12 +616,17 @@ namespace Vectra
         int PairNetAt(int I) const { return I>=0 && I<History.Count ? History.PairNet[I] : 0; }
         bool StartPair(int Route, unsigned Expected)
         {
-            if(Expected!=Version || !PairUnlocked() || !Jobs.Start(Route,Balance,History.Elapsed)) return false;
+            if(Expected!=Version || !CanSign44(Route)) return false;
+            int Clearing=Balance+FPairOrders::Quote(Route).Upfront-Quote44(Route).Upfront;
+            if(!Jobs.Start(Route,Clearing,History.Elapsed)) return false;
+            Balance=Clearing;
             RecordValue(); ++Version; return true;
         }
         bool CollectPair(unsigned Expected)
         {
+            const int LocalCredit=InGarage43() && Jobs.Active==PairJon ? 50:0;
             if(Expected!=Version || !PairUnlocked() || !Jobs.Collect(Balance,History.Elapsed)) return false;
+            Balance+=LocalCredit;
             RecordValue(); ++Version; return true;
         }
         // Private estimate only. Retesting an unchanged card retains its last
@@ -624,6 +782,11 @@ namespace Vectra
             Saved.RailPaid = RailPaidBits;
             Saved.Product=Venture;
             std::memcpy(Saved.CraftMarks,Marks,sizeof(Marks));
+            Saved.Service=ServiceData;
+            Saved.Line45=Data45;
+            Saved.Team44=Data44;
+            Saved.Expansion43=Data43;
+            Saved.Research42=Data42;
             Saved.TuningBonusCash = static_cast<std::uint16_t>(BonusPaidUSD);
             Saved.Equipment = Gear;
             Saved.Pairs=Jobs;
@@ -687,6 +850,16 @@ namespace Vectra
             Next.Venture=Saved.Product;
             if(!Next.Venture.Valid(Next.JobIndex(),Next.JobIndex()+int(Saved.Dispatch==EDispatch::Collected))) return false;
             Next.Jobs=Saved.Pairs;
+            Next.ServiceData=Saved.Service;
+            Next.Data45=Saved.Line45;
+            // Validate bounded counters before they can enter cash arithmetic.
+            if(!Next.Data45.Valid({true,8,int(Saved.Research42.Released),true,7,Saved.History.Elapsed,0})) return false;
+            Next.Data44=Saved.Team44;
+            if(!Next.Data44.Valid(true,Next.Jobs.Completed())) return false;
+            Next.Data43=Saved.Expansion43;
+            Next.Data42=Saved.Research42;
+            if(!Next.ServiceData.Valid(Next.JobCount()) || (Next.ServiceData.DamageMask>>(Next.Tier()+1)) ||
+               (Next.ServiceData.DamageMask && Saved.Kit!=EKit::AtBench)) return false;
             if (Saved.SecondSpin!=0 && Saved.SecondSpin!=9 && Saved.SecondSpin!=12 && Saved.SecondSpin!=15) return false;
             Next.LampCost=Saved.SecondSpin;
             for(int I=0;I<StarterCount+BoardCount;++I)
@@ -698,12 +871,12 @@ namespace Vectra
             for(int I=0;I<=Next.JobIndex();++I)
             {
                 const auto& E=Next.Venture.Cards[I];
-                if (!Next.ValidQuote(I) ||
+                if ((E.Tech&~1023)!=Next.Data42.TechFor(I) || !Next.ValidQuote(I) ||
                     (E.Extra && Next.JobBoard(I).ChipsRequired()>6) || Next.ProductCost(I)>=Next.PriceFor(I)-10 || (I==Next.JobIndex() && E.Look!=Next.Venture.CurrentLook())) return false;
             }
             Next.RefreshCapacity();
             if (Saved.TuningBonusCash > 165) return false;
-            if (!Saved.Household.Valid(Saved.History.Elapsed, Next.JobCash(Next.JobCount())+Next.Jobs.Profit()+Saved.TuningBonusCash-Next.LampCost)) return false;
+            if (!Saved.Household.Valid(Saved.History.Elapsed, Next.JobCash(Next.JobCount())+Next.Jobs.Profit()+50*Next.SavedPairs44()+Next.Data45.Revenue()-Next.Data45.Costs()+Saved.TuningBonusCash-Next.LampCost)) return false;
             Next.Gear = Saved.Equipment;
             if (!Next.Gear.Valid() || (!Next.Gear.Complete() &&
                 (Saved.Campaign!=1 || Saved.Tier!=0 || (Saved.Kit!=EKit::Empty && !Next.Gear.BuildReady()) || Saved.Dispatch>EDispatch::Packed))) return false;
@@ -713,7 +886,7 @@ namespace Vectra
             if (Saved.LeasePaid<0 || Saved.LeasePaid>1000000 || Saved.LeasePaid%5) return false;
             Next.LeasePaid=Saved.LeasePaid;
             Next.BonusPaidUSD = Saved.TuningBonusCash;
-            Next.Balance = Next.JobCash(Next.JobIndex()) + Next.BonusPaidUSD - Next.HomeSpend() - Next.Gear.Spent() - Next.RailSpend() - Next.LeasePaid;
+            Next.Balance = Next.JobCash(Next.JobIndex()) + Next.BonusPaidUSD - Next.HomeSpend() - Next.Gear.Spent() - Next.RailSpend() - Next.LeasePaid - Next.OperatingCosts41();
             Next.KitState = Saved.Kit;
             // Unpaid baskets can be partial. A paid order has a fixed manifest.
             for (int Item = 0; Item < PartCount; ++Item)
@@ -772,11 +945,12 @@ namespace Vectra
             Next.DispatchState = Saved.Dispatch;
             Next.PickupRemaining = Saved.PickupRemaining;
             if (Saved.Dispatch == EDispatch::Collected) Next.CreditSale();
-            Next.Balance+=Next.Jobs.CashDelta();
+            Next.Balance+=Next.PartnerDelta44();
             if (Saved.Cash != Next.Balance || Next.GroceryBudget() < 0 ||
                 !Next.ValidHistory(Saved.History, Next.PickupPeriod)) return false;
             Next.History = Saved.History;
-            if(Next.Credits()<0) return false;
+            if(Next.Credits()<0 || !Next.Data42.Valid(Next.ApprovedCount()) || !Next.Data43.Valid(Next.ApprovedCount(),Next.PairUnlocked(),Next.Jobs.Completed()) || !Next.Data44.Valid(Next.PairUnlocked() && Next.Data43.Has(1),Next.Jobs.Completed()) || !Next.Data45.Valid(Next.Context45()) || !Next.ValidService41() ||
+               (Next.PowerDamaged41(Next.Order.Lab.Selection()) && (Next.IsRunning() || Next.HasResult() || Next.Dispatch()!=EDispatch::Bench))) return false;
             if (!(Next.Jobs==FPairOrders{}))
             {
                 if (!Next.PairUnlocked()) return false;
@@ -935,7 +1109,7 @@ namespace Vectra
 
         bool StartBenchmark(unsigned Expected)
         {
-            if (!CanUseBench(Expected) || IsRunning() || !Assembled())
+            if (!CanUseBench(Expected) || IsRunning() || !Assembled() || PowerDamaged41(Order.Lab.Selection()))
                 return false;
             if (Order.Lab.Selection()==CurrentTier) Marks[JobIndex()] &= Craft::Prep;
             PendingFaultTick=-1;
@@ -977,6 +1151,7 @@ namespace Vectra
             const EPlant Previous = PlantState(), PreviousDesk=PlantState(true);
             const bool Ready=Jobs.Ready(History.Elapsed);
             History.Elapsed += Seconds;
+            AdvanceService41();
             if(!Ready && Jobs.Ready(History.Elapsed)) ++Version;
             if ((InTransit && GroceriesAtDoor()) || Previous != PlantState() || PreviousDesk != PlantState(true)) ++Version;
             if (DispatchState == EDispatch::Scheduled)
@@ -990,6 +1165,7 @@ namespace Vectra
                 DispatchState = EDispatch::Collected;
                 CreditSale();
                 RecordValue(Overshoot);
+                AdvanceService41();
                 ++Version;
                 return;
             }
@@ -1034,13 +1210,15 @@ namespace Vectra
 
         bool LiftCard(unsigned Expected)
         {
-            return MeetsSpec() && MoveCard(Expected, EDispatch::Bench, EDispatch::Carrying);
+            return !PowerDamaged41(Order.Lab.Selection()) && MeetsSpec() && MoveCard(Expected, EDispatch::Bench, EDispatch::Carrying);
         }
         bool ReturnCard(unsigned Expected)
         {
             // Only packing commits the seller. Returning the same physical
             // sample keeps its fitted parts, test history and comparison.
-            return MoveCard(Expected, EDispatch::Carrying, EDispatch::Bench);
+            if(!MoveCard(Expected, EDispatch::Carrying, EDispatch::Bench)) return false;
+            ServiceData.Turn[JobIndex()]=0;
+            return true;
         }
         bool PackCard(unsigned Expected)
         {
@@ -1087,6 +1265,13 @@ namespace Vectra
             Next.Pantry = Pantry;
             Next.LampCost=LampCost;
             Next.RailPaidBits=RailPaidBits;
+            AdvanceService41();
+            Next.ServiceData=ServiceData;
+            Next.Data45=Data45;
+            Next.Data44=Data44;
+            Next.Data43=Data43;
+            Next.Data42=Data42;
+            Next.ServiceData.DamageMask=0;
             Next.LeasePaid=LeasePaid;
             std::memcpy(Next.Marks,Marks,sizeof(Marks));
             Next.BonusPaidUSD=BonusPaidUSD;
@@ -1102,7 +1287,7 @@ namespace Vectra
             Next.Venture.PendingLook=-1;
             Next.Venture.Generation=Next.JobIndex()+1;
             Next.Venture.Cards[Next.JobIndex()].Look=Next.Venture.CurrentLook();
-            Next.Venture.Cards[Next.JobIndex()].Tech=Next.Venture.Research;
+            Next.Venture.Cards[Next.JobIndex()].Tech=Next.Venture.Research|Data42.TechFor(Next.JobIndex());
             Next.Balance = Balance;
             Next.Version = Version + 1;
             *this = Next;
@@ -1150,11 +1335,11 @@ namespace Vectra
 
         void RecordValue(double Overshoot = 0.)
         {
-            const int Value = CompanyValue() - BonusPaidUSD + RailSpend() + LeasePaid;
+            const int Value = CompanyValue() - BonusPaidUSD + RailSpend() + LeasePaid + OperatingCosts41();
             if (History.Count && History.Value[History.Count - 1] == Value) return;
             LampRow=History.MakeRoom(LampRow);
             History.Time[History.Count] = History.Elapsed - Overshoot;
-            History.PairNet[History.Count] = Jobs.CashDelta();
+            History.PairNet[History.Count] = PartnerDelta44();
             History.Spent[History.Count] = HomeSpend();
             History.Value[History.Count++] = Value;
         }
@@ -1171,8 +1356,8 @@ namespace Vectra
                 !std::isfinite(Log.Elapsed) || Log.Elapsed < 0. ||
                 Log.Time[0] != 0. || Log.Value[0] != StartingCash || Log.Spent[0] != 0 ||
                 Log.Spent[Log.Count - 1] != HomeSpend() ||
-                Log.PairNet[0]!=0 || Log.PairNet[Log.Count-1]!=Jobs.CashDelta() ||
-                Log.Value[Log.Count - 1] != CompanyValue() - BonusPaidUSD + RailSpend() + LeasePaid) return false;
+                Log.PairNet[0]!=0 || Log.PairNet[Log.Count-1]!=PartnerDelta44() ||
+                Log.Value[Log.Count - 1] != CompanyValue() - BonusPaidUSD + RailSpend() + LeasePaid + OperatingCosts41()) return false;
 
             if (!LampCost) return ValidEvents(Log,ActivePeriod,0);
             // Identically priced baskets are legal. Try each matching debit
@@ -1201,7 +1386,8 @@ namespace Vectra
             {
                 const int Reserve = Paid<JobCount() ? ProductCost(Paid)+std::max(0,ReserveAt(Paid+1)-PriceFor(Paid)) : 0;
                 if (!(Log.Time[I] >= Log.Time[I - 1] && Log.Time[I] <= Log.Elapsed) ||
-                    Log.PairNet[I] < -1140 || Log.PairNet[I]>Jobs.Profit() ||
+                    Log.PairNet[I] < -1140-(Data44.Leased?16*FLine45::Material+8*FLine45::Wage:0) ||
+                    Log.PairNet[I]>Jobs.Profit()+50*SavedPairs44()+Data45.Revenue()-Data45.Costs() ||
                     (Paid<JobCount() && Log.PairNet[I]!=0) ||
                     Log.Value[I] < 0 || Log.Value[I] > JobCash(JobCount())+Log.PairNet[I] ||
                     Log.Spent[I] < Log.Spent[I - 1] || Log.Spent[I] > JobCash(Paid)+Log.PairNet[I]+BonusPaidUSD - Reserve)
@@ -1346,6 +1532,11 @@ namespace Vectra
         }
 
         FFirstOrder Order;
+        FService41 ServiceData{};
+        FLine45 Data45{};
+        FTeam44 Data44{};
+        FExpansion43 Data43{};
+        FResearch42 Data42{};
         FFoundry Venture{};
         int CurrentTier = 0;
         int Campaign = 0;

@@ -511,14 +511,18 @@ struct Vectra::FPatioCourt::FCourtScene
         const double Range=ToRim.Size();
         const FVector Error=Aim*Range-ToRim;
         const double Offset=Error.Size();
-        FVector Target=Hoop+Error.GetSafeNormal()*FMath::Max(0.,Offset-Range*.008);
+        // Aim error survives release even on a close shot. Retain a small
+        // tolerance for the marked drills and a much narrower bank window.
+        const bool FreePlay=Round.Mode==CourtPlay::EMode::Free;
+        const double Forgiveness=FreePlay ? 0. : Range*.003;
+        FVector Target=Hoop+Error.GetSafeNormal()*FMath::Max(0.,Offset-Forgiveness);
         // Aim through the shooter's square. Unfold the second leg of the
         // trajectory using the same board restitution as the contact solver.
         // Physics still decides whether the ball clears the lip on both legs.
         const FVector Square(BoardFace,Hoop.Y,322.);
         const FVector Glass=Square-Eye;
         if(Position.X<Hoop.X-90. && Aim.X>.3 && Offset>6. &&
-            (Aim*Glass.Size()-Glass).Size()<FMath::Min(10.,Glass.Size()*.02))
+            (Aim*Glass.Size()-Glass).Size()<FMath::Min(6.,Glass.Size()*.011))
         {
             constexpr double Face=BoardFace-BallRadius;
             Target=FVector(Face+(Face-Hoop.X)/BoardBounce,Hoop.Y,Hoop.Z);
@@ -529,7 +533,7 @@ struct Vectra::FPatioCourt::FCourtScene
                          +FMath::Sqrt(2.*(Arc+FMath::Max(0.,-Travel.Z))/Gravity);
         const FVector Toss=Travel/Time+FVector(0,0,.5*Gravity*Time);
         const FVector Free=Aim*645.+FVector(0,0,252.);
-        Velocity=FMath::Lerp(Toss,Free,FMath::SmoothStep(.05,.18,Offset/Range));
+        Velocity=FMath::Lerp(Toss,Free,FMath::SmoothStep(.035,.14,Offset/FMath::Max(1.,Range)));
         Spin=(Velocity ^ FVector::UpVector).GetSafeNormal()*12.;
     }
 

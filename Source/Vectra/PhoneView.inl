@@ -338,18 +338,18 @@
         PState.BonusEarnedUSD=BonusEarnedUSD;
         const auto Chall=Vectra::ChallengeForJob(Sim.JobIndex());
         if (Chall.bActive)
-            PState.ActiveChallenge=FString::Printf(TEXT("%s: %s (+$%d)"),Chall.Title,Chall.GoalText,Chall.BonusUSD);
+            PState.ActiveChallenge=FString::Printf(TEXT("%s: %s (+$%d)"),WCHAR_TO_TCHAR(Chall.Title),WCHAR_TO_TCHAR(Chall.GoalText),Chall.BonusUSD);
         PState.HasAlert=MailWaiting || (EliActive && !EliReply36);
         PState.HasDelivery=HasDelivery;
         PState.HasPizzaOrdered=bPizzaEverOrdered || PizzaState>0;
         PState.StarterDone=StarterDone;
         PState.Clock=WalkTime.ClockText();
         PState.Sender=FString(UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),Sim.BuildSpec().Buyer)));
-        PState.Subject=Sim.AtDestination() ? TEXT("Test results & next offer") :
-            Sim.BuildSpec().Buyer ? UTF8_TO_TCHAR(Sim.BuyerBrief(Sim.JobIndex(),Sim.BuildSpec().Buyer)) :
-            Sim.Starter() ? (Sim.Tier()==0 ? TEXT("A 4 GB card for my old PC") : TEXT("Racing build")) :
-            TEXT("Northline retail build");
-        PState.NextStep=MovingDay ? FString(TEXT("Read Eli's message on the home PC.")) : NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);
+        const TCHAR* Contract40=Sim.AtDestination() ? TEXT("Approved") : Shipped ? TEXT("Paid") :
+            Kit==EKit::Empty ? TEXT("Draft") : TEXT("Committed");
+        PState.Subject=FString::Printf(TEXT("%s   /   %d GB   /   $%d base"),Contract40,
+            Sim.Capacity(Sim.JobIndex()),Sim.PriceFor(Sim.JobIndex()));
+        PState.NextStep=MovingDay ? FString(TEXT("Use your PC, then 1 for Mail.")) : NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);
         if (WorldNow<PhoneFeedbackUntil) PState.Feedback=PhoneFeedbackText;
 
         const int32 GearReady=WaitingEquipment.Ready(Sim.ElapsedSeconds());
@@ -373,7 +373,7 @@
     }
 
     // Punchy top-center Toast notification card for rewarding feedback!
-    if (WorldNow<ToastUntil && !ToastText.IsEmpty())
+    if (!bPhoneOpen && WorldNow<ToastUntil && !ToastText.IsEmpty())
     {
         const float Alpha=FMath::Clamp(float(ToastUntil-WorldNow)/.45f,0.f,1.f);
         const float TW=FMath::Clamp(HudTextWidth(ToastText,16.f)+54.f,240.f,680.f);

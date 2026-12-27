@@ -75,7 +75,13 @@ namespace Vectra
             {{.081f,.042f,.025f},{.057f,.029f,.018f},{.093f,.048f,.031f}}
         };
         const FVector Planters[]={{-417.,493.,152.},{50.,119.,79.5},{-407.,558.,49.5}};
-        const FVector BookStacks[]={{-390.5,91.,55.7},{-420.,419.,152.},{-400.,102.,20.}};
+        const FVector BookStacks[]={{-390.5,90.65,55.7},{-420.,419.,152.},{-400.,102.,20.}};
+        // The two living room surfaces ship with the lamps. Temporarily put
+        // the paperbacks on the permanent rail if art is unpacked first.
+        int BookSupport(uint32 Bits,uint8 Mask)
+        {
+            return (Mask&16) ? int((Bits>>DecorShift[7])&3u) : 1;
+        }
         const FLinearColor Ceilings[]={{.35f,.327f,.29f},{.61f,.60f,.56f},{.26f,.354f,.409f}};
         const FLinearColor Fronts[]={{.328f,.163f,.083f},{.169f,.074f,.036f},{.068f,.177f,.152f}};
         const FVector Clock(-426.,102.,165.), Calendar(-429.,159.,155.);
@@ -200,6 +206,7 @@ namespace Vectra
         UTextRenderComponent *Edition=nullptr,*SoldBy=nullptr,*Receipt=nullptr;
         FBatch* EditionBand=nullptr;
         int LastFinish=INDEX_NONE,LastMemory=0;
+        int LastScore46=INDEX_NONE,LastBuyer46=INDEX_NONE;
         FString LastModel,LastSeller;
 
         static FLinearColor BandColor(int Finish)
@@ -264,23 +271,29 @@ namespace Vectra
             const bool Show=InCompany && Sim.FirstApproved();
             if (Print001->IsVisible()!=Show) Print001->SetVisibility(Show,true);
             if (!Show) return;
-            const auto& Spec=Sim.JobBoard(0);
+            const int Score46=Sim.CustomerScore(0);
+            const int Buyer46=Sim.Foundry().Cards[0].Buyer;
+            const int Memory46=Sim.Capacity(0);
             const auto& Brand=Sim.FirstEdition();
             const int Finish=Brand.Stripe[0];
-            if (LastFinish==Finish && LastMemory==Spec.MemoryGB &&
+            if (LastFinish==Finish && LastMemory==Memory46 && LastScore46==Score46 && LastBuyer46==Buyer46 &&
                 LastModel.Equals(ANSI_TO_TCHAR(Brand.Models[0]),ESearchCase::CaseSensitive) &&
                 LastSeller.Equals(ANSI_TO_TCHAR(Sim.OriginalSeller()),ESearchCase::CaseSensitive)) return;
             LastModel=ANSI_TO_TCHAR(Brand.Models[0]);
             LastSeller=ANSI_TO_TCHAR(Sim.OriginalSeller());
             LastFinish=Finish;
-            LastMemory=Spec.MemoryGB;
+            LastMemory=Memory46;
+            LastBuyer46=Buyer46;
+            LastScore46=Score46;
             Interior::Dye(EditionBand)->SetVectorParameterValue(TEXT("Color"),BandColor(Finish));
             SoldBy->SetText(FText::FromString(LastSeller.IsEmpty() ? FString(TEXT("WORKSHOP ARCHIVE")) : LastSeller));
             SoldBy->SetWorldSize(LastSeller.Len()>16 ? 1.95f : 2.38f);
             Edition->SetWorldSize(FMath::Min(3.45f,39.f/FMath::Max(1,LastModel.Len())));
             Edition->SetText(FText::FromString(LastModel));
-            Receipt->SetText(FText::FromString(FString::Printf(TEXT("%s   /   %d GB   /   %d pts"),
-                Spec.MemoryGB==4 ? TEXT("Eli") : TEXT("Northline"),Spec.MemoryGB,Spec.Score)));
+            FString Caption46=FString::Printf(TEXT("%s  /  %d GB"),UTF8_TO_TCHAR(Sim.BuyerName(0,Buyer46)),Memory46);
+            if(Score46>0) Caption46+=FString::Printf(TEXT("  /  %d pts"),Score46);
+            Receipt->SetWorldSize(FMath::Min(2.50f,70.f/FMath::Max(1,Caption46.Len())));
+            Receipt->SetText(FText::FromString(Caption46));
         }
         void MakeBag(Interior::FBuilder& B)
         {
@@ -374,6 +387,7 @@ namespace Vectra
         TArray<USceneComponent*> CabinetParts;
         TArray<USceneComponent*> ArtParts, LampParts;
         uint8 MoveInMask=0x7F;
+        bool TVUnpacked=true;
         TWeakObjectPtr<AActor> Receiver;
         void SetTVSupport(bool Stand)
         {
@@ -391,11 +405,10 @@ namespace Vectra
                 Layer->SetRelativeLocationAndRotation(At,Angle);
                 if(!ShowTV) Layer->SetVisibility(false,true);
             }
-            if(ShowTV)
-            {
-                if(Broadcast && Feature && QuizLayer && Standby) Tune(Channel);
-            }
-            else if(LocalShop) LocalShop->SetVisibility(false,true);
+            // Changing a bulb, moving the stand or applying a finish must not
+            // restart the episode, reset a forecast or capture a new bulletin.
+            if(ShowTV && !TVUnpacked) Tune(Channel);
+            TVUnpacked=ShowTV;
             WallArm->SetVisibility(ShowTV && !Stand);
             Pedestal->SetVisibility(ShowTV && Stand);
             FootTrim->SetVisibility(ShowTV && Stand);
@@ -1002,6 +1015,14 @@ namespace Vectra
             Layout=NewLayout;
         }
 
+        void PlaceBooks(uint32 Bits)
+        {
+            if(!Books) return;
+            const int Stack=Interior::BookSupport(Bits,MoveInMask);
+            const double Yaw=(Stack==1 ? 90. : 0.)+((Layout&RotateBooks) ? 180. : 0.);
+            Books->SetRelativeLocationAndRotation(Interior::BookStacks[Stack],FRotator(0.,Yaw,0.));
+        }
+
         void Apply(uint32 Bits)
         {
             using namespace Interior;
@@ -1043,8 +1064,7 @@ namespace Vectra
             if(Cupboards) Cupboards->SetScalarParameterValue(TEXT("Grain"),Finish==2 ? .06f : .67f);
             if(Cabinets) Cabinets->SetScalarParameterValue(TEXT("Grain"),Finish==1 ? .67f : 0.f);
 
-            const int Stack=(Bits>>DecorShift[7])&3;
-            if(Books) Books->SetRelativeLocationAndRotation(BookStacks[Stack],FRotator(0,(Stack==1 ? 90. : 0.)+((Layout&RotateBooks) ? 180. : 0.),0));
+            PlaceBooks(Bits);
         }
     };
 
@@ -1057,6 +1077,15 @@ namespace Vectra
         Scene->Receiver=Radio;
         FBuilder Builder{Office,Cube,Cylinder,Surface,{}};
         auto* Dark=Builder.Finish(Ink);
+        // Continuous end panels bridge the open pantry and the upper carcass.
+        // Leave a 2 mm reveal beside each sliding front throughout its travel.
+        if(Scene->Cupboards)
+        {
+            auto* Ends46=Builder.Finish(Oak);
+            Ends46->SetMaterial(0,Scene->Cupboards);
+            for(double X46 : {-115.10,21.10})
+                Put(Ends46,{X46,196.35,185.58},{1.50,34.80,72.90});
+        }
         auto* Cream=Builder.Finish(Ivory);
         auto* Red=Builder.Finish(Coral);
         Scene->Almanac(Builder,Dark,Cream,Red);
@@ -1127,6 +1156,7 @@ namespace Vectra
         }
         for(auto* Part:Scene->ArtParts) Part->SetVisibility(HasArt,true);
         if(Scene->Print) Scene->Print->SetVisibility(HasArt,true);
+        Scene->PlaceBooks(DecorPreview());
         if(Scene->Books) Scene->Books->SetVisibility(HasArt,true);
         if(Scene->Plant) Scene->Plant->SetVisibility(HasPlants,true);
         if(Scene->LeftPlant) Scene->LeftPlant->SetVisibility(HasPlants,true);
@@ -1467,7 +1497,10 @@ namespace Vectra
     void FHomeControls::ToggleWorkLamp() {FollowRoom(Choices^(1u<<4),TVChannel());}
     FVector FHomeControls::WorkLamp() const {return BayPoint(Interior::Lamps[2]);}
 #endif
-    void FHomeControls::NextChannel(bool Extra) {if(Scene) Scene->Tune(AfterHours::FPanel::Next(Scene->Channel,Extra));}
+    void FHomeControls::NextChannel(bool Extra)
+    {
+        if(Scene && MoveInReady(1)) Scene->Tune(AfterHours::FPanel::Next(Scene->Channel,Extra));
+    }
     int32 FHomeControls::RadarHour() const
     {
         return Scene ? Scene->Panel.RadarHour() : INDEX_NONE;
@@ -1778,16 +1811,26 @@ namespace Vectra
                (HasBench && CartonsHit(FTurned(Pose.X,Pose.Y,Pose.Z),MoveInBits)))
                 return TEXT("A moving box is in the way");
         }
+        // The 44 cm fridge front swings 101 degrees from (-114,159).
+        // Keep the same sweep as the worktops for newly positioned furniture.
+        // Old layouts may load and unrelated edits remain possible.
+        const auto Proposed=ChairPose(P,HomeOffset(Layout&DeskMask),(Layout&ChairOut)!=0);
+        const auto Existing=ChairPose(Seats,HomeOffset(CommittedLayout&DeskMask),(CommittedLayout&ChairOut)!=0);
+        const auto MovedPiece=[](const FTurned& A,const FTurned& B){
+            return A.X!=B.X || A.Y!=B.Y || A.C!=B.C || A.S!=B.S;
+        };
+        const auto BlocksFridge=[&MovedPiece](const FTurned& A,const FTurned& B){
+            return MovedPiece(A,B) && A.Hits(-94.,137.,30.,23.);
+        };
+        if(BlocksFridge(Proposed,Existing) || BlocksFridge(P.Couch(),Seats.Couch()) ||
+           BlocksFridge(P.Console(),Seats.Console())) return TEXT("Leave room for the fridge door to open");
         if (!bIndoorCat) return nullptr;
         const auto Desk=P.Desk(HomeOffset(Layout&DeskMask));
         const auto Current=Seats.Desk(HomeOffset(CommittedLayout&DeskMask));
         const bool DeskMoved=Desk.X!=Current.X || Desk.Y!=Current.Y || Desk.C!=Current.C || Desk.S!=Current.S;
         const bool BenchMoved=!bHasBench || (Installing() && Install==EInstall::Bench) ||
             !Pose.Equals(bFreeBay ? SavedBay : bBayInset ? FVector(-30.,445.,0.) : FVector(0.,460.,0.),.001);
-        const auto Proposed=ChairPose(P,HomeOffset(Layout&DeskMask),(Layout&ChairOut)!=0);
-        const auto Existing=ChairPose(Seats,HomeOffset(CommittedLayout&DeskMask),(CommittedLayout&ChairOut)!=0);
-        if((Proposed.X!=Existing.X || Proposed.Y!=Existing.Y || Proposed.C!=Existing.C || Proposed.S!=Existing.S) &&
-           Proposed.Hits(CatFoot.X,CatFoot.Y,36.,36.)) return TEXT("Leave room for the cat");
+        if(MovedPiece(Proposed,Existing) && Proposed.Hits(CatFoot.X,CatFoot.Y,36.,36.)) return TEXT("Leave room for the cat");
         if ((DeskMoved && Desk.Hits(CatFoot.X,CatFoot.Y,36.,36.)) ||
             (HasBench && BenchMoved && FTurned(Pose.X,Pose.Y,Pose.Z).Hits(CatFoot.X,CatFoot.Y,36.,36.)))
             return TEXT("Leave room for the cat");
@@ -2476,6 +2519,7 @@ namespace Vectra
         }
         const int32 Count=Row==5 ? WallPrint::Count : Row==ChairRow ? 2 : 3;
         const int32 Next=(DecorIndex(Row)+Count+Delta%Count)%Count;
+        if(Row==7 && !MoveInReady(4) && Next!=1) return;
         if(Next==DecorIndex(Row)) return;
         if(Row==DeskRow || Row==ChairRow || Row==FloorRow)
         {
@@ -2584,7 +2628,7 @@ namespace Vectra
             }
             case 7:
             {
-                const int Index=DecorIndex(7);
+                const int Index=BookSupport(DecorPreview(),MoveInBits);
                 const FVector Views[]={{-304.,61.,109.},{-321.,377.,172.},{-298.,98.,40.}};
                 Position=Views[Index];
                 Aim=BookStacks[Index]+FVector(0.,0.,6.);

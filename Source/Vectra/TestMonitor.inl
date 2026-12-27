@@ -27,6 +27,24 @@ const bool Pinned=Trace && Baseline.Id==Run.Id;
 const bool CompareTrace=Trace && Baseline.Id>0 && !Pinned && Baseline.FaultTick<0;
 const bool Hairpin=Sim.JobIndex()==1;
 const bool CanRun=!Live && ReadyRig37();
+const bool Throttle40=Complete && Runs37.LastState40==Vectra::FRunBook37::Throttled40;
+const auto& Best40=Runs37.Best40;
+const bool Same40=Best40.Id && Best40.Job==Sim.JobIndex() && Best40.Spec==Spec && Vectra::FRunBook37::SameDesign40(Best40.Product,TuneCfg.Product) && Best40.SQ==SQ;
+const bool Better40=Same40 && Complete && Run.Passed && Best40.Net>Run.Net;
+const bool AdjustHot40=Over(462,50,470,57);
+const auto* Recall40=Same40 ? &Best40 : Sim.JobIndex()>0 ? &Runs37.Shipped[Sim.JobIndex()-1] : nullptr;
+const bool Offer40=Recall40 && Recall40->Id && !Live && !GuestMat() && CanRun && !(Recall40->Tune==ActiveTuning);
+if(Offer40 && (Pressed(EKeys::V) || (Click && AdjustHot40)))
+{
+    ActiveTuning=Recall40->Tune;
+    TuningDragSlider=TuneFocus37=INDEX_NONE;
+    Cue(Vectra::UiAdjust);
+    SaveProgress(true);
+    const char* BenchAdvice40=Same40 ? Runs37.AwardChange40(Best40).Repair() : nullptr;
+    ShowToast(BenchAdvice40 ? FString(ANSI_TO_TCHAR(BenchAdvice40)) :
+        FString(TEXT("Profile loaded. Run Relay to replace the measured result.")),3.f);
+    return;
+}
 const FLinearColor TraceFill=FMath::Lerp(GlassBase,Signal,.11f);
 const FLinearColor FailFill=FMath::Lerp(GlassBase,FaultRed,.15f);
 const auto Line=[&](float X,float Y,float X1,float Y1,FLinearColor C,float W=1.5f){
@@ -92,11 +110,12 @@ if ((LogsHot && Click) || Pressed(EKeys::H))
 
 const bool bShortedState=BenchFailState==Vectra::EBenchFailReason::LiquidMetalShort;
 const bool bScorchedState=(BenchFailState==Vectra::EBenchFailReason::ScorchedVRM || VrmScorched) && !bShortedState;
-const FLinearColor BadgeCol=Failed || VrmScorched ? FaultRed : Complete && !Run.Passed ? WarnAmber : Signal;
+const bool Certified46=Complete && Run.Passed && (Runs37.Marks40&Vectra::Craft::Stable);
+const FLinearColor BadgeCol=Failed || VrmScorched ? FaultRed : Complete && !Certified46 ? WarnAmber : Signal;
 const FLinearColor BadgeBg=FMath::Lerp(GlassWell,BadgeCol,.13f);
 const TCHAR* BadgeLabel=Boot ? TEXT("POWER ON") : Live ? TEXT("LIVE") :
     bShortedState ? TEXT("SHORTED") : bScorchedState ? TEXT("SCORCHED") :
-    Failed ? TEXT("FAULT") : !Trace ? TEXT("IDLE") : Run.Passed ? TEXT("PASS") : TEXT("BELOW SPEC");
+    Failed ? TEXT("FAULT") : !Trace ? TEXT("IDLE") : Throttle40 ? TEXT("THROTTLED") : Certified46 ? TEXT("CERTIFIED") : Run.Passed ? TEXT("SCORE ONLY") : TEXT("BELOW SPEC");
 Round(1332,60,164,38,6,BadgeBg);
 Box(1338,60,152,1,BadgeCol.CopyWithNewOpacity(0.55f));
 Mark(1354,79,7.5f,BadgeCol.CopyWithNewOpacity(0.22f));
@@ -104,7 +123,22 @@ Mark(1354,79,4.f,BadgeCol);
 MicroLabel(BadgeLabel,1372,73,BadgeCol,0.f,12.5f);
 
 // The header compares complete attempts, independent of the scrub position.
-if(CompareTrace && Complete)
+if(Offer40)
+{
+    Round(462,51,470,55,6,AdjustHot40 ? Swatch(0x28323C) : GlassWell);
+    const auto& Profile40=*Recall40;
+    Text(Same40 ? FString::Printf(TEXT("V   Restore best stable   /   #%d   $%d net"),Profile40.Id,Profile40.Net) :
+        TEXT("V   Try the previous card's tuning"),477,58,17,AdjustHot40 ? HoverLime : Signal,0,true,442);
+    Text(FString::Printf(TEXT("Core %+d   /   Memory %+d MHz   /   %d%% power   /   Retest"),
+        Profile40.Tune.ClockOffsetMHz(),Profile40.Tune.MemClockOffsetMHz(),Profile40.Tune.PowerLimitPct),
+        477,83,15,ReadoutWhite,0,false,442);
+}
+else if(Trace && !Live && CanRun && !(Run.Tune==ActiveTuning))
+{
+    Text(TEXT("Tuning edited   /   Space to test"),462,56,17,WarnAmber,0,true,469);
+    Text(TEXT("The last measured result remains on record."),462,82,16,ReadoutWhite,0,false,469);
+}
+else if (CompareTrace && Complete)
 {
     const auto LastReading=Run.Sample(1.f).Reading;
     const auto PinReading=Baseline.Sample(1.f).Reading;
@@ -117,9 +151,19 @@ if(CompareTrace && Complete)
 else if(Complete)
 {
     Text(FString::Printf(TEXT("%+d pts vs target    /    %s"),Run.Score-Run.Target,
-        Run.Passed ? *FString::Printf(TEXT("Workmanship +$%d at pickup"),Run.Premium) :
+        Run.Passed ? *FString::Printf(TEXT("Awards +$%d at pickup"),Run.Premium) :
         TEXT("Retest needed")),462,70,16,ReadoutWhite,0,true,470);
 }
+
+else if(Trace)
+{
+    const auto Temps40=Run.Sample(P);
+    Text(FString::Printf(TEXT("GPU %.1f \u00B0C    /    VRAM %.1f \u00B0C"),Temps40.Reading.Celsius,Temps40.Metrics.VramTempC),
+        462,69,18,Temps40.Metrics.VramOverheat ? WarnAmber : ReadoutWhite,0,true,470);
+}
+else
+    Text(ActiveTuning.IsStock() ? TEXT("Factory settings   /   Run for a baseline") : TEXT("Custom settings   /   R restores stock"),
+        462,69,17,ReadoutWhite,0,true,470);
 
 // 7 telemetry channels (4 bold primary stat tiles + 3 compact secondary selector pills)
 using FReading=Vectra::FBenchReading;
@@ -537,7 +581,8 @@ else
     const bool InspectHot=Over(PX+106.f,PY+Pad,252.f,32.f);
     Round(PX+106.f,PY+Pad,252.f,32.f,5.f,InspectHot ? Swatch(0x232B34) : GlassWell);
     const float InsKW=KeyPill(TEXT("I"),PX+114.f,PY+Pad+5.f,21.f,false,InspectHot);
-    if ((Click && InspectHot) || Pressed(EKeys::I)) { bInspectSilicon=!bInspectSilicon; Cue(Vectra::UiAdjust); }
+    if ((Click && InspectHot) || Pressed(EKeys::I)) { bInspectSilicon=!bInspectSilicon; Cue(Vectra::UiAdjust);
+        if(bInspectSilicon) ShowToast(TEXT("Each die has its own clock headroom. A higher grade tolerates more boost."),4.f); }
     if (bInspectSilicon)
     {
         const TCHAR* Tier=SQ>=1.08f ? TEXT("GOLDEN") : SQ>=0.98f ? TEXT("STANDARD") : TEXT("BELOW AVG");
@@ -545,15 +590,15 @@ else
         MicroLabel(FString::Printf(TEXT("DIE %.2fX  %s"),SQ,Tier),PX+122.f+InsKW,PY+Pad+10.f,SqCol,0.f,11.5f);
     }
     else
-        MicroLabel(TEXT("SILICON LOTTERY"),PX+122.f+InsKW,PY+Pad+10.f,GlassMicro,0.f,11.5f);
+        MicroLabel(TEXT("DIE QUALITY"),PX+122.f+InsKW,PY+Pad+10.f,GlassMicro,0.f,11.5f);
 
     bool TuneChanged=false;
     const auto LivePeak=Vectra::ReadBenchmarkTuned(Spec,1.f,ActiveTuning,SQ,TuneCfg,ActiveDef);
     const FLinearColor RiskCol=LivePeak.Metrics.FailReason==Vectra::EBenchFailReason::ScorchedVRM ? FaultRed :
-        LivePeak.Metrics.PowerUnstable ? FaultRed :
+        (LivePeak.Metrics.PowerUnstable || LivePeak.Metrics.ClockUnstable || LivePeak.Metrics.FailReason!=Vectra::EBenchFailReason::None) ? FaultRed :
         LivePeak.Metrics.ThermalThrottle ? WarnAmber : Signal;
     const TCHAR* RiskText=LivePeak.Metrics.FailReason==Vectra::EBenchFailReason::ScorchedVRM ? TEXT("VRM DANGER") :
-        LivePeak.Metrics.PowerUnstable ? TEXT("UNSTABLE") :
+        (LivePeak.Metrics.PowerUnstable || LivePeak.Metrics.ClockUnstable || LivePeak.Metrics.FailReason!=Vectra::EBenchFailReason::None) ? TEXT("UNSTABLE") :
         LivePeak.Metrics.ThermalThrottle ? TEXT("THROTTLE") : TEXT("STABLE");
     Round(PX+372.f,PY+Pad,278.f,32.f,5.f,GlassWell);
     MicroLabel(FounderProfile.Story==0 ? FString::Printf(TEXT("EST %s PTS  \u2022  %s"),*Digits(LivePeak.Metrics.TunedScore),RiskText) : FString(RiskText),
@@ -564,7 +609,7 @@ else
     const bool PasteHot=Over(PX+664.f,PY+Pad,110.f,32.f);
     Round(PX+664.f,PY+Pad,110.f,32.f,5.f,(FixedMetal || PremiumCompound || ActiveTuning.Cooling) ? Signal : (PasteHot ? Swatch(0x232B34) : GlassWell));
     MicroLabel(FixedMetal ? TEXT("LIQUID METAL") : (PremiumCompound || ActiveTuning.Cooling) ? TEXT("HI-FLOW") : TEXT("STD PASTE"),PX+719.f,PY+Pad+10.f,(FixedMetal || PremiumCompound || ActiveTuning.Cooling) ? GlassBase : ReadoutWhite,.5f,11.5f);
-    if (Click && PasteHot && HostTune) ShowToast(TEXT("Compound is fitted on the mat. Choose the kit in Foundry before checkout."),3.f);
+    if (Click && PasteHot && HostTune) ShowToast(TEXT("Fitted compound. Choose paste or liquid metal in Foundry / Blueprint / Contact before checkout."),3.f);
 
     const bool ResetHot=HostTune && Over(PX+786.f,PY+Pad,118.f,32.f);
     const bool ShowReset=!ActiveTuning.IsStock();
@@ -699,7 +744,8 @@ Box(80,746,1440,1,GlassSpec.CopyWithNewOpacity(0.85f));
 const bool BenchHot=Over(104,776,220,48);
 const auto Symptom37=Failed && Trace ? Run.Sample(1.f).Metrics.Symptom : Vectra::EBenchSymptom::None;
 const bool HighlightBench=bShortedState || bScorchedState || Symptom37==Vectra::EBenchSymptom::ProcessorContact ||
-    Symptom37==Vectra::EBenchSymptom::MemoryContact || Symptom37==Vectra::EBenchSymptom::MemoryHeat ||
+    Symptom37==Vectra::EBenchSymptom::MemoryContact ||
+    (Symptom37==Vectra::EBenchSymptom::MemoryHeat && Vectra::FRunBook37::CheckPads40(Run)) ||
     Symptom37==Vectra::EBenchSymptom::CoolerContact || Symptom37==Vectra::EBenchSymptom::Spill;
 const bool TurnPaid37=Hairpin && (PersonalRecords.ChallengeFlags&(1u<<1));
 const FString TurnGoal37=!Hairpin ? FString() : TurnPaid37 ? FString(TEXT("Hairpin bonus already paid. Retests pay no extra.")) :
@@ -720,8 +766,13 @@ if(Live)
 }
 else if(Failed || VrmScorched)
 {
-    Text(BenchFailDetail.IsEmpty() ? FString(TEXT("Power fault  /  Remove cooler for service")) : BenchFailDetail,
-         354,768,23,FaultRed,0,true,650);
+    const bool GuideHot46=Over(872,780,148,40);
+    if(Pressed(EKeys::L) || (GuideHot46 && Click)) { bRelayGuide46=!bRelayGuide46; Cue(Vectra::UiInstrument); }
+    Round(872,780,148,40,6,GuideHot46 ? Swatch(0x222A33) : GlassWell);
+    Text(bRelayGuide46 ? TEXT("L  Hide help") : TEXT("L  Get help"),946,791,15,GuideHot46 ? HoverLime : ReadoutWhite,.5f,true,138);
+    const FString Sensor46=BenchFailDetail.IsEmpty() ? FString(TEXT("Power rail offline")) : BenchFailDetail;
+    Text(bRelayGuide46 && !BenchAdvice46.IsEmpty() ? BenchAdvice46 : Sensor46,
+         354,768,23,FaultRed,0,true,505);
     FString Tip37=TEXT("Return to the bench to inspect the card.");
     if (HighlightBench)
     {
@@ -729,11 +780,15 @@ else if(Failed || VrmScorched)
         Tip37=TEXT("At the mat   /   ")+Keys37.BenchLabel(EKeys::U)+TEXT("  Unplug, unscrew and lift the cooler   /   ")+
               Keys37.BenchLabel(EKeys::H)+TEXT("  Optional guide");
     }
+    else if(Symptom37==Vectra::EBenchSymptom::MemoryHeat)
+        Tip37=!Run.Tune.IsStock() ? TEXT("R for stock, then Space to retest. D opens the thermal map.") :
+            TEXT("Check fan response in D. Try a faster curve or lower the power limit.");
     else if (Symptom37==Vectra::EBenchSymptom::ClockLimit)
         Tip37=TEXT("Try R for stock tuning, then Space to retest. No disassembly needed.");
     else if (Symptom37==Vectra::EBenchSymptom::CoreHeat)
         Tip37=TEXT("Try a faster fan curve or lower the power limit, then retest.");
-    Text(Tip37,354,807,16,ReadoutWhite,0,false,650);
+    Text(bRelayGuide46 ? Tip37 : FString(TEXT("D  Instruments    /    Review the trace before you retest.")),
+        354,807,16,ReadoutWhite,0,false,505);
 }
 else if(!Complete)
 {
@@ -745,18 +800,60 @@ else if(!Complete)
 else
 {
     const auto EndReading=Run.Sample(1.f).Reading;
-    const FString Verdict=Run.Passed ?
+    const auto Changes40=Runs37.AwardChange40(Better40 ? Best40 : Runs37.Previous);
+    const bool CompareLast40=!Better40 && Changes40.Before!=Changes40.After;
+    const FString Verdict=Better40 ?
+        FString::Printf(TEXT("$%d net   /   -$%d vs best stable"),Run.Net,Best40.Net-Run.Net) :
+        CompareLast40 ? FString::Printf(TEXT("$%d net   /   %s$%d vs last test"),Run.Net,
+            Changes40.Delta()<0 ? TEXT("-") : TEXT("+"),FMath::Abs(Changes40.Delta())) : Run.Passed ?
         (Run.Challenge>0 ? Money(Run.Challenge)+TEXT(" paid now   \u2022   ") : FString(TEXT("PASS   /   ")))+
         Money(Run.Net)+TEXT(" net at pickup") :
         TEXT("BELOW SPEC   /   Target ")+Digits(Run.Target)+TEXT(" pts");
-    Text(Verdict,346,756,21,Run.Passed ? Signal : WarnAmber,0,true,509);
+    const FString ExtraPaid40=(Better40 || CompareLast40) && Run.Challenge ?
+        TEXT("   /   ")+Money(Run.Challenge)+TEXT(" paid now") : FString();
+    Text(Verdict+ExtraPaid40,346,756,21,Run.Passed && !Better40 && !Throttle40 && Changes40.Delta()>=0 ? Signal : WarnAmber,0,true,509);
+    // At most four labels per line. The pin button starts at x872.
+    FString BuildDelta40,TestDelta40;
+    if(Better40 || CompareLast40)
+    {
+        Changes40.Each([&](int Bit,const char* Label40,int Shift40)
+        {
+            FString& Row40=(Bit&Vectra::Craft::Prep) ? BuildDelta40 : TestDelta40;
+            if(!Row40.IsEmpty()) Row40+=TEXT("   ");
+            Row40+=FString::Printf(TEXT("%s %s$%d"),ANSI_TO_TCHAR(Label40),Shift40>0 ? TEXT("+") : TEXT("-"),FMath::Abs(Shift40));
+        });
+    }
     const FString TurnReading=FString::Printf(TEXT("Turn %.1f FPS   /   Peak %.1f W"),Run.Hairpin,Run.PeakWatts);
-    const FString Thermals=FString::Printf(TEXT("%.1f \u00B0C   /   %.0f RPM"),EndReading.Celsius,EndReading.FanRPM);
-    Text(Hairpin ? TurnReading+TEXT("   /   ")+Thermals : Thermals+TEXT("   /   ")+
-        FString::Printf(TEXT("Peak %.1f W"),Run.PeakWatts),346,789,16,ReadoutWhite,0,false,514);
-    Text(Hairpin && !Run.Challenge ? TurnGoal37 :
+    const FString Thermals=FString::Printf(TEXT("GPU %.1f   VRAM %.1f \u00B0C"),EndReading.Celsius,Run.Sample(1.f).Metrics.VramTempC);
+    if(!BuildDelta40.IsEmpty())
+        Text(BuildDelta40,346,TestDelta40.IsEmpty() ? 789 : 779,16,ReadoutWhite,0,false,514);
+    if(!TestDelta40.IsEmpty())
+        Text(TestDelta40,346,BuildDelta40.IsEmpty() ? 789 : 798,16,ReadoutWhite,0,false,514);
+    if(BuildDelta40.IsEmpty() && TestDelta40.IsEmpty())
+        Text(Hairpin ? TurnReading+TEXT("   /   ")+Thermals :
+        FString::Printf(TEXT("GPU %.1f \u00B0C    VRAM %.1f \u00B0C    %.0f RPM    %.1f W"),
+            EndReading.Celsius,Run.Sample(1.f).Metrics.VramTempC,EndReading.FanRPM,Run.PeakWatts),
+        346,789,16,ReadoutWhite,0,false,514);
+    const char* Repair40=Changes40.Repair();
+    const FString Recovery40=Repair40 ? FString(ANSI_TO_TCHAR(Repair40)) :
+        Offer40 ? FString(Throttle40 ? TEXT("Throttled. V loads best tuning. Space tests it.") :
+            TEXT("V loads best tuning. Space tests it for payout.")) :
+        Best40.Tune==ActiveTuning ? FString(TEXT("Best tuning loaded. Space tests it for payout.")) :
+        FString(TEXT("The latest pass sets your payout. Retest to replace it."));
+    Text(Better40 || (CompareLast40 && Repair40) ? Recovery40 :
+        Throttle40 ? TEXT("Throttling costs stability and load bonuses. Try stock.") :
+        Run.Passed && Spec.MemoryGB<8 ? FString::Printf(TEXT("$%d base + $%d craft. Load awards start at 8 GB."),Run.Net-Run.Premium,Run.Premium) :
+        Hairpin && !Run.Challenge ? TurnGoal37 :
         Run.Passed ? TEXT("Stand up, then lift the card at the mat.") : TEXT("Adjust tuning or inspect your build."),
         346,818,16,GlassMicro,0,false,514);
+    if(Run.Passed)
+    {
+        const char* Reason46=Vectra::FRunBook37::StabilityBlock46(Run.Defects,true,Runs37.Marks40,true,
+            static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40));
+        Text(Certified46 ? FString::Printf(TEXT("Stability +$%d included   /   Relay attaches this result automatically."),Vectra::Craft::Value(Vectra::Craft::Stable)) :
+            FString::Printf(TEXT("Score accepted   /   No stability award   /   %s"),Reason46 ? UTF8_TO_TCHAR(Reason46) : TEXT("Retest to certify")),
+            346,837,14,Certified46 ? Signal : WarnAmber,0,true,689);
+    }
     if (!Pinned)
     {
         const bool PinHot=Over(872,780,148,40);

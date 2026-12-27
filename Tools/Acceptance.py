@@ -128,6 +128,19 @@ def verify_capture(profile, log, lines):
     return lines[1] == "100 FPS average target met", lines[2:5]
 
 
+def verify_markers(log, marker, stage):
+    # Manual mat playback finishes inside a restore. Its ordered motion
+    # evidence is validated separately by Workflow.verify_pointer46.
+    passes = re.findall(r"VECTRA_(\w+)_PASS", log)
+    if stage == "mat" and marker == "RESUME38" and "QA38 manual46 " in log:
+        require(passes == ["MANUAL46", marker] and
+                "LogTemp: Display: VECTRA_MANUAL46_PASS\n" in log and
+                log.rindex("QA38 manual46 ") < log.index("VECTRA_MANUAL46_PASS"),
+                "incomplete or out-of-order manual restore")
+    else:
+        require(passes == [marker], "wrong or repeated UE pass")
+
+
 def verify(directory, filename, size, monitor=False, stage=None):
     require(re.fullmatch(r"[\w.-]+\.txt", filename), "expected a plain .txt filename")
     summary = directory / filename
@@ -176,8 +189,8 @@ def verify(directory, filename, size, monitor=False, stage=None):
         require(single(log, r'r\.VSync = "([^"]+)"', "VSync") == "0", "VSync enabled")
     require(not re.search(r"Fatal error|Ensure condition failed|: Error:|VECTRA_\w+_FAIL", log),
             "UE reported an error")
-    require(single(log, r"VECTRA_(\w+)_PASS", "UE pass") == marker and
-            f"LogTemp: Display: VECTRA_{marker}_PASS\n" in log and
+    verify_markers(log, marker, stage)
+    require(f"LogTemp: Display: VECTRA_{marker}_PASS\n" in log and
             re.search(r"Log file closed, [^\n]+$", log), "wrong or incomplete UE run")
     before, after = log.split(f"LogTemp: Display: VECTRA_{marker}_PASS")
     require("POWER37 " not in after and "Capture Ended" not in after, "premature UE pass")

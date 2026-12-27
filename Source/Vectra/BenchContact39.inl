@@ -27,15 +27,18 @@ if(HandsOn && !GuestMat() && Step>0 && (!bToolHeld || (Step==2 && !ToolDown && !
     // Only mark dry spots between strokes. Exposed liquid metal gets priority.
     const auto& Film39=AssemblyDefects[Design];
     if(Step==2 && !ToolDown && !bAlcoholEraser && !Film39.bLiquidMetalShort &&
-       Film39.ThermalPasteCoverage>.08f && Film39.ThermalPasteCoverage<.90f &&
+       Film39.ThermalPasteCoverage>.005f && Film39.ThermalPasteCoverage<.9999f &&
        PasteMask[Design].Num()==PasteCanvasRes*PasteCanvasRes)
     {
-        for(int32 V=54;V<=201;V+=21)
-        for(int32 U=54;U<=201;U+=21)
+        // Include the real perimeter and all four corners. Sampling only
+        // centres left a dry edge invisible when the meter rounded to 99%.
+        for(int32 Row40=0;Row40<=9;++Row40)
+        for(int32 Col40=0;Col40<=9;++Col40)
         {
+            const int32 V=46+Row40*163/9,U=46+Col40*163/9;
             if(PasteMask[Design][V*PasteCanvasRes+U]>=48) continue;
             const auto Dry39=FilmPoint(FVector2D(U+.5,V+.5)/double(PasteCanvasRes));
-            Round(Dry39.X-1.65,Dry39.Y-1.65,3.3f,3.3f,1.65f,WarnAmber.CopyWithNewOpacity(.82f));
+            Round(Dry39.X-1.85,Dry39.Y-1.85,3.7f,3.7f,1.85f,WarnAmber.CopyWithNewOpacity(.88f));
         }
     }
 }
