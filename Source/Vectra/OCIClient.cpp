@@ -468,7 +468,7 @@ void FOCIClient::DownloadAndAcknowledge(const FString& Ticket,const FString& Che
             Acknowledgement->SetStringField(TEXT("sha256"),Checksum);
             Acknowledgement->SetBoolField(TEXT("persisted"),true);
             Self->Request(TEXT("POST"),TEXT("/api/sessions/")+Self->SessionId+TEXT("/exit/ack"),
-                          Json(Acknowledgement),
+                          FOCIClient::Json(Acknowledgement),
                           {{TEXT("Authorization"),TEXT("Bearer ")+Self->Token},
                            {TEXT("Content-Type"),TEXT("application/json")}},
                 [Self](bool Accepted,int32 StatusCode,const TArray<uint8>&,
