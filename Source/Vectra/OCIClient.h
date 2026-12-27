@@ -10,10 +10,12 @@ public:
     using FReply = TFunction<void(bool,const FString&)>;
     using FJoinReply = TFunction<void(bool,const FString&,const TArray<uint8>&)>;
     using FSaveLocal = TFunction<bool(const TArray<uint8>&)>;
-    using FClaimReply = TFunction<void(bool)>;
+    using FClaimReply = TFunction<void(bool,const FString&)>;
 
     FString Status = TEXT("Offline");
     FString InviteCode;
+    FString PlayerName = TEXT("Player");
+    TMap<FString,FString> ResourceOwners;
     FString SessionId;
     FString PlayerId;
     FString BaseUrl;
@@ -36,6 +38,8 @@ public:
     void ClaimResource(const FString& Resource, FClaimReply Callback);
     void ReleaseResource(const FString& Resource);
     void UpdateObject(const FString& Resource, int32 ExpectedRevision, const TSharedPtr<FJsonObject>& State);
+    void CommitAndRelease(const FString& Resource, int32 ExpectedRevision, const TSharedPtr<FJsonObject>& State);
+    FString OccupantName(const FString& Resource) const;
     void SendPose(const FVector& Position, float Yaw, float Pitch);
     void RenewLease(const FString& Resource);
     bool Connected() const { return Socket.IsValid() && Socket->IsConnected(); }
