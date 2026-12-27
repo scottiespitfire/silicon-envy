@@ -379,6 +379,8 @@ void AVectraLab::OfficeCamera()
 void AVectraLab::SetView(EView Next)
 {
     if (!Walker || !PlayerOwner) return;
+    if (OnlineSession.IsValid() && !OnlineSession->SessionId.IsEmpty() &&
+        !OnlineSession->Connected()) return;
     if (OnlineSession.IsValid() && OnlineSession->Connected() && !bOnlineGrantBypass)
     {
         const FString Required=Next==EView::Desk ? TEXT("computer:office") :
@@ -391,14 +393,15 @@ void AVectraLab::SetView(EView Next)
                 const EView Previous=View;
                 TWeakObjectPtr<AVectraLab> Weak(this);
                 OnlineSession->ClaimResource(Required,
-                    [Weak,Required,Next,Previous](bool Granted)
+                    [Weak,Required,Next,Previous](bool Granted,const FString& OwnerName)
                     {
                         AVectraLab* HUD=Weak.Get();
                         if (!HUD) return;
                         HUD->bOnlinePendingClaim=false;
                         if (!Granted)
                         {
-                            HUD->MenuNotice=TEXT("Station occupied by another player.");
+                            HUD->MenuNotice=OwnerName.IsEmpty() ? TEXT("Station unavailable") :
+                                OwnerName+TEXT(" is currently using this.");
                             return;
                         }
                         HUD->OnlineLeases.Add(Required);
@@ -415,14 +418,10 @@ void AVectraLab::SetView(EView Next)
             }
             return; // No camera movement/entry animation until server grants lease.
         }
-        for (auto It=OnlineLeases.CreateIterator();It;++It)
-        {
-            if (*It!=Required)
-            {
-                OnlineSession->ReleaseResource(*It);
-                It.RemoveCurrent();
-            }
-        }
+        TArray<FString> ToCommit;
+        for (const FString& Resource:OnlineLeases)
+            if (Resource!=Required) ToCommit.Add(Resource);
+        for (const FString& Resource:ToCommit) CommitOnlineLease(Resource);
     }
     bOnSofa=false;
     Entertainment.Console.Close();
