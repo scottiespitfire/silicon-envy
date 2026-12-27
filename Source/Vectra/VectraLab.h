@@ -291,6 +291,7 @@ private:
     FString OnlineDeferredResource;
     void HandleOnlineEvent(const TSharedPtr<class FJsonObject>& Event);
     void TickOnline();
+    void CommitOnlineLease(const FString& Resource);
 
     bool bSettings = false;
     bool bSettingsKeys = false;
