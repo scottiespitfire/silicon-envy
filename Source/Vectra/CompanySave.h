@@ -215,6 +215,9 @@ namespace Vectra
 
     // Fixed-size, validated live view. Never reads or writes a guest slot.
     bool EncodeVisit(FCompanySave Value,TArray<uint8>& Bytes);
+    // Versioned full state for the opt-in OCI session; unlike visit views, retains albums.
+    bool EncodeSessionSave(FCompanySave Value,TArray<uint8>& Bytes);
+    bool DecodeSessionSave(const TArray<uint8>& Bytes,FCompanySave& Out);
     bool DecodeVisit(const TArray<uint8>& Bytes,FCompanySave& Out);
     enum class ESaveStatus { Empty, Valid, Recovered, Invalid };
 
