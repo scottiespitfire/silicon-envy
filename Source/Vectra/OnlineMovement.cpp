@@ -158,8 +158,13 @@ void AVectraLab::CommitOnlineLease(const FString& Resource)
 
 void AVectraLab::TickOnline()
 {
-    if (!OnlineSession.IsValid() || !OnlineSession->Connected() ||
-        !Walker || !PlayerOwner || !GetWorld() || !Office) return;
+    if (!OnlineSession.IsValid()) return;
+    if (!OnlineSession->Connected())
+    {
+        OnlineSession->Reconnect();
+        return; // Fail closed: no gameplay interactions while offline.
+    }
+    if (!Walker || !PlayerOwner || !GetWorld() || !Office) return;
     if (!bTitle && !bSettings)
     {
         const FRotator Facing=PlayerOwner->GetControlRotation();
