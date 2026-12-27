@@ -126,14 +126,24 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
         const TSharedPtr<FJsonObject>* Objects=nullptr;
         if (Event->TryGetObjectField(TEXT("objects"),Objects) && Objects && Objects->IsValid())
         {
-            for (const auto& Entry : (*Objects)->Values)
+            TArray<TPair<FString,TSharedPtr<FJsonObject>>> Ordered;
+            for (const auto& Entry:(*Objects)->Values)
+                if (Entry.Value->AsObject().IsValid())
+                    Ordered.Emplace(Entry.Key,Entry.Value->AsObject());
+            Ordered.Sort([](const auto& A,const auto& B)
             {
-                const TSharedPtr<FJsonObject> Value=Entry.Value->AsObject();
-                if (!Value.IsValid()) continue;
+                return A.Value->GetIntegerField(TEXT("session_revision")) <
+                       B.Value->GetIntegerField(TEXT("session_revision"));
+            });
+            for (const auto& Entry:Ordered)
+            {
+                const auto& Value=Entry.Value;
                 auto StateEvent=MakeShared<FJsonObject>();
                 StateEvent->SetStringField(TEXT("type"),TEXT("object_state"));
                 StateEvent->SetStringField(TEXT("resource"),Entry.Key);
                 StateEvent->SetNumberField(TEXT("revision"),Value->GetIntegerField(TEXT("revision")));
+                StateEvent->SetNumberField(TEXT("session_revision"),
+                                           Value->GetIntegerField(TEXT("session_revision")));
                 StateEvent->SetObjectField(TEXT("state"),Value->GetObjectField(TEXT("state")));
                 HandleOnlineEvent(StateEvent);
             }
