@@ -279,6 +279,11 @@ def grant(sid, token, rid, request_id):
         key = pid + ":" + request_id
         cached = session["recent_requests"].get(key)
         if cached is not None:
+            # A replay after release must never resurrect an old permission.
+            previous = session["locks"].get(rid)
+            if cached["granted"] and (previous is None or previous["owner"] != pid):
+                return {**cached, "granted": False, "used_by": previous["owner"] if previous else None,
+                        "lease_seconds": 0, "expired": True}
             return cached
         lock = session["locks"].get(rid)
         allowed = lock is None or lock["owner"] == pid
