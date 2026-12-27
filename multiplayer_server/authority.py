@@ -165,7 +165,18 @@ def cancel_upload(uid, token):
         return {"cancelled": True}
 
 
-def finish_upload(uid, token, expected_sha):
+def display_name(value, fallback):
+    name = str(value or '').strip()
+    if not name: return fallback
+    require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 _-]{0,23}', name) is not None, 'Invalid player name')
+    return name
+
+
+def player_name(session, pid):
+    return session['players'].get(pid, {}).get('name', 'Player') if pid else None
+
+
+def finish_upload(uid, token, expected_sha, name='Host'):
     with GUARD:
         get_upload(uid, token)
         source = ROOT / "uploads" / (uid + ".part")
@@ -179,7 +190,7 @@ def finish_upload(uid, token, expected_sha):
             "id": sid, "code": code_new(), "status": "running",
             "created": time.time(), "updated": time.time(),
             "host": host_id, "revision": 0, "save_sha": sha,
-            "players": {host_id: {"token_hash": token_digest(host_token), "host": True, "online": False}},
+            "players": {host_id: {"token_hash": token_digest(host_token), "host": True, "online": False, "name": display_name(name, "Host")}},
             "objects": {}, "exit_ticket": "", "exit_started": 0,
             "locks": {}, "poses": {}, "recent_requests": {},
         }
@@ -219,7 +230,7 @@ def host_only(sid, token):
     return session, pid
 
 
-def join(sid, code, ip="unknown"):
+def join(sid, code, ip="unknown", name=""):
     with GUARD:
         session = session_get(sid)
         now = time.monotonic()
@@ -233,7 +244,7 @@ def join(sid, code, ip="unknown"):
         require(len(session["players"]) < MAX_PLAYERS, "Session is full", 409)
         pid = str(uuid.uuid4())
         token = secrets.token_urlsafe(32)
-        session["players"][pid] = {"token_hash": token_digest(token), "host": False, "online": False}
+        session["players"][pid] = {"token_hash": token_digest(token), "host": False, "online": False, "name": display_name(name, "Guest " + str(len(session["players"])))}
         session["updated"] = time.time()
         persist(session)
         return {"session_id": sid, "player_id": pid, "token": token,
@@ -241,14 +252,14 @@ def join(sid, code, ip="unknown"):
                 "save_sha256": session["save_sha"]}
 
 
-def join_by_code(code, ip="unknown"):
+def join_by_code(code, ip="unknown", name=""):
     with GUARD:
         matches = [s["id"] for s in SESSIONS.values()
                    if s["status"] == "running" and
                    hmac.compare_digest(s["code"], str(code).upper())]
         # Avoid disclosing whether a particular code exists.
         require(bool(matches), "Invalid invite code", 403)
-        return join(matches[0], code, ip)
+        return join(matches[0], code, ip, name)
 
 
 def snapshot(sid, token):
@@ -259,14 +270,34 @@ def snapshot(sid, token):
                 "invite_code": session["code"], "status": session["status"],
                 "revision": session["revision"], "objects": session["objects"],
                 "locks": session["locks"], "poses": session["poses"],
+                "players": {key: {"name": p.get("name", "Player"), "online": p["online"], "host": p["host"]} for key, p in session["players"].items()},
                 "save_sha256": session["save_sha"]}
 
 
 def expire_leases(session):
+    expired = []
     now = time.monotonic()
     for rid, lock in list(session["locks"].items()):
         if lock["until"] <= now:
             session["locks"].pop(rid, None)
+            expired.append(rid)
+    return expired
+
+
+def expire_session_locks(sid):
+    with GUARD:
+        return expire_leases(session_get(sid))
+
+
+def rename(sid, token, name):
+    with GUARD:
+        session, pid = authenticate(sid, token)
+        clean = display_name(name, player_name(session, pid))
+        session["players"][pid]["name"] = clean
+        for lock in session["locks"].values():
+            if lock["owner"] == pid: lock["owner_name"] = clean
+        persist(session)
+        return {"type": "player_name", "player_id": pid, "name": clean}
 
 
 def grant(sid, token, rid, request_id):
@@ -283,14 +314,16 @@ def grant(sid, token, rid, request_id):
             previous = session["locks"].get(rid)
             if cached["granted"] and (previous is None or previous["owner"] != pid):
                 return {**cached, "granted": False, "used_by": previous["owner"] if previous else None,
+                        "owner_name": previous["owner_name"] if previous else None,
                         "lease_seconds": 0, "expired": True}
             return cached
         lock = session["locks"].get(rid)
         allowed = lock is None or lock["owner"] == pid
         if allowed:
-            session["locks"][rid] = {"owner": pid, "until": time.monotonic() + LEASE_SECONDS}
+            session["locks"][rid] = {"owner": pid, "owner_name": player_name(session, pid), "until": time.monotonic() + LEASE_SECONDS}
         result = {"type": "claim_result", "resource": rid, "request_id": request_id,
                   "granted": allowed, "used_by": pid if allowed else lock["owner"],
+                  "owner_name": player_name(session, pid) if allowed else lock["owner_name"],
                   "lease_seconds": LEASE_SECONDS if allowed else 0}
         session["recent_requests"][key] = result
         if len(session["recent_requests"]) > 1000:
