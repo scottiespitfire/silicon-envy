@@ -363,7 +363,13 @@ void FOCIClient::OpenSocket()
     });
     Socket->OnClosed().AddLambda([Weak](int32,const FString&,bool)
     {
-        if (auto Self=Weak.Pin()) Self->Status=TEXT("Disconnected");
+        if (auto Self=Weak.Pin())
+        {
+            Self->Status=TEXT("Disconnected; attempting reconnection");
+            for (auto& Entry:Self->Claims)
+                if (Entry.Value) Entry.Value(false,TEXT("Connection lost"));
+            Self->Claims.Reset();
+        }
     });
     Socket->Connect();
 }
@@ -553,6 +559,16 @@ void FOCIClient::Cancel()
     UploadSave.Reset();
     Status=TEXT("Upload cancelled; server partial data removal requested");
     if (HostDone) { FReply Done=MoveTemp(HostDone); Done(false,Status); }
+}
+
+void FOCIClient::Reconnect()
+{
+    if (SessionId.IsEmpty() || Connected()) return;
+    const double Now=FPlatformTime::Seconds();
+    if (Now<NextReconnectAt) return;
+    NextReconnectAt=Now+5.;
+    Status=TEXT("Reconnecting to multiplayer session...");
+    OpenSocket();
 }
 
 void FOCIClient::Disconnect()
