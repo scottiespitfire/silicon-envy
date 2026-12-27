@@ -33,6 +33,11 @@ void AVectraLab::OpenOnlinePanel(bool bHost)
     CloseOnlinePanel();
     if (!GEngine || !GEngine->GameViewport) return;
     if (!OnlineSession.IsValid()) OnlineSession=MakeShared<FOCIClient>();
+    TWeakObjectPtr<AVectraLab> WeakHUD(this);
+    OnlineSession->OnEvent=[WeakHUD](const TSharedPtr<FJsonObject>& Event)
+    {
+        if (AVectraLab* HUD=WeakHUD.Get()) HUD->HandleOnlineEvent(Event);
+    };
     bInviteVisible=false;
 
     TSharedPtr<SEditableTextBox> ServerInput,CodeInput;
