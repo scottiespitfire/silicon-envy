@@ -381,11 +381,11 @@ void AVectraLab::SetView(EView Next)
     if (!Walker || !PlayerOwner) return;
     if (OnlineSession.IsValid() && !OnlineSession->SessionId.IsEmpty() &&
         !OnlineSession->Connected()) return;
-    if (OnlineSession.IsValid() && OnlineSession->Connected() && !bOnlineGrantBypass)
+    if (OnlineSession.IsValid() && OnlineSession->Connected())
     {
         const FString Required=Next==EView::Desk ? TEXT("computer:office") :
             (Next==EView::Lab || Next==EView::Test) ? TEXT("bench:main") : FString();
-        if (!Required.IsEmpty() && !OnlineLeases.Contains(Required))
+        if (!bOnlineGrantBypass && !Required.IsEmpty() && !OnlineLeases.Contains(Required))
         {
             if (!bOnlinePendingClaim)
             {
