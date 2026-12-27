@@ -30,6 +30,6 @@ For an optional desktop shortcut run `.\Tools\CheckLauncher.ps1 -Sync` from Powe
 
 ## Which sounds are included?
 
-`Content/WorkshopAudio/Foley.pcm` and `Court.pcm` are the CC0 effects described in [Credits.txt](Content/WorkshopAudio/Credits.txt). The editor uses fallback sounds when the private hardware, room, craft and reward banks are absent. The 0.21.39 build and smoke were checked with only tracked files and the ten LFS assets; 0.21.46 was verified in the studio checkout. Full studio audio QA and packaging require the licensed workstation.
+`Content/WorkshopAudio/Foley.pcm` and `Court.pcm` are the CC0 effects described in [Credits.txt](Content/WorkshopAudio/Credits.txt). The editor uses fallback sounds when the private hardware, room, craft and reward banks are absent. The 0.21.39 build and smoke were checked with only tracked files and the ten LFS assets; 0.21.46 also passed an isolated Windows release build, using the approved game-only audio banks. The standalone EXE is available on the [v0.21.46 release page](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.46). Full studio audio QA and packaging require the licensed workstation.
 
 Leave `Rooms.pcm`, `Hardware.pcm`, `Craft.pcm`, `Rewards.pcm`, MGW sources, license documents, purchase receipts and raw auditions off GitHub. Do not bypass the Windows Game packaging check. See [hardware staging](Design/HardwareStaging.md) and [audio production](Design/AudioProduction.md).

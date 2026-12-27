@@ -6,7 +6,7 @@ Order parts, assemble GPUs by hand, diagnose faults, tune and benchmark cards, a
 
 ## Play on Windows
 
-[Download SiliconEnvy.exe](https://github.com/scottiespitfire/silicon-envy/releases/latest/download/SiliconEnvy.exe) · [Release notes and checksum](https://github.com/scottiespitfire/silicon-envy/releases/latest)
+[Download SiliconEnvy.exe](https://github.com/scottiespitfire/silicon-envy/releases/latest/download/SiliconEnvy.exe) ┬╖ [Release notes and checksum](https://github.com/scottiespitfire/silicon-envy/releases/latest)
 
 Open the EXE and choose **Play**. The first launch unpacks the game. Keep the EXE and open it again to play or check for a newer Windows build. You can play offline. Updates open on GitHub for you to download.
 
@@ -20,7 +20,7 @@ This unsigned solo playtest is for 64-bit Windows with DirectX 12. You don't nee
 - Quote builds for different buyers, see their installations and earn repeat business.
 - Cook, play basketball, take photos and care for plants.
 
-The current source checkpoint is **0.21.46 — Player Agency & Immersion** on Unreal Engine 5.9. The downloadable Windows playtest is still **0.21.39**. Co-op is on hold.
+The current source checkpoint is **0.21.46 ΓÇö Player Agency & Immersion** on Unreal Engine 5.9. The downloadable Windows playtest is still **0.21.39**. Co-op is on hold.
 
 ## Development
 

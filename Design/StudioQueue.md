@@ -1,6 +1,6 @@
 # 0.21.46 | Player Agency & Immersion | solo source checkpoint
 
-This source update includes 0.21.40 through 0.21.46. The downloadable Windows playtest remains v0.21.39. Co-op and Android development are on hold.
+This source update includes 0.21.40 through 0.21.46. The [standalone Windows playtest v0.21.46](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.46) is available. Co-op and Android development are on hold.
 
 ## Changes
 - Manual stencil and chip heating, independent defects and repairs, optional assisted assembly.
@@ -9,7 +9,7 @@ This source update includes 0.21.40 through 0.21.46. The downloadable Windows pl
 - Corrected valuation and profit calculations, apartment interactions and room audio controls.
 
 ## Verification
-The director reports the local UE 5.9 build passed 34 native suites, 35 Python tests, 57 gameplay checks at each of 1080p and 4K, 23 save/restore scenarios, manual damage/repair and audio checks. Native 4K Quality averaged 97.2 FPS with 61.0 FPS 1% low. Hands-on feedback and the 100 FPS target remain open. No packaged 0.21.46 release or independent clean-checkout validation is claimed.
+The director reports the local UE 5.9 build passed 34 native suites, 35 Python tests, 57 gameplay checks at each of 1080p and 4K, 23 save/restore scenarios, manual damage/repair and audio checks. Native 4K Quality averaged 97.2 FPS with 61.0 FPS 1% low. Hands-on feedback and the 100 FPS target remain open. A separate Windows-only source checkout with the approved in-game audio banks passed the editor build and smoke, Win64 build/cook/stage, launcher startup/cache/update self-test, packaged starter delivery and audio checks. The packaged EXE is 512,695,808 bytes, SHA-256 0c2c8551c7e8f420c9a88f0dc1e9054de9764e655c506d9e23406e6a6e45dc52.
 
 Use [Windows setup](../REPOSITORY.md), [architecture](Architecture.md) and [acceptance routes](Acceptance.md) for contributor work. Keep licensed media, personal saves and private playtest material local. Coordinate changes to shared state and saves; the separate co-op draft is not part of this milestone.
 
@@ -34,7 +34,7 @@ Start with a new company. Build Eli's 4 GB card, test it and ship exactly once. 
 ## Player route and ownership
 
 - Player Research and Blender. Print solder, seat components, check peak joint heat, fit pads or apply compound first, lift a pad to correct it, finish the cooler and seat both leads where required. Tool registration, held and seated pad dimensions, rework feedback, heat bands, gap indicators, latch travel and stroke audio share the desk state. Ambiguous or occupied pad targets must never fill a neighbor. BenchTools.py and the baked BenchToolGeometry.inl carry the new pad, film and jaws. The older editable .blend remains intact.
-- Player Experience, bench UI and Engineering. At Relay use D for instruments, 1ΓÇô4 for thermal estimates, bank patterns, extended stress and fan/voltage controls. Scans pause in settings and never certify the card or pay a bonus. Use a scored lap, H for history, C for channels and P to replay the comparison. Preserve measured faults across changes. A zero-bank card must stop safely.
+- Player Experience, bench UI and Engineering. At Relay use D for instruments, 1╬ô├ç├┤4 for thermal estimates, bank patterns, extended stress and fan/voltage controls. Scans pause in settings and never certify the card or pay a bonus. Use a scored lap, H for history, C for channels and P to replay the comparison. Preserve measured faults across changes. A zero-bank card must stop safely.
 - Story and Progression. Foundry quotes for budget, competitive, creator, home theater, enthusiast and resale builds. Check the preferred spec, review, reputation, repeat and referral limits against the shipped card. A buyer advantage increases quote room without crediting cash twice.
 - Art Direction and Delivery Art. Customer photos use eight original Blender scenes, three cooling configurations and stripe masks. Fit the whole photo into the apartment frame. Verify the reduced single-fan card and wider triple layouts.
 - Director. Integrate save schema 37, tests, assembly and reward hooks. P in a customer approval opens their installation. Foundry > Collection also opens the album with B. W hangs a photo and certificate after the art carton is unpacked. R spends a research point on a relevant branch. Persist a wall award across reload, even if the image resource is unavailable. Preserve personal photos. Use the existing ElevenLabs reward bank.
