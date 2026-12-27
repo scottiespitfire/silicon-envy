@@ -83,6 +83,11 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(Existing.Work.Founder==FFounderProfile{} &&
                 FFileHelper::LoadFileToArray(Legacy33,*InboundPath) &&
                 Legacy33.Num()>FWorkshopProgress::V34Bytes+16 && Legacy33[4]==FCompanySave::FileVersion);
+            Legacy33.SetNum(Legacy33.Num()-FWorkshopProgress::V37Bytes);
+            Legacy33[4]=36;
+            RefreshCrc(Legacy33);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy33,*InboundPath) &&
+                Expect(Delivery,ESaveStatus::Valid,Existing));
             Legacy33.SetNum(Legacy33.Num()-FWorkshopProgress::V36Bytes);
             Legacy33[4]=35;
             RefreshCrc(Legacy33);
@@ -119,8 +124,8 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(SaveCompany(Delivery,Inside,&Arriving) &&
                 Expect(Delivery,ESaveStatus::Valid,Inside) && !SaveCompany(Delivery,Existing,&Arriving) &&
                 FFileHelper::LoadFileToArray(Entered,*InboundPath) &&
-                Entered.Num()==Legacy33.Num()+FWorkshopProgress::V34Bytes+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes && Entered[4]==36);
-            const int32 ProfileAt=Entered.Num()-4-FWorkshopProgress::V36Bytes-FWorkshopProgress::V34Bytes-FWorkshopProgress::V35Bytes;
+                Entered.Num()==Legacy33.Num()+FWorkshopProgress::V34Bytes+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes+FWorkshopProgress::V37Bytes && Entered[4]==FCompanySave::FileVersion);
+            const int32 ProfileAt=Entered.Num()-4-FWorkshopProgress::V36Bytes-FWorkshopProgress::V37Bytes-FWorkshopProgress::V34Bytes-FWorkshopProgress::V35Bytes;
             const int32 ChoicesAt=ProfileAt+21;
             const uint8 ExpectedChoices[]={5,4,3,2,1,2,1,1};
             VECTRA_SAVE_REQUIRE(!FMemory::Memcmp(Entered.GetData()+ProfileAt,Inside.Work.Founder.Name,21) &&
@@ -450,9 +455,9 @@ namespace Vectra
         static_assert(FWorkshopProgress::V31Bytes==18);
         static_assert(FWorkshopProgress::V32Bytes==5 && FWorkshopProgress::V33Bytes==344);
         static_assert(FWorkshopProgress::V34Bytes==29);
-        static_assert(FWorkshopProgress::HomeBytes==25+84+12+61+55+49+24+4+26+16+96+34+9+906+24+2+14+131+1+9+BoardCount+1+12+1+34+18+5+344+29+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes);
+        static_assert(FWorkshopProgress::HomeBytes==25+84+12+61+55+49+24+4+26+16+96+34+9+906+24+2+14+131+1+9+BoardCount+1+12+1+34+18+5+344+29+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes+FWorkshopProgress::V37Bytes);
         // Build all legacy cuts from the end of the latest payload.
-        constexpr int32 AfterCraft=FWorkshopProgress::V33Bytes+FWorkshopProgress::V34Bytes+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes;
+        constexpr int32 AfterCraft=FWorkshopProgress::V33Bytes+FWorkshopProgress::V34Bytes+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes+FWorkshopProgress::V37Bytes;
         constexpr int32 AfterPizzaPose=FWorkshopProgress::V32Bytes+AfterCraft;
         constexpr int32 AfterMastery=FWorkshopProgress::V31Bytes+AfterPizzaPose;
         constexpr int32 AfterInstruments=FWorkshopProgress::V30Bytes+AfterMastery;

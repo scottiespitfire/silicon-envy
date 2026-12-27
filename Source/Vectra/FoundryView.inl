@@ -6,10 +6,7 @@ const bool Frozen=Purchased || Paid;
 const TCHAR* Tabs33[]={TEXT("Buyers"),TEXT("Blueprint"),TEXT("Research"),TEXT("Collection")};
 const FKey TabKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four};
 const auto Client33=[&](int32 JobId,int32 Who)->FString {
-    if(Who==1) return TEXT("Jae Park");
-    if(Who==2) return TEXT("Sam Rivera");
-    if(JobId>=Sim.JobCount()-Vectra::BoardCount) return TEXT("Northline");
-    return JobId ? TEXT("Nora") : TEXT("Eli");
+    return FString(UTF8_TO_TCHAR(Sim.BuyerName(JobId,Who)));
 };
 const auto Pick33=[&](float X,float Y,float W,float H,const FString& Label,bool On,bool Enabled=true)->bool {
     const bool Hot=Enabled && Over(X,Y,W,H);
@@ -37,7 +34,7 @@ for(int32 N=0;N<4;++N)
     }
 }
 Box(116,131,1368,1,Rule);
-const int32 Rows33=VenturePage==0 ? 3 : VenturePage==1 ? 7 : VenturePage==2 ? 10 : FMath::Max(1,Finished);
+const int32 Rows33=VenturePage==0 ? Vectra::FEdition::BuyerCount(JobNo) : VenturePage==1 ? 7 : VenturePage==2 ? 10 : FMath::Max(1,Finished);
 VentureRow=FMath::Clamp(VentureRow,0,Rows33-1);
 if(Pressed(EKeys::Up) || Pressed(EKeys::Down)) {
     VentureRow=(VentureRow+Rows33+(Pressed(EKeys::Up)?-1:1))%Rows33;
@@ -48,7 +45,7 @@ const auto Overview33=[&](){
     Round(1090,164,395,547,8,Panel);
     Text(TEXT("GEN ")+Digits(Ledger.Generation)+TEXT("   /   ")+GB(Sim.Capacity(JobNo)),1120,193,20,Signal,0,true);
     Text(CurrentModel,1120,235,34,White,0,true,335);
-    const TCHAR* Metrics33[]={TEXT("Buyer"),TEXT("Agreed price"),TEXT("Parts"),TEXT("Certified bonus")};
+    const TCHAR* Metrics33[]={TEXT("Buyer"),Frozen ? TEXT("Agreed price") : TEXT("Base quote"),TEXT("Parts"),TEXT("Certified bonus")};
     const FString Values33[]={DeskBuyer,Money(Sim.PriceFor(JobNo)),Money(Sim.PartsCost()),Money(Sim.CraftPremium(JobNo))};
     for(int32 I=0;I<4;++I) {
         Text(Metrics33[I],1120,309+I*47,20,MutedUI);
@@ -57,6 +54,27 @@ const auto Overview33=[&](){
     Box(1120,509,334,1,Rule);
     Text(Paid ? TEXT("Earned margin") : TEXT("Projected margin"),1120,538,21,BodyText);
     Text(Money(Sim.DealNet(JobNo)),1454,530,32,Signal,1,true,115);
+    const bool Reviewed39=Sim.HasResult() || Paid;
+    FString Terms39;
+    if(Reviewed39)
+    {
+        Terms39=Digits(Sim.RatingFor(JobNo))+(Sim.AtDestination() ? TEXT("/5 review") : TEXT("/5 estimate"));
+        if(Draft.Buyer==1 && Sim.CustomerScore(JobNo)>0)
+            Terms39+=FString::Printf(TEXT("  ~%.0f FPS / %.1f ms"),Sim.CustomerScore(JobNo)/140.,140000./Sim.CustomerScore(JobNo));
+        else if(Draft.Buyer==5) Terms39+=TEXT("   ")+Money(Sim.ResaleMargin(JobNo))+TEXT(" resale");
+        else Terms39+=Sim.PriorityMet(JobNo) ? TEXT("   Goal met") : TEXT("   Goal missed");
+    }
+    else switch(Draft.Buyer)
+    {
+    case 1: Terms39=Sim.Capacity(JobNo)<8 ? TEXT("8 GB unlocks fast awards") : TEXT("Fast test earns +$12"); break;
+    case 2: Terms39=Sim.JobBoard(JobNo).ChipsRequired()>6 ? TEXT("32 GB  /  Check pads") :
+        Sim.JobBoard(JobNo).PackageGB==2 ? TEXT("+$42 for extra memory") : TEXT("+$58 for extra memory"); break;
+    case 3: Terms39=TEXT("+$11 for triple + efficient"); break;
+    case 4: Terms39=TEXT("+$19 for +40 MHz margin"); break;
+    case 5: Terms39=TEXT("+$16 for stock fit"); break;
+    default: Terms39=EliJob ? TEXT("5 stars refer Hana") : TEXT("Cooling award +$8"); break;
+    }
+    Text(Terms39,1120,581,18,BodyText,0,false,336);
     if(Pick33(1119,621,336,58,Frozen ? TEXT("View order") : TEXT("Shop this build"),true) || Pressed(EKeys::K)){
         VenturePage=-1; OpenPage(Frozen ? 3 : 2);
     }
@@ -65,27 +83,40 @@ if(VenturePage==0)
 {
     Text(TEXT("Choose your customer"),116,166,31,White,0,true);
     Text(Finished ? Digits(Sim.Reputation(Finished))+TEXT(" / 5 reputation") : FString(TEXT("New business")),1057,175,20,Signal,1,true);
-    Text(Frozen ? TEXT("Order locked at checkout. New offers arrive after approval.") :
-        TEXT("Compare requests. Raise your quote in $5 steps before checkout."),117,216,20,MutedUI);
-    for(int32 I=0;I<3;++I)
+    const int32 Group39=VentureRow/3;
+    Text(Frozen ? TEXT("Locked at checkout. New offers follow approval.") :
+        JobNo ? TEXT("4 stars for repeat work. 5 unlocks a referral.") :
+        TEXT("First approval opens three specialist buyers."),117,216,20,MutedUI,0,false,621);
+    if(JobNo)
     {
-        const float Y=263+I*147;
+        const bool Other39=Pick33(747,202,307,43,Group39 ? TEXT("Tab   1-3  /  Original") : TEXT("Tab   4-6  /  Specialists"),false);
+        if(Other39 || Pressed(EKeys::Tab)) {
+            VentureRow=(1-Group39)*3; VentureNote.Reset(); Cue(Vectra::UiNavigate); return;
+        }
+    }
+    const int32 ClosedMask39=Vectra::FEdition::OfferMask(JobNo);
+    for(int32 I=Group39*3;I<Group39*3+3;++I)
+    {
+        const float Y=263+(I%3)*147;
         const bool Active=Draft.Buyer==I, Closed=(Draft.Declined&(1<<I))!=0;
         const bool Enabled=!Frozen && !Closed;
         const int32 Bid33=Active ? Draft.Bid : 0;
         const int32 Limit33=Sim.PriceLimit(I);
         Round(116,Y,938,132,7,Active ? Focus : Panel);
         if(VentureRow==I) Box(116,Y+12,4,108,Signal);
-        const int32 Quote33=Sim.PriceFor(JobNo)-Draft.QuoteDelta()+Bid33+(I==1?9:I==2?14:0)+
-          Draft.Extra*((I==2)-(Draft.Buyer==2))*(Sim.JobBoard(JobNo).PackageGB==2 ? 30 : 46);
+        const int32 Quote33=Sim.QuoteFor(JobNo,I,Bid33);
         Text(Client33(JobNo,I),143,Y+15,25,Active ? Signal : White,0,true,227);
         Text(Closed ? FString(TEXT("Declined")) : Money(Quote33),141,Y+65,27,Closed ? MutedUI : White,0,true);
-        Text(I==1 ? TEXT("Esports  /  fast clocks") : I==2 ? TEXT("Editing  /  quiet fans") :
-             EliJob ? TEXT("Gaming  /  first PC") : StarterJob ? TEXT("Sim racing  /  cool lap") : TEXT("Retail  /  cool display"),383,Y+18,21,White,0,true,375);
-        Text(Sim.Capacity(JobNo)<8 ? TEXT("Stable first run. Tuning at 8 GB.") : I==1 ? TEXT("Aim 10% above target.") : I==2 ? TEXT("Extra RAM pays a premium.") : EliJob ? TEXT("Finish a stable run.") : TEXT("Keep peak load below 72 C."),383,Y+56,19,BodyText,0,false,365);
+        const bool Repeat39=Sim.RepeatBuyer(JobNo,I), Referral39=Sim.ReferredBuyer(JobNo,I);
+        if(!Closed && (Repeat39 || Referral39))
+            Text(Repeat39 ? TEXT("Repeat   +$5 limit") : TEXT("Referral  +$5 limit"),143,Y+103,16,Signal,0,true,217);
+        Text(UTF8_TO_TCHAR(Sim.BuyerBrief(JobNo,I)),383,Y+18,21,White,0,true,375);
+        const FString Goal39=I==3 ? FString::Printf(TEXT("Quiet  /  below %d W"),Sim.JobBoard(JobNo).PowerWatts) :
+            FString(UTF8_TO_TCHAR(Sim.BuyerGoal(JobNo,I)));
+        Text(Goal39,383,Y+56,19,BodyText,0,false,365);
         Text(Closed ? FString(TEXT("No longer available")) : TEXT("Quote +")+Money(Bid33)+TEXT("  /  limit +")+Money(Limit33),383,Y+91,18,MutedUI);
         const bool Use=Pick33(773,Y+17,124,42,Active ? TEXT("Selected") : TEXT("Select"),Active,Enabled && !Active);
-        const bool Pass=Pick33(905,Y+17,127,42,TEXT("Decline"),false,Enabled && (Draft.Declined|(1<<I))!=7);
+        const bool Pass=Pick33(905,Y+17,127,42,TEXT("Decline"),false,Enabled && (Draft.Declined|(1<<I))!=ClosedMask39);
         const bool Less=Pick33(773,Y+72,124,42,TEXT("- $5"),false,Enabled && Active && Bid33>0);
         const bool More=Pick33(905,Y+72,127,42,TEXT("+ $5"),false,Enabled && Active && Bid33<Limit33);
         const bool Key33=Enabled && VentureRow==I;
@@ -93,7 +124,7 @@ if(VenturePage==0)
         const int32 Step33=More || (Key33 && Pressed(EKeys::Right)) ? 5 : Less || (Key33 && Pressed(EKeys::Left)) ? -5 : 0;
         if(Use || Drop33 || Step33 || (Key33 && Return33 && !Active)){
             VentureRow=I;
-            if(Bid33+Step33>Limit33 || Bid33+Step33<0 || (Drop33 && (Draft.Declined|(1<<I))==7)) {
+            if(Bid33+Step33>Limit33 || Bid33+Step33<0 || (Drop33 && (Draft.Declined|(1<<I))==ClosedMask39)) {
                 VentureNote=Drop33 ? TEXT("Keep one offer open.") : TEXT("That is outside the buyer's budget."); Cue(Vectra::UiMiss);return;
             }
             Commit33(Sim.Offer(I,Bid33+Step33,Drop33,Revision),Drop33 ? TEXT("Offer declined.") : TEXT("Quote accepted. Review the blueprint before ordering."),Vectra::UiConfirm);return;
@@ -104,8 +135,9 @@ if(VenturePage==0)
 else if(VenturePage==1)
 {
     Text(TEXT("Board specification"),116,166,31,White,0,true);
-    Text(Frozen ? TEXT("Your supplier has this order. Changes open on the next job.") :
-      TEXT("Build to the request. Compare parts cost, clock stability and cooling."),117,216,20,MutedUI);
+    Text(Frozen ? FString(TEXT("Your supplier has this order. Changes open on the next job.")) :
+        Draft.Buyer==5 ? FString(TEXT("Use reference PCB and power, dual fans and base memory for the stock fit.")) :
+        DeskBuyer+TEXT("   /   ")+FString(UTF8_TO_TCHAR(Sim.BuyerGoal(JobNo,Draft.Buyer))),117,216,20,MutedUI,0,false,932);
     const TCHAR* Lines33[]={TEXT("Board"),TEXT("Silicon"),TEXT("Memory"),TEXT("Shroud"),TEXT("Contact"),TEXT("Power"),TEXT("Capacity")};
     const TCHAR* Specs33[][3]={
         {TEXT("Reference"),TEXT("Lite PCB"),TEXT("Reinforced")},
@@ -196,7 +228,7 @@ else
         Text(TEXT("Each approval adds a review, test record and sales entry."),713,430,20,MutedUI,0,false,735);
     } else {
         const auto& Record33=Ledger.Cards[VentureRow];
-        if(UTexture2D* Shot33=VectraUI::CustomerSnapshot(Record33.Buyer); Shot33 && Shot33->GetResource()){
+        if(UTexture2D* Shot33=VectraUI::CustomerSnapshot(Vectra::Keepsake39::Photo(Sim,VentureRow)); Shot33 && Shot33->GetResource()){
             FCanvasTileItem Snap33(FVector2D(Left+687*Scale,Top+238*Scale),Shot33->GetResource(),FVector2D(512*Scale,288*Scale),FLinearColor::White);
             Snap33.BlendMode=SE_BLEND_Opaque; Canvas->DrawItem(Snap33);
         }
@@ -211,10 +243,15 @@ else
         }
         const int32 Stars33=Sim.RatingFor(VentureRow);
         Text(Client33(VentureRow,Record33.Buyer)+TEXT("   /   ")+Digits(Stars33)+TEXT(" of 5"),687,591,25,Signal,0,true);
-        Text(Stars33==5 ? (Record33.Buyer==2 && Sim.Capacity(VentureRow)>=8 ? TEXT("Quiet enough to record beside. Exactly what I needed.") :
-              Sim.Capacity(VentureRow)<8 ? TEXT("Solid first run. No trouble in a full match.") : Record33.Buyer==1 ? TEXT("Those extra frames make the last lap feel effortless.") : TEXT("Great finish. This one's staying in my PC.")) :
-              Stars33==4 ? TEXT("Runs well. A little more refinement and I'd recommend it.") : TEXT("It passes. I was hoping for a bit more care in the build."),
-              687,643,20,BodyText,0,false,786);
+        Text(UTF8_TO_TCHAR(Sim.CustomerReview(VentureRow)),687,639,20,BodyText,0,false,786);
+        const int32 Referral39=Sim.ReferralFor(VentureRow);
+        const bool Repeat39=Sim.RepeatBuyer(VentureRow+1,Record33.Buyer);
+        const FString Follow39=Referral39>0 ? TEXT("Referred ")+Client33(VentureRow+1,Referral39)+TEXT("  /  +$5 limit") :
+            Repeat39 ? FString(TEXT("Repeat offer  /  +$5 limit")) : FString(TEXT("Approval recorded"));
+        Text(Follow39,687,692,19,Signal,0,true,497);
+        if(Pick33(1200,675,284,50,TEXT("B   Open album"),false) || Pressed(EKeys::B)){
+            bAlbum39=true; AlbumJob39=VentureRow; Cue(Vectra::UiReview); return;
+        }
     }
 }
 Box(116,740,1368,1,Rule);

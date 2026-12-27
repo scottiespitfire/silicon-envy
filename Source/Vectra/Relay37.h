@@ -1,5 +1,6 @@
 #pragma once
 #include "GpuTuning.h"
+#include "RelayDiagnostics39.h"
 
 namespace Vectra
 {
@@ -64,6 +65,22 @@ namespace Vectra
         static constexpr int32 EmptyBytes=40;
         int32 Serial=0;
         FRun37 Latest{},Previous{},Pin{},Shipped[5]{},Active{};
+        // Version 37 appends 11 fixed-size trims to the existing archive.
+        // V36 remains byte-identical and loads preset curves, no undervolt.
+        static constexpr int32 TrimBytes39=44;
+        bool Fields39(FArchive& Ar,FGpuTuning& Current,FGpuTuning& Passing)
+        {
+            const auto Trim=[&](FGpuTuning& T)
+            {
+                Ar << T.UnderSteps << T.Fan40 << T.Fan65 << T.Fan90;
+                return !Ar.IsError() && T.Valid();
+            };
+            const auto Visit=[&](FRun37& R){return Trim(R.Tune) && R.Valid();};
+            if(!Trim(Current) || !Trim(Passing) || !Visit(Latest) || !Visit(Previous) ||
+               !Visit(Pin) || !Visit(Active)) return false;
+            for(auto& R:Shipped) if(!Visit(R)) return false;
+            return true;
+        }
         bool operator==(const FRunBook37&) const = default;
         bool Fields(FArchive& Ar)
         {

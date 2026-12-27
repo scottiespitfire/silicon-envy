@@ -316,7 +316,9 @@ if (Page==0)
         Round(1041,122,3,72,1.5f,CanBook ? Amber : Signal);
         Icon(Setup?8:Invitation?1:3,1055,136,44);
         const FString NoticeTitle=Setup ? FString(TEXT("Set up your workshop")) : HasOffers ? FString(TEXT("Orders   /   Partner production")) :
-            Invitation ? DeskRecipient+(CustomBuyer==1 ? TEXT("   /   Esports") : CustomBuyer==2 ? TEXT("   /   Editing") : StarterJob ? TEXT("   /   Gaming PC") : TEXT("   /   Northline Retail")) :
+            Invitation ? DeskRecipient+(CustomBuyer==1 ? TEXT("   /   Esports") : CustomBuyer==2 ? TEXT("   /   Editing") :
+                CustomBuyer==3 ? TEXT("   /   Audio") : CustomBuyer==4 ? TEXT("   /   OC") : CustomBuyer==5 ? TEXT("   /   Retail") :
+                StarterJob ? TEXT("   /   Gaming PC") : TEXT("   /   Northline Retail")) :
             Inbound ? FString(TEXT("Circuit Supply   /   Parts")) : DeskAccount+TEXT("   /   ")+DeskPlatform;
         Text(CanBook ? OrderNotice : NoticeTitle,1119,128,21,CanBook ? Amber : White,0,true,312);
         const FString PurchaseCount=Digits(Sim.Equipment().Count())+TEXT(" of ")+Digits(Vectra::EquipmentCount)+TEXT(" purchased");

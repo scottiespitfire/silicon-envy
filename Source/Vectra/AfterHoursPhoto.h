@@ -4,6 +4,7 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "AfterHoursLens.h"
 #include "PhotoFiles.h"
+#include "CompanySimulation.h"
 #include "AfterHoursTone.h"
 #include "StudioUI.h"
 #include "Engine/Canvas.h"
@@ -29,6 +30,9 @@ namespace Vectra::AfterHours
         TStrongObjectPtr<UTextureRenderTarget2D> Live;
         TArray<TStrongObjectPtr<UTexture>> Shots;
         FTriptych Wall;
+        uint8 Award39=0;
+        bool Develop39(AActor* Office,const FCompanySimulation& Company,int Job);
+
         FAlbumIndex Index{};
         int32 Slot=INDEX_NONE;
         bool Changed=false;
@@ -257,6 +261,7 @@ namespace Vectra::AfterHours
         {
             if(Lens.Framed==Lens.Selected) Wall.Clear();
             else if(!Wall.Show(Office,PictureAt(Lens.Selected))) return false;
+            Award39=0;
             Changed=Lens.ToggleFrame();
             return Changed;
         }
@@ -281,7 +286,7 @@ namespace Vectra::AfterHours
         void Notice(const TCHAR* Words,double Clock){Message=Words; MessageEnd=Clock+2.;}
     };
 
-    inline bool Camera(FEntertainment& App,UCanvas* Canvas,APlayerController* Player,bool Allowed,double Clock,AActor* Office,int32 ActiveSlot,const FInWorldTime& SkyTime,bool Still)
+    inline bool Camera(FEntertainment& App,UCanvas* Canvas,APlayerController* Player,bool Allowed,double Clock,AActor* Office,int32 ActiveSlot,const FInWorldTime& SkyTime,bool Still,bool WallReady)
     {
         const auto Hit=[&](const FKey& K){return Player->WasInputKeyJustPressed(K);};
         const bool Switch=Hit(EKeys::F8);
@@ -326,8 +331,8 @@ namespace Vectra::AfterHours
             else if(Lens.Count && Hit(EKeys::F))
             {
                 Lens.RemovePending=false;
-                const bool Done=Studio.Frame(Office);
-                Studio.Notice(!Done ? TEXT("Photo unavailable") : Lens.Framed<0 ? TEXT("Original wall art restored") :
+                const bool Done=WallReady && Studio.Frame(Office);
+                Studio.Notice(!WallReady ? TEXT("Unpack the art carton first") : !Done ? TEXT("Photo unavailable") : Lens.Framed<0 ? TEXT("Original wall art restored") :
                     TEXT("Hung across the three living room frames"),Clock);
             }
             else if(Lens.Count && Hit(EKeys::F6))

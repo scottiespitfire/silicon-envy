@@ -8,16 +8,19 @@ Order parts, assemble GPUs by hand, diagnose faults, tune and benchmark cards, a
 
 - Move into and customize your apartment and workshop.
 - Build, repair, tune and test graphics cards by hand.
-- Fulfill customer orders and grow your company.
+- Use Relay to find faulty memory, adjust the fan curve and compare runs.
+- Quote builds for different buyers, see their installations and earn repeat business.
 - Cook, play basketball, take photos and care for plants.
 
-Current development checkpoint: **0.21.37 — First Power-On** (Windows, Unreal Engine 5.9). Solo automated tests are recorded in the studio queue. Co-op development is on hold; this is not a packaged release.
+The current Windows development build is **0.21.39** on Unreal Engine 5.9. The version appears at the bottom of the main menu. Co-op is on hold.
 
 ## Development
 
-Private source repository; see [repository setup](REPOSITORY.md) for build requirements and local-only assets.
+New contributor? Start with the [Windows setup and first build](REPOSITORY.md). The editor runs from this checkout with fallback sounds for private audio. Use Git LFS to retrieve the art assets.
 
 - [Current milestone and verification](Design/StudioQueue.md)
+- [Where to change the game](Design/Architecture.md)
+- [How to test a change](Design/Acceptance.md)
 - [Game vision](VECTRA-Player-Vision.md)
 - [Playtest notes](Design/PlaytestBrief.md)
 - [Co-op development](Design/Coop.md)

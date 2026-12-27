@@ -56,6 +56,7 @@ namespace Vectra::CompanyFiles
         if (!Candidate.Restore(S.State) || Candidate.Snapshot() != S.State) return false;
         // Three fastener counts, then three two-bit PCB preparation states.
         const auto& Work=S.Work;
+        if(Work.Award39 && (Work.Award39>Candidate.ApprovedCount() || Work.Album.Wall || !(Work.MoveInBits&32))) return false;
         if(!Work.Board37.ValidFor(Candidate.Tier(),Candidate.FamilySize())) return false;
         for(const auto& Sample37:Work.Board37.Samples)
             if(Candidate.Kit()!=EKit::AtBench || Sample37.Chips!=Candidate.BoardAt(Sample37.Design).ChipsRequired()) return false;
@@ -194,8 +195,10 @@ namespace Vectra::CompanyFiles
                 {
                     const int Prep=(S.Fasteners>>(9+2*I))&3;
                     const int Populated=Candidate.BoardAt(I).ChipsRequired();
+                    const bool Recorded=Work.Board37.Samples.ContainsByPredicate([&](const auto& B)
+                    {return B.Design==I && B.Initialized && B.Pads.Order==Work.Pads[I].Order;});
                     if (S.State.Stages[I]!=2 || Prep==0 || !Work.Pads[I].Valid(Populated) ||
-                        (Prep==1 ? Work.Pads[I].Count()>=Populated : Work.Pads[I].Count()!=Populated))
+                        (Prep==1 ? Work.Pads[I].Count()>=Populated : !Recorded && Work.Pads[I].Count()!=Populated))
                         return false;
                 }
             }
@@ -519,6 +522,12 @@ namespace Vectra::CompanyFiles
             if(!S.Work.Runs37.Fields(Ar) || !S.Work.Board37.Fields(Ar)) return false;
         }
         else if(Ar.IsLoading()) { S.Work.Runs37={}; S.Work.Board37={}; }
+        if(Version>=37)
+        {
+            if(!S.Work.Runs37.Fields39(Ar,S.Work.ActiveTuning,S.Work.LastPassingTuning)) return false;
+            Ar << S.Work.Award39;
+        }
+        else if(Ar.IsLoading()) S.Work.Award39=0;
         if (Version<9 && Ar.IsLoading()) FMemory::Memzero(State.FirstSeller, sizeof(State.FirstSeller));
         if (Ar.IsError()) return false;
         if (Ar.IsLoading())
@@ -680,6 +689,21 @@ namespace Vectra::CompanyFiles
         return Status == ERead::Good && Raw.Bytes == Source.Bytes;
     }
 }
+
+#if !UE_BUILD_SHIPPING
+// Write the same checksum and slot ID as a QA slot zero save, but never
+// compete with the title screen's "newest company" selection.
+bool WriteStage38(const TCHAR* Mark,const Vectra::FCompanySave& Save)
+{
+    using namespace Vectra::CompanyFiles;
+    if (!FParse::Param(FCommandLine::Get(),TEXT("VectraStarterTest")) ||
+        !FParse::Param(FCommandLine::Get(),TEXT("VectraRecord38")) || !Valid(Save)) return false;
+    auto& Disk=FPlatformFileManager::Get().GetPlatformFile();
+    const FString Folder=FPaths::ProjectSavedDir()/TEXT("SaveGamesQA");
+    const FString Target=Folder/(FString(Mark)+TEXT(".stage"));
+    return Disk.CreateDirectoryTree(*Folder) && !Disk.FileExists(*Target) && Commit(Disk,Target,0,Save);
+}
+#endif
 
 Vectra::ESaveStatus Vectra::LoadCompany(int32 Slot, FCompanySave& Out)
 {

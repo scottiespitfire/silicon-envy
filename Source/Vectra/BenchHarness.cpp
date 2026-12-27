@@ -1,4 +1,5 @@
 #include "VectraLab.h"
+#include "BenchFeel39.h"
 #include "GPUHardware.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -408,8 +409,9 @@ void AVectraLab::UpdateHarness()
     const int32 LeadCount=Power ? 2 : 1;
     const double Age=Withdrawing ? FMath::Max(0.,.31-UnplugAge+(bUnplugPower37 && !RemovingAux ? .27 : 0.)) :
         bReducedMotion ? 1. : GetWorld()->GetTimeSeconds()-ConnectAt;
-    const double RiserTravel=AuxiliaryOnly ? 0. : 4.2*(1.-FMath::SmoothStep(HandleLeads ? .09 : 0.,.24,Age));
-    const double PowerTravel=!Power ? 0. : 3.8*(1.-FMath::SmoothStep(AuxiliaryOnly ? .09 : .12,AuxiliaryOnly ? .24 : .38,Age));
+    const double LeadTravel=Vectra::Bench39::PlugTravel(Age);
+    const double RiserTravel=AuxiliaryOnly ? 0. : 4.2*(HandleLeads ? LeadTravel : 1.-FMath::SmoothStep(0.,.24,Age));
+    const double PowerTravel=!Power ? 0. : 3.8*(AuxiliaryOnly ? LeadTravel : 1.-FMath::SmoothStep(.12,.38,Age));
     // The long finger ends at Y +2.30. Enclose both ends of the PCB tab
     // while retaining the cable, hand and plug attachment coordinates.
     const FTransform Riser(Q,Card.TransformPosition(RiserFace-FVector(1.03+RiserTravel,0.,0.)),FVector(2.06,11.34,1.44)*(Unit*.01));
@@ -427,7 +429,8 @@ void AVectraLab::UpdateHarness()
         const double WristYaw=(AuxiliaryOnly ? 0. : 180.)-GripAngle;
         // Release into a small wrist extension. Approach and withdrawal
         // both have zero extra rotation for the whole insertion interval.
-        const FQuat Wrist=FRotator(8.*Away,WristYaw+5.*Away,-7.*Away).Quaternion();
+        const double Pressure=Vectra::Bench39::LatchLift(LeadTravel);
+        const FQuat Wrist=FRotator(8.*Away-2.4*Pressure,WristYaw+5.*Away,-7.*Away+2.*Pressure).Quaternion();
         // Centre the soft grip near the rear of the boot. The wide riser
         // body starts just ahead of the thumb, past the index pad.
         Hand->SetRelativeTransform(FTransform(Wrist,Anchor-Wrist.RotateVector(GripCentre))*Card);
@@ -475,7 +478,8 @@ void AVectraLab::UpdateHarness()
             Socket(PlugHousing,At+FVector(D*1.06,Sign*(W*.5-.16),.74),{1.45,.33,.25});
         Socket(PlugIndicator,At+FVector(D*2.63,0.,.73),{.27,1.65,.11});
         if(!I) continue;
-        Socket(PlugMetal,At+FVector(1.64,0.,.886),{1.76,.72,.14});
+        const double ClipLift=AuxiliaryOnly ? .14*Vectra::Bench39::LatchLift(LeadTravel) : 0.;
+        Socket(PlugMetal,At+FVector(1.64,0.,.886+ClipLift),{1.76,.72,.14});
         for(int32 Pin=0;Pin<6;++Pin)
             for(double Z:{-.245,.245})
                 Socket(PlugHousing,At+FVector(-.25,(Pin-2.5)*.49,Z),{.50,.34,.34});

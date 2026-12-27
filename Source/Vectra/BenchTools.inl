@@ -76,6 +76,7 @@ const auto PickupBay=[&](int32 Kind,const FString& Label,const FString& Shortcut
     return AnyHot;
 };
 int32 PadTarget=INDEX_NONE;
+Vectra::Bench39::FPadPick PadPick39;
 const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Duration)
 {
     const FString Shortcut=Duration>0.f ? TEXT("HOLD ")+ToolCaption : ToolCaption;
@@ -93,35 +94,21 @@ const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Durat
             if (LocalRay.Z<-.001 && LocalEye.Z>-1.31)
             {
                 const FVector Hit=LocalEye+LocalRay*((-1.31-LocalEye.Z)/LocalRay.Z);
-                double BestDist=1.e9;
                 for (int32 I=0; I<ChipCount; ++I)
                 {
-                    // Include occupied sockets in the nearest-site decision.
-                    // A drop between two modules must never jump to the empty one.
-                    const FVector PadPos=MemoryPad(I);
-                    const double DX=Hit.X-PadPos.X;
-                    const double DY=Hit.Y-PadPos.Y;
-                    const double ShortAxis=I<4 ? DX : DY;
-                    const double LongAxis=I<4 ? DY : DX;
-                    // Allow free off-center/crooked drops within a generous window around each VRAM bank.
-                    if (FMath::Abs(ShortAxis)<=1.35 && FMath::Abs(LongAxis)<=1.55)
-                    {
-                        const double D2=DX*DX+DY*DY;
-                        if (FMath::Abs(D2-BestDist)<.26) PadTarget=INDEX_NONE;
-                        else if (D2<BestDist)
-                        {
-                            BestDist=D2;
-                            PadTarget=Run.Has(I) ? INDEX_NONE : I;
-                            Point=OnGlass(PadPos+FVector(0.,0.,-1.31));
-                        }
-                    }
+                    const FVector Delta=Hit-MemoryPad(I);
+                    PadPick39.Consider(I,Delta.X,Delta.Y,Run.Has(I));
                 }
+                PadTarget=PadPick39.Target();
+                if (PadPick39.Nearest>=0)
+                    Point=OnGlass(MemoryPad(PadPick39.Nearest)+FVector(0.,0.,-1.31));
             }
         }
     }
     const bool OverContact=Kind==2 ? PadTarget!=INDEX_NONE :
         (bBenchKeyTool || Over(Point.X-48,Point.Y-48,96,96));
-    const auto Tint=bToolHeld && OverContact ? White : StudioLime;
+    const bool Lead39=Kind==5 || Kind==6;
+    const auto Tint=bToolHeld && OverContact ? White : PadPick39.Nearest>=0 && !OverContact ? WarnAmber : StudioLime;
     for(int A : {-1,1}) for(int B : {-1,1})
     {
         const float X=Point.X+A*25, Y=Point.Y+B*25;
@@ -137,36 +124,31 @@ const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Durat
         Box(Point.X-41,Point.Y+37,82,6,Graphite);
         Box(Point.X-40,Point.Y+38,80*FMath::Min(1.f,ToolCharge),4,StudioLime);
     }
-    if (Kind==2 && !bBenchKeyTool)
+    if (Lead39 && !bBenchKeyTool && OverContact)
     {
-        // Support BOTH click-to-pick + click-to-place AND hold-to-drag for thermal pads!
-        if (!bPadLatched)
+        Round(Point.X-68,Point.Y-56,136,23,5,Graphite);
+        MicroLabel(bPadLatched ? TEXT("CLICK TO SEAT") : TEXT("RELEASE TO SEAT"),Point.X,Point.Y-50,Signal,.5f,11.f);
+    }
+    if ((Kind==2 || Lead39) && !bBenchKeyTool)
+    {
+        // Both loose leads and pads accept a drag or two separate clicks.
+        const auto Drop39=Vectra::Bench39::Drop(bPadLatched,ToolDown,Click,
+            (FVector2D(MX,MY)-PadPickOrigin).SizeSquared(),OverContact);
+        if (Drop39==Vectra::Bench39::EDrop::Latch) bPadLatched=true;
+        if (Drop39==Vectra::Bench39::EDrop::Carry || Drop39==Vectra::Bench39::EDrop::Latch)
         {
-            if (ToolDown)
-            {
-                PickupPoint=FVector2D(MX,MY);
-                return false;
-            }
-            // Mouse released: if cursor barely moved from pickup point, latch the pad in tweezers
-            // so a quick click on a placed pad or dock does NOT immediately re-drop it!
-            if ((FVector2D(MX,MY)-PadPickOrigin).Size()<=14.)
-            {
-                bPadLatched=true;
-                PickupPoint=FVector2D(MX,MY);
-                return false;
-            }
-            // Otherwise the player dragged & released: drop right at the release cursor offset!
+            PickupPoint=FVector2D(MX,MY);
+            return false;
         }
-        else
+        const bool CompleteStroke=Drop39==Vectra::Bench39::EDrop::Seat;
+        if (!CompleteStroke)
         {
-            // Latched in tweezers: keep following cursor until the player clicks LMB to place!
-            if (!Click)
-            {
-                PickupPoint=FVector2D(MX,MY);
-                return false;
-            }
+            Cue(Vectra::UiMiss);
+            ShowToast(Lead39 ? (Kind==5 ? TEXT("Align the riser with the gold edge.") : TEXT("Align the power plug with the upper socket.")) :
+                PadPick39.Between() ? TEXT("Between chips. Aim at one cross.") :
+                PadPick39.Taken ? TEXT("Pad already fitted. Click the pad itself to lift it.") :
+                TEXT("Aim at a memory chip marked with a cross."),2.3f);
         }
-        const bool CompleteStroke=OverContact;
         if (CompleteStroke) PickupKind=0;
         bToolHeld=false;
         bPadLatched=false;
@@ -208,8 +190,8 @@ if (StencilNow)
     const FVector Nozzle=Bank<0 ? FVector((Current-2)*1.04,Across*2.466,.19) :
         MemoryPad(Bank)+FVector(Bank<4 ? 0. : Across*.849,Bank<4 ? Across*.849 : 0.,.19);
     PickupKind=3;
-    PickupPoint=(bToolHeld && !bBenchKeyTool && Mouse) ? FVector2D(MX,MY) :
-        OnGlass((bReducedMotion ? FVector(0.,0.,.19) : Nozzle)+FVector(0.,0.,-1.9));
+    // The tip follows the same row as the deposited dots on either input path.
+    PickupPoint=OnGlass((bReducedMotion ? FVector(0.,0.,.19) : Nozzle)+FVector(0.,0.,-1.9));
     SyringePlungerPress=bToolHeld ? ToolCharge : 0.f;
 
     // Clean obsidian-glass BGA solder prompt card with integrated progress bar & percentage.

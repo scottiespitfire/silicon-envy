@@ -62,7 +62,7 @@ if (bTestPointer && !NeedsStencil() && !Preparing && !Complete && !bPartLatched 
 }
 #endif
 if (bPartLatched && Mouse && (!bBenchKeyPart || Click)) PartPointer=FVector2D(MX,MY);
-const bool ControlClick = Click && !bHoldingPart && !bPartLatched;
+const bool ControlClick = Click && !bHoldingPart && !bPartLatched && !bPadLatched;
 const bool NeedsChip = Fitted==1;
 const FLinearColor SocketTint(.127f,.738f,.645f);
 const int32 PadIndex = Lab.ChipsFitted();
@@ -89,6 +89,15 @@ const auto OnContact = [&](FVector2D Pointer,FVector Target,int Stage,int Socket
 };
 const bool Aligned = !Complete && OnContact(PartPointer,Seat,Fitted,PadIndex);
 bool PlacePart = false;
+const bool ReleasedOffSeat39=!Aligned && !Preparing && !Complete && !Pressed(EKeys::BackSpace) &&
+    ((bPartLatched && Click) || (bHoldingPart && bDropPart)) && !OverTray(PartPointer);
+if(ReleasedOffSeat39 && !bBenchGuide && !bAutomated)
+{
+    Cue(Vectra::UiMiss);
+    ShowToast(NeedsChip ? FString(TEXT("Line up with memory socket "))+SocketID+TEXT(".") :
+        Fitted==0 ? FString(TEXT("Centre the processor on the square solder field.")) :
+        FString(TEXT("Centre the part over the board. Release inside the brackets.")),2.4f);
+}
 if (Preparing || Complete || Pressed(EKeys::BackSpace)) ReleasePart();
 else if (bPartLatched && (Click || (BenchEnter && !PickByKey)))
 {
@@ -222,9 +231,10 @@ const auto PresentPart = [&]()
     const bool Held = bHoldingPart || bPartLatched;
     const bool Snap = Held && Aligned;
     const double RestZ[] = {-1.9,-1.9,0.,1.7};
-    const double Travel = Held ? FMath::Clamp((1160.-PartPointer.X)/155.,0.,1.) : 0.;
+    const double Travel = Held ? Vectra::Bench39::Ease((1160.-PartPointer.X)/155.) : 0.;
     const double Size = FMath::Lerp(TrayScale[Step],Inspection.GetScale3D().X,Travel);
-    const FQuat Facing = Held ? Inspection.GetRotation() : Home.BayTurn();
+    const FQuat Facing = !Held ? Home.BayTurn() : Snap || bReducedMotion ? Inspection.GetRotation() :
+            FQuat::Slerp(Home.BayTurn(),Inspection.GetRotation(),Travel);
     FVector Pos;
     if (Snap)
     {
@@ -247,10 +257,12 @@ const auto PresentPart = [&]()
         const FVector Ray = ViewRay(P);
         const double Hover = RestZ[Step]+(Step<2 ? 3.5 : 4.5);
         const FVector LocalDirection = Inspection.InverseTransformVector(Ray);
-        const double Distance = (Hover-LocalEye.Z)/LocalDirection.Z;
+        // The card can be viewed edge-on. Avoid a near-parallel intersection
+            // lifting the part behind the camera as it crosses the board.
+            const double Distance = LocalDirection.Z<-.001 && LocalEye.Z>Hover ? (Hover-LocalEye.Z)/LocalDirection.Z : -1.;
         const double AboveBoard = Eye.Z + Ray.Z*Distance;
         const double AboveMat = Step<2 ? 87. : 91.;
-        const double Z = FMath::Max(AboveMat,AboveBoard);
+        const double Z = Distance>0. ? FMath::Max(AboveMat,AboveBoard) : AboveMat;
         Pos = Eye + Ray*((Z-Eye.Z)/Ray.Z);
         const bool Zooming = FMath::Abs(BenchZoomAlpha - PrevBenchZoomAlpha) > 0.001f;
         if (bHasDragAnchor && Zooming)

@@ -16,7 +16,7 @@ const bool StarterJob=Sim.Starter();
 const bool EliJob=StarterJob && Sim.Tier()==0;
 const FString DeskPlatform=StarterJob ? TEXT("VX 10") : TEXT("VX 90");
 const int32 CustomBuyer=Sim.BuildSpec().Buyer;
-const FString DeskBuyer=CustomBuyer==1 ? TEXT("Jae Park") : CustomBuyer==2 ? TEXT("Sam Rivera") : StarterJob ? (EliJob ? TEXT("Eli") : TEXT("Nora")) : TEXT("Northline");
+const FString DeskBuyer=CustomBuyer || StarterJob ? FString(UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),CustomBuyer))) : FString(TEXT("Northline"));
 const FString DeskRecipient=(StarterJob || CustomBuyer) ? DeskBuyer : FString(TEXT("Maya Ortiz"));
 const FString DeskAccount=(StarterJob || CustomBuyer) ? DeskBuyer : FString(TEXT("Northline Retail"));
 const FLinearColor Panel=StudioPanel, Raised=StudioRule, Rule=StudioRule;
@@ -29,6 +29,11 @@ const FString MakerName(UTF8_TO_TCHAR(Sim.Brand().Company));
 const FString CurrentModel(UTF8_TO_TCHAR(Sim.Brand().Models[Sim.Tier()]));
 // Only the optional research comparison is transient. Retain the chart range.
 if (!bMarketTab || bDesktop) { VisualStudy=0; bCashStatement=false; }
+if (bAlbum39)
+{
+#include "Album39.inl"
+    return;
+}
 if (bBrandView)
 {
     const auto PanelBrandView=[&]()

@@ -1,9 +1,9 @@
 // Included by the isolated craft QA route only. Register timers synchronously:
 // the scheduling helpers refer to the current screenshot readback delay.
 const bool Power37=FParse::Param(FCommandLine::Get(),TEXT("VectraPower37"));
-const auto Verify37=[this,&Sim,&At,Passed](float Time,const TCHAR* Label,TFunction<bool()> Expect){
-    At(Time,[this,&Sim,Passed,Label,Time,Expect](){
-        const bool Ok=!bTitle && !bSettings && ActiveSlot==INDEX_NONE && Sim.Starter() && Expect();
+const auto Verify37=[this,&Sim,&At,Passed,SaveStage](float Time,const TCHAR* Label,TFunction<bool()> Expect){
+    At(Time,[this,&Sim,Passed,Label,Time,Expect,SaveStage](){
+        const bool Ok=!bTitle && !bSettings && ActiveSlot==INDEX_NONE && Sim.Starter() && Expect() && (!SaveStage || SaveStage(Label));
         UE_LOG(LogTemp,Display,TEXT("POWER37 %s ok=%d t=%.2f view=%d job=%d fit=%d chips=%d prep=%d screws=%d riser=%d rig=%d serial=%d cash=%d"),
             Label,int(Ok),Time,int(View),Sim.JobIndex(),Sim.Fitted(),Sim.ChipsFitted(),
             int(Prep[Sim.JobIndex()?1:0]),int(ScrewCount[Sim.JobIndex()?1:0]),int(bRiserSeated),
@@ -381,7 +381,7 @@ const auto Nora37=[&](){
             PlacedPads[1].Count()==2 && Prep[1]==1 && ChipReflowTempC[1][3]==*OriginalPeak &&
             Sim.TuningBonusSpent()==25 && !AssemblyDefects[1].ColdMask;
     });
-    // Test real mouse paint under zoom on the repaired board. Seed a rogue
+    // Test injected pointer paint under zoom on the repaired board. Seed a rogue
     // conductive droplet separately, without granting a paid interface kit.
     Look(184.03f,-175,460,0.f,-28.f);
     Key(184.4f,EKeys::E);

@@ -28,7 +28,35 @@ namespace Vectra
         }
         int Cost(int Chips) const {return UnitExtra(0)+UnitExtra(1)+UnitExtra(2)*Chips+UnitExtra(3)+UnitExtra(4);}
         bool PremiumBuyer() const { return Buyer!=0; }
-        int QuoteDelta() const {return (Buyer==1?9:Buyer==2?14:0)+Bid;}
+        // The three original offers are available on the first build. The
+        // specialist clients approach after the first customer's approval.
+        static constexpr int BuyerCount(int Job) {return Job>0 ? 6 : 3;}
+        static constexpr int OfferMask(int Job) {return (1<<BuyerCount(Job))-1;}
+        static const char* Contact(int Who)
+        {
+            switch(Who) {
+            case 1: return "Jae Park";
+            case 2: return "Sam Rivera";
+            case 3: return "Hana Cho";
+            case 4: return "Quinn Tate";
+            case 5: return "Dev Shah";
+            default: return "";
+            }
+        }
+        // Fixed, pre-checkout terms, independent of mutable test results.
+        // Dev stocks reference layouts so any repair can use the same spares.
+        bool ReferenceLayout() const {return !Board && !Power && !Cooler && !Extra;}
+        int QuoteDelta() const
+        {
+            switch(Buyer) {
+            case 1: return 9+Bid;
+            case 2: return 14+Bid;
+            case 3: return 6+Bid+(Power==2 && Cooler==2 ? 11 : 0);
+            case 4: return 8+Bid+(Headroom()>=40 ? 19 : 0);
+            case 5: return Bid+(ReferenceLayout() ? 16 : 0);
+            default:return Bid;
+            }
+        }
         int LookId() const {return Look;}
         int CoolingC() const {return Delta(Cooler,4,-4)-((Tech&2)?2:0);}
         int GainPct() const {return Delta(Silicon,-2,4)+Delta(Ram,-1,2)+((Tech&16)?2:0);}
@@ -37,8 +65,8 @@ namespace Vectra
         bool Valid() const
         {
             for(int I=0;I<6;++I) if(Pick(I)<0 || Pick(I)>2) return false;
-            return (Extra==0 || Extra==1) && Buyer>=0 && Buyer<=2 && Bid>=0 && Bid<=30 && (Bid%5)==0 &&
-                Declined>=0 && Declined<=7 && !(Declined&(1<<Buyer)) && Tech>=0 && Tech<1024 &&
+            return (Extra==0 || Extra==1) && Buyer>=0 && Buyer<BuyerCount(1) && Bid>=0 && Bid<=30 && (Bid%5)==0 &&
+                Declined>=0 && Declined<=OfferMask(1) && !(Declined&(1<<Buyer)) && Tech>=0 && Tech<1024 &&
                 Look>=0 && Look<=26 && Score>=0 && Score<=50000 && Watts>=0 && Watts<=1200 &&
                 Temp>=0 && Temp<=125 && RPM>=0 && RPM<=5000;
         }
@@ -70,7 +98,8 @@ namespace Vectra
         }
         static int Ceiling(int Buyer,int Reputation,int Tech)
         {
-            return 5+5*(Buyer==1?2:Buyer==2?1:0)+5*(Reputation>=4)+5*((Tech&256)!=0);
+            const int Base=Buyer==1 || Buyer==4 ? 15 : Buyer==2 || Buyer==3 || Buyer==5 ? 10 : 5;
+            return Base+5*(Reputation>=4)+5*((Tech&256)!=0);
         }
         bool Valid(int Job,int Approved) const
         {
@@ -79,7 +108,8 @@ namespace Vectra
                Studied()>2*Approved || (((Research>>5)&31)&~Research)) return false;
             for(int I=0;I<5;++I) {
                 const auto& E=Cards[I];
-                if(!E.Valid() || (E.Tech&~Research) || (I>Job && !(E==FEdition{}))) return false;
+                if(!E.Valid() || E.Buyer>=FEdition::BuyerCount(I) || E.Declined>FEdition::OfferMask(I) ||
+                   (E.Tech&~Research) || (I>Job && !(E==FEdition{}))) return false;
             }
             return true;
         }

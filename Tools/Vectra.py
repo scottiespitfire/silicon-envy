@@ -1,5 +1,6 @@
 """Find the pinned Unreal release, build VectraEditor and optionally launch it."""
 import argparse
+import hashlib
 from array import array
 import wave
 import csv
@@ -465,7 +466,7 @@ def outdoor_settings_match(report, preset, scale, quality_ssr=False):
     return True
 
 
-def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=None, quality_ssr=False, rain=False, no_reflex=False, material_review=False, bench_keys=False, turned_bench=False, chili=False, bowl=False, seats=False, court=False, desk=False, drop=False, rooms=False, plants=False, after_hours=False, breakfast=False, second_spin=False, court_tour=False, brunch=False, chip_lab=False, radar=False, sky=False, rail=False):
+def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=None, quality_ssr=False, rain=False, no_reflex=False, material_review=False, bench_keys=False, turned_bench=False, chili=False, bowl=False, seats=False, court=False, desk=False, drop=False, rooms=False, plants=False, after_hours=False, breakfast=False, second_spin=False, court_tour=False, brunch=False, chip_lab=False, radar=False, sky=False, rail=False, record_stages=False, resume_stage=None, stage_run=None):
     if mode=="graphics" and save_profile is None:
         # Use two fresh editor processes and an isolated game configuration.
         root=ROOT / "Saved/GraphicsTests"
@@ -661,10 +662,25 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         views = ["StarterWorkshop","StarterEquipment","StarterMail","StarterStore",
                  "CraftCarry","CraftMat","CraftChips","CraftPeel","CraftDriver","CraftWired",
                  "CraftPass","CraftTunedLive","CraftPeak","CraftTuned","Forecast","NeedPrinter"]
-        if os.environ.get("VECTRA_POWER37")=="1":
+        if record_stages or resume_stage or os.environ.get("VECTRA_POWER37")=="1":
             command.append("-VectraPower37")
             views=[v for v in views if v not in ("CraftTunedLive","CraftPeak","CraftTuned")]
             views += ["PowerFault","PowerRepair","NoraLead","NoraStock","NoraTuned","NoraRepeat","NoraPost","NoraBrief","NoraCart","NoraCompare","EliCompare"]
+        if record_stages:
+            command.append("-VectraRecord38")
+        if resume_stage:
+            try:
+                data = verified_stage(stage_run, resume_stage)
+            except (OSError, ValueError) as exc:
+                print("Stage rejected:",exc)
+                return 1
+            target = profile / "Saved/SaveGamesQA/Company1.sav"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as dest:
+                dest.write(data)
+            print("Checkpoint source", stage_run, resume_stage, hashlib.sha256(data).hexdigest())
+            command.append("-VectraResume38=" + resume_stage)
+            views = ["Restored38"] + ([f"Motion38_{i}" for i in range(8)] if resume_stage=="tim" else [])
     elif mode == "starter":
         command += ["-VectraFounderTest","-VectraStarterTest"]
         if rooms:
@@ -918,7 +934,19 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         print(f"Missing founder migration and recovery result. See {log}")
         return 1
     passed=f"VECTRA_{marker}_PASS" in report
-    if mode=="craft" and os.environ.get("VECTRA_POWER37")=="1":
+    if resume_stage:
+        passed="VECTRA_RESUME38_PASS" in report and f"QA38 restore {resume_stage} ok=1" in report
+        if resume_stage=="tim":
+            passed = passed and "QA38 stroke ok=1" in report and "QA38 pads ok=1" in report
+        for line in report.splitlines():
+            if "QA38 " in line:
+                print(line.split("QA38 ",1)[1])
+    elif record_stages:
+        passed = "VECTRA_POWER37_PASS" in report and all(
+            f"QA38 recorded {name38}\n" in report and (profile / "Saved/SaveGamesQA" / (name38+".stage")).is_file()
+            for name38 in STAGES38)
+        print("Checkpoint run",profile.name)
+    elif mode=="craft" and os.environ.get("VECTRA_POWER37")=="1":
         passed="VECTRA_POWER37_PASS" in report
     elif mode=="craft":
         passed=all(item in report for item in ("CRAFT_QA STARTER_PASS 1", "CRAFT_QA RESULT 1",
@@ -970,6 +998,8 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         return 1
     if profiling and report_performance(profile, width, height, monitor, scale, outdoor):
         return 1
+    if record_stages:
+        seal_recording(profile.name)
     print(f"PASS - VECTRA {name.lower()} test. See {log}")
     return 0
 
@@ -1016,6 +1046,62 @@ def game_resolution(windowed=False):
     return "-Res=0x0wf"
 
 
+STAGES38 = "arrival order unbox mat pads paste cooler power fault shipping approval offers stencil memory cables benchmark tuned tim".split()
+
+
+def stage_folder(run):
+    if not run or not re.fullmatch(r"Run-[A-Za-z0-9_-]+",run):
+        raise ValueError("Expected the original Run-... directory name")
+    root = (ROOT / "Saved/CraftProfile").resolve()
+    folder = root / run / "Saved/SaveGamesQA"
+    if folder.resolve() != folder or not folder.is_dir():
+        raise ValueError("Select a local CraftProfile QA run")
+    return folder
+
+
+def stage_data(folder, name):
+    path = folder / (name + ".stage")
+    if name not in STAGES38 or path.resolve() != path or not 0 < path.stat().st_size <= 524288:
+        raise ValueError("Invalid stage file")
+    return path.read_bytes()
+
+
+def verify_recording(run):
+    folder = stage_folder(run)
+    log = folder.parent.parent / "VectraCraft.log"
+    if log.resolve() != log:
+        raise ValueError("Redirected recording")
+    text = log.read_text(encoding="utf-8-sig")
+    if ("-VectraRecord38" not in text or "VECTRA_POWER37_PASS" not in text or
+            re.findall(r"QA38 recorded (\w+)", text)!=STAGES38 or
+            re.search(r"Fatal error|Ensure condition failed|: Error:", text) or
+            "Log file closed," not in text):
+        raise ValueError("Incomplete checkpoint run")
+    return folder
+
+
+def seal_recording(run):
+    folder = verify_recording(run)
+    digests = {name: hashlib.sha256(stage_data(folder, name)).hexdigest() for name in STAGES38}
+    if len(set(digests.values())) != len(STAGES38):
+        raise ValueError("Two checkpoints are identical")
+    with (folder/"stages.json").open("x",encoding="utf-8") as f:
+        json.dump(dict(run=run, hashes=digests),f,indent=2)
+
+
+def verified_stage(run, name):
+    folder = verify_recording(run)
+    index = folder / "stages.json"
+    if index.resolve()!=index or index.stat().st_size>8192:
+        raise ValueError("Invalid checkpoint index")
+    seal = json.loads(index.read_text(encoding="utf-8"))
+    data = stage_data(folder,name)
+    if (not isinstance(seal,dict) or seal.get("run")!=run or not isinstance(seal.get("hashes"),dict)
+            or seal["hashes"].get(name)!=hashlib.sha256(data).hexdigest()):
+        raise ValueError("Wrong or modified checkpoint")
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     checks = ("arrival","craft","album","outdooraudio","outdoor","outdoorprofile","graphics","smoke", "audio", "render", "order", "skip", "profile", "walk", "walkprofile", "saves", "life", "home", "founder", "starter", "neighborhood", "resume", "monitor", "glass", "kitchen", "garden", "fan", "acoustics", "radio", "monitorprofile", "glassprofile")
@@ -1051,7 +1137,13 @@ def main():
     parser.add_argument("--rooms",action="store_true",help="Exchange occupied stations during starter assembly")
     parser.add_argument("--turned-bench", action="store_true", help="Test a 37 degree loaded workstation in starter")
     parser.add_argument("--bench-keys", action="store_true", help="Exercise the keyboard path through all manual starter tools")
+    sprint = parser.add_mutually_exclusive_group()
+    sprint.add_argument("--record-stages",action="store_true",help="Full solo QA with validated stage saves")
+    sprint.add_argument("--resume-stage",choices=STAGES38,help="Open a QA checkpoint in a fresh offscreen profile")
+    parser.add_argument("--stage-run",help="Source Run-... name under Saved/CraftProfile")
     args = parser.parse_args()
+    if bool(args.resume_stage)!=bool(args.stage_run) or ((args.record_stages or args.resume_stage) and args.mode!="craft"):
+        parser.error("Checkpoint options require craft, --resume-stage requires --stage-run")
     if args.rail and (args.mode!="home" or any((args.sky,args.radar,args.chip_lab,args.seats,args.desk,args.plants,args.second_spin,args.after_hours,args.rooms,args.drop))):
         parser.error("--rail is a separate home route")
     if args.sky and (args.mode!="home" or any((args.radar,args.chip_lab,args.seats,args.desk,args.plants,args.second_spin,args.after_hours,args.rooms,args.drop))):
@@ -1120,7 +1212,7 @@ def main():
     if args.mode in checks:
         if args.workspace:
             workspace_environment()
-        return test_lab(base, args.mode, args.uhd,preset=PRESETS[args.preset],scale=args.scale,
+        return test_lab(base, args.mode, args.uhd,record_stages=args.record_stages,resume_stage=args.resume_stage,stage_run=args.stage_run,preset=PRESETS[args.preset],scale=args.scale,
                         res=args.res,quality_ssr=args.quality_ssr,rain=args.rain,no_reflex=args.no_reflex,material_review=args.material_review,bench_keys=args.bench_keys,turned_bench=args.turned_bench,chili=args.chili,bowl=args.bowl,seats=args.seats,court=args.court,desk=args.desk,drop=args.drop,rooms=args.rooms,plants=args.plants,after_hours=args.after_hours,breakfast=args.breakfast,second_spin=args.second_spin,court_tour=args.court_tour,brunch=args.brunch,chip_lab=args.chip_lab,radar=args.radar,sky=args.sky,rail=args.rail)
     launch = [base / "Binaries/Win64/UnrealEditor.exe", PROJECT]
     if args.mode in ("play", "lab"):

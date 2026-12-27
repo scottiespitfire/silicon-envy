@@ -91,16 +91,23 @@ void PrecisionGrip(USceneComponent* Tool,int32 Id,UMaterialInterface* Surface,bo
             {{-9.4,0.,15.57},3.62,2.72},{{-19.7,0.,21.69},4.53,3.61},
             {{-34.,0.,31.78},5.05,4.11},{{-50.,0.,42.06},5.6,4.65}},20);
         VectraHardware::FHardware Hardware{Surface};
-        auto* Mesh=Hardware.Finish(Mount,Knit,{.034f,.066f,.096f},.79f,0.f,false);
+        auto* Mesh=Hardware.Finish(Mount,Knit,{.043f,.081f,.129f},.79f,0.f,false);
         Mesh->ComponentTags.Add(GripTag);
         if(auto* Paint=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0)))
-            Paint->SetScalarParameterValue(TEXT("Fabric"),.72f);
+        {
+            Paint->SetScalarParameterValue(TEXT("Fabric"),.68f);
+            Paint->SetScalarParameterValue(TEXT("Detail"),.09f);
+        }
         Glove=Mesh;
     }
     // Keep the fingertips on the same handle rings through approach and
     // torque. The small axial motion absorbs spring load during the turn.
-    const FQuat Curl=FRotator(0.,Id==2 ? 90. : WristYaw,Pressure*2.7).Quaternion();
-    const double Press=Driving ? FMath::Clamp(Pressure-.55,0.,.45)*.28 : 0.;
+    // Thumb settles against the barrel as the tool takes load. Keep
+    // pressure local to the grip so the tip never slides off the work.
+    const double Load=FMath::SmoothStep(0.,1.,Pressure);
+    const double Creep=Id==3 ? .11 : Id==2 ? .055 : .025;
+    const FQuat Curl=FRotator(-.85*Load,Id==2 ? 90. : WristYaw,Load*2.7).Quaternion();
+    const double Press=Driving ? FMath::Clamp(Pressure-.55,0.,.45)*.28 : Creep*Load;
     const FTransform GripPose(Curl,Pinch-FVector(0.,0.,Press),FVector(Unit));
     if(!Glove->GetRelativeTransform().Equals(GripPose,1.e-5)) Glove->SetRelativeTransform(GripPose);
     if(!Glove->IsVisible()) Glove->SetVisibility(true);

@@ -344,9 +344,9 @@
         PState.HasPizzaOrdered=bPizzaEverOrdered || PizzaState>0;
         PState.StarterDone=StarterDone;
         PState.Clock=WalkTime.ClockText();
-        PState.Sender=Sim.BuildSpec().Buyer==1 ? TEXT("Jae Park") : Sim.BuildSpec().Buyer==2 ? TEXT("Sam Rivera") : Sim.Starter() ? (Sim.Tier()==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Maya Ortiz");
+        PState.Sender=FString(UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),Sim.BuildSpec().Buyer)));
         PState.Subject=Sim.AtDestination() ? TEXT("Test results & next offer") :
-            Sim.BuildSpec().Buyer==1 ? TEXT("Fast clocks for esports") : Sim.BuildSpec().Buyer==2 ? TEXT("A quiet editing card") :
+            Sim.BuildSpec().Buyer ? UTF8_TO_TCHAR(Sim.BuyerBrief(Sim.JobIndex(),Sim.BuildSpec().Buyer)) :
             Sim.Starter() ? (Sim.Tier()==0 ? TEXT("A 4 GB card for my old PC") : TEXT("Racing build")) :
             TEXT("Northline retail build");
         PState.NextStep=MovingDay ? FString(TEXT("Read Eli's message on the home PC.")) : NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);

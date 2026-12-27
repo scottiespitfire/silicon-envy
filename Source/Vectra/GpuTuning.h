@@ -44,6 +44,8 @@ namespace Vectra
         float ArtifactTempC = 92.f;
         float CrashTempC = 95.f;
         float ScorchedVrmTempC = 102.f;
+        // Instrument loads only. Relay's fixed city run always uses zero.
+        float CoreSoakC = 0.f, MemorySoakC = 0.f;
     };
 
     struct FAssemblyDefects
@@ -87,6 +89,8 @@ namespace Vectra
         int8_t FanCurveSteps = 0;    // -3..+4 (Quiet=-2, Balanced=0, Aggressive=+3)
         uint8_t Cooling = 0;         // ECoolingCompound
         int8_t MemClockSteps = 0;    // -4..+10 (each step = +50 MHz, range -200..+500 MHz)
+        uint8_t UnderSteps=0;       // 10 mV per step below nominal voltage
+        uint8_t Fan40=0,Fan65=0,Fan90=0; // 100 RPM units. All zero selects the factory curve.
 
         bool operator==(const FGpuTuning&) const = default;
         static constexpr FGpuTuning Stock() { return {0, 100, 0, 0, 0}; }
@@ -97,7 +101,9 @@ namespace Vectra
                    PowerLimitPct >= 75 && PowerLimitPct <= 125 && (PowerLimitPct % 5) == 0 &&
                    FanCurveSteps >= -3 && FanCurveSteps <= 4 &&
                    Cooling <= 1 &&
-                   MemClockSteps >= -4 && MemClockSteps <= 10;
+                   MemClockSteps >= -4 && MemClockSteps <= 10 && UnderSteps<=15 &&
+                   ((!Fan40 && !Fan65 && !Fan90) ||
+                    (Fan40>=6 && Fan40<=Fan65 && Fan65<=Fan90 && Fan90<=36));
         }
         int32_t ClockOffsetMHz() const { return int32_t(ClockOffsetSteps) * 25; }
         int32_t MemClockOffsetMHz() const { return int32_t(MemClockSteps) * 50; }
@@ -110,8 +116,29 @@ namespace Vectra
         }
         void SetFanCurveMode(EFanCurveMode Mode)
         {
+            Fan40=Fan65=Fan90=0;
             FanCurveSteps = (Mode == EFanCurveMode::Quiet) ? -2 :
                             (Mode == EFanCurveMode::Aggressive) ? 3 : 0;
+        }
+        float CurveRPM(float Celsius) const
+        {
+            const float T=std::clamp((Celsius-40.f)/25.f,0.f,2.f);
+            const float Low=Fan40?float(Fan40):8.f, Mid=Fan40?float(Fan65):16.f, High=Fan40?float(Fan90):26.f;
+            return 100.f*(T<=1.f ? Low+T*(Mid-Low) : Mid+(T-1.f)*(High-Mid));
+        }
+        bool AdjustPoint(int Row,int Delta)
+        {
+            if(!Delta || Row<0 || Row>3) return false;
+            const auto Old=*this;
+            if(Row==0) UnderSteps=uint8_t(std::clamp(int(UnderSteps)+Delta,0,15));
+            else
+            {
+                if(!Fan40) { Fan40=8; Fan65=16; Fan90=26; }
+                if(Row==1) Fan40=uint8_t(std::clamp(int(Fan40)+Delta,6,int(Fan65)));
+                if(Row==2) Fan65=uint8_t(std::clamp(int(Fan65)+Delta,int(Fan40),int(Fan90)));
+                if(Row==3) Fan90=uint8_t(std::clamp(int(Fan90)+Delta,int(Fan65),36));
+            }
+            return Old!=*this;
         }
         bool IsStock() const { return *this == Stock(); }
     };
@@ -177,7 +204,10 @@ namespace Vectra
         const float Qualified = float(Target) / float(std::max(1, Board.Score));
         const float Throughput = std::max(Qualified, 1.f + .20f*(SiliconQuality-1.f) + Build.GainPct()*.01f) - ScorchPenalty;
         const float PL = float(Tuning.PowerLimitPct) / 100.f;
-        const float MaxStableCore = std::max(0.f,75.f + float(Build.Headroom()) + (SQ - 0.88f) * 650.f + (PL - 1.0f) * 180.f);
+        // Less voltage lowers dynamic power but consumes this die's clock margin.
+        const float Volts=1.f-.01f*Tuning.UnderSteps;
+        const float MaxStableCore = std::max(0.f,75.f + float(Build.Headroom()) + (SQ - 0.88f) * 650.f + (PL - 1.0f) * 180.f)
+            -float(Tuning.UnderSteps)*(8.f+.55f*Tuning.UnderSteps);
         const float MaxStableMem = std::max(0.f,150.f + ((Build.Tech&512)?65.f:0.f) + float(FEdition::Delta(Build.Ram,-35,65)) + (SQ - 0.88f) * 1350.f + (PL - 1.0f) * 200.f);
         const float BaseNoise = 22.f + 32.f * std::log10(std::max(1.f, R.FanRPM / 550.f));
         const bool ProcessorOpen = (Defects.ColdMask & 1u) != 0;
@@ -195,7 +225,7 @@ namespace Vectra
         if (!(Build.Tech&64) && Build.GainPct()==0 && Build.WattsPct()==0 && Build.CoolingC()==0 && !Build.Interface && !Build.Headroom() &&
             !Defects.bUseLiquidMetal && Defects.AppliedMetalFraction<=0.f && Tuning.IsStock() && std::abs(SiliconQuality - 1.f) < 1e-4f &&
             !Defects.HasAnyDefect() && Defects.ThermalPasteCoverage>=1.f && Defects.PadCoveragePct>=100.f &&
-            R.Celsius<Cfg.ThrottleStartTempC && R.Celsius<Cfg.CrashTempC && R.Celsius<Cfg.ScorchedVrmTempC)
+            !Cfg.CoreSoakC && !Cfg.MemorySoakC && R.Celsius<Cfg.ThrottleStartTempC && R.Celsius<Cfg.CrashTempC && R.Celsius<Cfg.ScorchedVrmTempC)
         {
             Out.Metrics.NoiseDBA = BaseNoise;
             Out.Metrics.EfficiencyFPSW = (R.Watts > 1.f) ? (R.FPS / R.Watts) : 0.f;
@@ -219,7 +249,7 @@ namespace Vectra
         const float PowerThrottle = (PL < 1.f) ? (1.f - 0.50f * (1.f - PL)) : (1.f + 0.16f * (PL - 1.f));
         const float PowerDrawFactor = std::clamp(PL, 0.75f, 1.25f) *
             (1.f + 0.55f * std::max(0.f, CoreDelta) + 0.25f * std::max(0.f, MemDelta));
-        const float Demand = std::max(22.f, 22.f + (R.Watts - 22.f) * PowerDrawFactor * LeakageFactor * (1.f+Build.WattsPct()*.01f));
+        const float Demand = std::max(22.f, 22.f + (R.Watts - 22.f) * PowerDrawFactor * LeakageFactor * (1.f+Build.WattsPct()*.01f)*Volts*Volts);
         // A slot-only board has no auxiliary supply to draw from.
         const float Watts = Board.PowerWatts<=75 ? std::min(Demand,75.f) : Demand;
 
@@ -249,9 +279,9 @@ namespace Vectra
         const float OverhangPenaltyC = float(Defects.MisalignedVramPads) * 7.5f * FastLoadRamp;
         const float ScorchHeatC = Defects.bBoardScorch ? (6.5f * FastLoadRamp) : 0.f;
 
-        const float Celsius = std::clamp(
+        float Celsius = std::clamp(
             34.f + (BaseRise * (0.55f + 0.45f * HeatLoad) + OcHeatC) / std::max(0.55f, FanThermalDiv)
-                + (float(Build.CoolingC()) + PasteDeltaC) * FastLoadRamp + FilmPenaltyC + PastePenaltyC + OverhangPenaltyC + ScorchHeatC,
+                + (float(Build.CoolingC()) + PasteDeltaC) * FastLoadRamp + FilmPenaltyC + PastePenaltyC + OverhangPenaltyC + ScorchHeatC + Cfg.CoreSoakC,
             30.f, 114.f);
 
         // Report the hottest memory package. Adding healthy banks does not
@@ -260,8 +290,23 @@ namespace Vectra
         const float UnderCoverRatio = std::clamp((100.f - Defects.PadCoveragePct) / 100.f, 0.f, 1.f);
         const float VramDefectRatio = std::max(MissingPadRatio, UnderCoverRatio);
         const float VramRamp = std::clamp(Progress / 0.42f, 0.f, 1.f);
+        if(Tuning.Fan40)
+        {
+            // Solve the intersection of the temperature-controlled motor and
+            // heatsink response. Independent of frame rate and sampling order.
+            float Lo=30.f, Hi=114.f;
+            for(int I=0; I<10; ++I)
+            {
+                const float Mid=.5f*(Lo+Hi);
+                const float Cooling=std::clamp(.56f+.44f*Tuning.CurveRPM(Mid)/std::max(640.f,R.FanRPM),.68f,1.62f);
+                const float Expected=34.f+(BaseRise*(.55f+.45f*HeatLoad)+OcHeatC+Cfg.CoreSoakC)/Cooling+
+                    (float(Build.CoolingC())+PasteDeltaC)*FastLoadRamp+FilmPenaltyC+PastePenaltyC+OverhangPenaltyC+ScorchHeatC;
+                if(Expected>Mid) Lo=Mid; else Hi=Mid;
+            }
+            Celsius=.5f*(Lo+Hi);
+        }
         const float VramTempC = std::clamp(
-            Celsius + 6.f + VramDefectRatio * 42.f * VramRamp + std::max(0.f, MemMHz) * 0.016f * VramRamp,
+            Celsius + 6.f + VramDefectRatio * 42.f * VramRamp + std::max(0.f, MemMHz) * 0.016f * VramRamp + Cfg.MemorySoakC,
             34.f, 122.f);
         const bool VramOverheat = VramTempC >= 100.f;
 
@@ -279,7 +324,8 @@ namespace Vectra
         const float ColdSolderPenalty = MissingBanks ? 0.86f : 1.f;
         const float FPS = std::max(0.f, R.FPS * Throughput * ClockRatio * MemBoost * ColdSolderPenalty);
         const float ThermalFanDriver = std::max(Celsius, VramTempC - 10.f);
-        const float FanRPM = std::clamp(R.FanRPM * ((Build.Tech&64)?.92f:1.f) * (1.f+.01f*float(FEdition::Delta(Build.Cooler,14,-12))) * FanMult * (1.f + 0.24f * std::max(0.f, (ThermalFanDriver - 60.f) / 22.f)), 600.f, 3600.f);
+        const float FanRPM = Tuning.Fan40 ? Tuning.CurveRPM(Celsius) :
+            std::clamp(R.FanRPM * ((Build.Tech&64)?.92f:1.f) * (1.f+.01f*float(FEdition::Delta(Build.Cooler,14,-12))) * FanMult * (1.f + 0.24f * std::max(0.f, (ThermalFanDriver - 60.f) / 22.f)), 600.f, 3600.f);
         const float NoiseDBA = 22.f + 32.f * std::log10(std::max(1.f, FanRPM / 550.f));
 
         const float CoreOvershoot = std::max(0.f, (CoreMHz - MaxStableCore) / 50.f);
@@ -513,11 +559,19 @@ namespace Vectra
     inline constexpr int HairpinFirstTick = 71*BenchRunHz/10;
     inline constexpr int HairpinLastTick = 84*BenchRunHz/10;
     inline constexpr int PeakFirstTick = BenchRunTicks-2*BenchRunHz;
+    inline bool SignalCorruption39(const FTunedBenchResult& Sample)
+    {
+        const auto& M=Sample.Metrics;
+        return Sample.Reading.FPS>0.f && M.ArtifactLevel>.15f &&
+            (M.ClockUnstable || M.ThermalThrottle || M.Symptom==EBenchSymptom::MemoryContact);
+    }
     struct FBenchRunSummary
     {
         int FirstFaultTick = -1;
         FTunedBenchResult Fault{}, Final{};
         float HairpinMinFPS = 0.f, PeakMaxWatts = 0.f;
+        float PeakVramC=0.f;
+        int Artifacts=0;
         bool Stable = false;
     };
 
@@ -531,6 +585,8 @@ namespace Vectra
             const float Progress = float(Tick)/BenchRunTicks;
             const auto S = ReadBenchmarkTuned(Spec,Progress,Tune,SQ,Cfg,Defects);
             const auto& M = S.Metrics;
+            Run.PeakVramC=std::max(Run.PeakVramC,M.VramTempC);
+            if(SignalCorruption39(S)) ++Run.Artifacts;
             if (M.FailReason!=EBenchFailReason::None && Progress>=M.CrashProgress)
             {
                 Run.FirstFaultTick = Tick;

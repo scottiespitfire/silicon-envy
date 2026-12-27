@@ -8,7 +8,7 @@ public class Vectra : ModuleRules
     public Vectra(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "UMG", "ProceduralMeshComponent", "AudioMixer", "AudioExtensions", "Sockets", "ApplicationCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "UMG", "ProceduralMeshComponent", "AudioMixer", "AudioExtensions", "Sockets", "ApplicationCore", "ImageCore" });
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
 
         if (Target.Configuration != UnrealTargetConfiguration.Shipping)

@@ -14,8 +14,7 @@ const FHistoryRun* Attempts[8]={&Runs37.Latest,&Runs37.Previous,&Runs37.Pin};
 for(int32 I=3; I<RunSlots; ++I) Attempts[I]=&Runs37.Shipped[I-3];
 const auto Client=[&](const FHistoryRun& R)->FString
 {
-    if(R.Product.Buyer==1) return TEXT("Jae");
-    if(R.Product.Buyer==2) return TEXT("Sam");
+    if(R.Product.Buyer) return FString(UTF8_TO_TCHAR(Vectra::FEdition::Contact(R.Product.Buyer)));
     if(Personal && R.Job<2) return R.Job ? TEXT("Nora") : TEXT("Eli");
     return TEXT("Northline");
 };
@@ -80,7 +79,7 @@ HistoryUI.Type(TEXT("Relay"),172,87,31,White,700);
 HistoryUI.Rect(289,69,1,36,HistoryRule);
 HistoryUI.Type(TEXT("Test history"),316,87,25,White);
 HistoryUI.Type(Sim.IsRunning() ? TEXT("LIVE TEST IN PROGRESS   /   SAVED RUNS ONLY") :
-    TEXT("SIMULATED CARD TEST   /   CITY CIRCUIT"),1480,87,18,StudioMuted,600,1,825);
+    TEXT("CITY CIRCUIT    /    LEFT + RIGHT   Inspect one sample"),1480,87,18,StudioMuted,600,1,825);
 HistoryUI.Type(TEXT("COMPARE WITH LATEST"),117,158,19,StudioMuted);
 for(int32 I=0;I<RunSlots;++I)
 {
@@ -136,11 +135,32 @@ else
     constexpr int32 TurnStart=Vectra::HairpinFirstTick, TurnEnd=Vectra::HairpinLastTick;
     const auto LimitTick=[](const FHistoryRun& R){ return R.FaultTick>=0 ? R.FaultTick : Vectra::BenchRunTicks; };
     const int32 EndA=LimitTick(*Primary);
+    auto& Replay39=RelayPanel39;
+    const bool ChannelHot39=Over(424,769,101,57);
+    if((ChannelHot39 && Click) || Pressed(EKeys::C))
+    {
+        Replay39.Channel=(Replay39.Channel+1)%6; Cue(Vectra::UiAdjust);
+    }
+    const TCHAR* Units39[]={TEXT("FPS"),TEXT("W"),TEXT("\u00B0C"),TEXT("RPM"),TEXT("\u00B0C"),TEXT("dBA")};
+    const TCHAR* Fields39[]={TEXT("FPS"),TEXT("Watts"),TEXT("GPU"),TEXT("Fan"),TEXT("VRAM"),TEXT("Noise")};
+    const auto Point39=[&](const Vectra::FTunedBenchResult& Value39){
+        switch(Replay39.Channel) {
+        case 1: return Value39.Reading.Watts;
+        case 2: return Value39.Reading.Celsius;
+        case 3: return Value39.Reading.FanRPM;
+        case 4: return Value39.Metrics.VramTempC;
+        case 5: return Value39.Metrics.NoiseDBA;
+        default: return Value39.Reading.FPS;
+        }
+    };
+    const TCHAR* Unit39=Units39[Replay39.Channel];
     const auto PlotX=[&](int32 T){ return X+W*float(T)/Ticks; };
     // Capture both traces once per draw at the same 20 Hz sample boundaries.
     // Never extend a failed attempt with synthetic zeros or a flat tail.
     float Rates[2][Ticks+1]{};
     float Highest=60.f;
+    float Low39=1.e9f;
+    int32 ArtCount39[2]{};
     int32 HairpinLow=INDEX_NONE;
     for(int32 Track=0;Track<(ReferenceRun ? 2 : 1);++Track)
     {
@@ -148,37 +168,61 @@ else
         const int32 End=LimitTick(R);
         for(int32 T=0;T<=End;++T)
         {
-            const float FPS=R.Sample(float(T)/Ticks).Reading.FPS;
-            Rates[Track][T]=FPS;
-            Highest=FMath::Max(Highest,FPS);
-            if(!Track && T>=TurnStart && T<=TurnEnd && (HairpinLow==INDEX_NONE || FPS<Rates[0][HairpinLow]))
-                HairpinLow=T;
+            const auto Point=R.Sample(float(T)/Ticks);
+            Rates[Track][T]=Point39(Point);
+            Highest=FMath::Max(Highest,Rates[Track][T]);
+            if(Vectra::SignalCorruption39(Point)) ++ArtCount39[Track];
+            if(!Track && T>=TurnStart && T<=TurnEnd && Point.Reading.FPS<Low39)
+                { HairpinLow=T; Low39=Point.Reading.FPS; }
         }
     }
     const float Ceiling=20.f*FMath::CeilToFloat(Highest/20.f);
     const auto PlotY=[&](float FPS){return Y+H-H*FMath::Clamp(FPS/Ceiling,0.f,1.f);};
     if(Over(X,Y,W,H) && (Click || MX!=PreviousX || MY!=PreviousY))
+    {
+        Replay39.Playing=false;
         LogPosition=FMath::Clamp((MX-X)/W,0.f,1.f);
+    }
     if(Mouse) {PreviousX=MX;PreviousY=MY;}
     int32 Cursor=FMath::Clamp(FMath::RoundToInt(LogPosition*Ticks),0,Ticks);
+    const bool PlayHot39=Over(896,769,354,57);
+    if(bReducedMotion || Pressed(EKeys::Left) || Pressed(EKeys::Right)) Replay39.Playing=false;
+    if(Pressed(EKeys::P) || (PlayHot39 && Click))
+    {
+        if(bReducedMotion) Cursor=Cursor>=Ticks ? 0 : FMath::Min(Ticks,Cursor+Hz);
+        else
+        {
+            Replay39.Playing=!Replay39.Playing;
+            if(Cursor>=Ticks) Cursor=0;
+            Replay39.Playback=GetWorld()->GetTimeSeconds()-double(Cursor)/Hz;
+        }
+        Cue(Vectra::UiNavigate);
+    }
+    if(Replay39.Playing)
+    {
+        Cursor=FMath::Clamp(FMath::FloorToInt(float((GetWorld()->GetTimeSeconds()-Replay39.Playback)*Hz)),0,Ticks);
+        if(Cursor>=Ticks) Replay39.Playing=false;
+    }
     if(Pressed(EKeys::Right)) Cursor=FMath::Min(Ticks,Cursor+1);
     if(Pressed(EKeys::Left)) Cursor=FMath::Max(0,Cursor-1);
     const bool JumpHot=Over(530,769,344,57);
     if((JumpHot && Click) || Pressed(EKeys::F))
     {
+        Replay39.Playing=false;
         Cursor=HairpinLow!=INDEX_NONE && (Primary->FaultTick<0 || EndA>TurnEnd) ? HairpinLow : EndA;
         Cue(Vectra::UiNavigate);
     }
     LogPosition=float(Cursor)/Ticks;
-    HistoryUI.Type(TEXT("FPS"),490,163,23,StudioWhite,700);
+    HistoryUI.Type(Unit39,490,163,23,StudioWhite,700);
     const auto Legend=[&](const FHistoryRun& R,float LX,bool IsMain)
     {
         const auto Accent=IsMain ? Signal : Contrast;
         if(IsMain) HistoryUI.Rect(LX,161,32,3,Accent);
         else for(int32 I=0;I<3;++I) HistoryUI.Rect(LX+I*12,161,8,3,Accent);
         HistoryUI.Type(RunName(R),LX+44,162,20,Accent,600,0,310);
-        HistoryUI.Type(FString::Printf(TEXT("Core %+d   Mem %+d MHz   PL %d%%"),R.Tune.ClockOffsetMHz(),
-            R.Tune.MemClockOffsetMHz(),int32(R.Tune.PowerLimitPct)),LX,193,16,StudioMuted,500,0,348);
+        HistoryUI.Type(FString::Printf(TEXT("%+d / %+d MHz  %d%%  %d mV%s"),R.Tune.ClockOffsetMHz(),
+            R.Tune.MemClockOffsetMHz(),int32(R.Tune.PowerLimitPct),-int(R.Tune.UnderSteps)*10,
+            R.Tune.Fan40 ? TEXT("  custom fan") : TEXT("")),LX,193,16,StudioMuted,500,0,358);
     };
     Legend(*Primary,568,true);
     if(ReferenceRun) Legend(*ReferenceRun,970,false);
@@ -223,9 +267,13 @@ else
             HistoryUI.Type(RunVerdict(R)+TEXT("   /   No further samples"),LX,488,17,Attention,600,0,475);
             return;
         }
-        const auto Reading=R.Sample(LogPosition).Reading;
-        HistoryUI.Type(FString::Printf(TEXT("%.1f FPS   %.1f GB   %.1f W   %.1f \u00B0C"),
-            Reading.FPS,Reading.VRAMGB,Reading.Watts,Reading.Celsius),LX,488,18,Tint,600,0,475);
+        const auto Trace39=R.Sample(LogPosition);
+        const auto& Reading=Trace39.Reading;
+        HistoryUI.Type(Replay39.Channel<3 ?
+            FString::Printf(TEXT("%.1f FPS   %.1f GB   %.1f W   %.1f \u00B0C"),
+                Reading.FPS,Reading.VRAMGB,Reading.Watts,Reading.Celsius) :
+            FString::Printf(TEXT("%.0f RPM   %.1f dBA   VRAM %.1f \u00B0C"),
+                Reading.FanRPM,Trace39.Metrics.NoiseDBA,Trace39.Metrics.VramTempC),LX,488,18,Tint,600,0,475);
     };
     AtCursor(*Primary,500,Signal);
     if(ReferenceRun) AtCursor(*ReferenceRun,1001,Contrast);
@@ -273,6 +321,17 @@ else
     }
     else Insight=FString::Printf(TEXT("Run #%d    /    %d pts    /    %d required    /    %.1f W peak"),
         Primary->Id,Primary->Score,Primary->Target,Primary->PeakWatts);
+    if(ReferenceRun && Cursor<=EndA && Cursor<=LimitTick(*ReferenceRun))
+    {
+        const auto A39=Primary->Sample(LogPosition);
+        const auto B39=ReferenceRun->Sample(LogPosition);
+        const FString FrameTime39=A39.Reading.FPS>=1.f && B39.Reading.FPS>=1.f ?
+            FString::Printf(TEXT("%+.2f ms per frame"),1000.f/A39.Reading.FPS-1000.f/B39.Reading.FPS) :
+            FString(TEXT("Frame time --"));
+        Insight=FString::Printf(TEXT("vs #%d   %s %+.2f %s   /   %s   /   artifact samples %d vs %d"),
+            ReferenceRun->Id,Fields39[Replay39.Channel],Point39(A39)-Point39(B39),Unit39,
+            *FrameTime39,ArtCount39[0],ArtCount39[1]);
+    }
     HistoryUI.Type(Insight,500,642,18,White,500,0,965);
     const bool NoraTest=Personal && Primary->Job==1 && Primary->Spec.MemoryGB==8;
     const FString Requirement=NoraTest ? FString(TEXT("Optional efficiency test    /    Stable lap, 60+ FPS through the hairpin and 115 W max at peak.")) :
@@ -283,7 +342,12 @@ else
         FString(TEXT("This attempt did not pass. No card margin applies.")),500,707,19,StudioMuted,0,966);
     Round(530,769,344,57,5,JumpHot ? HistoryRule : Graphite);
     HistoryUI.Type(EndA<=TurnEnd ? TEXT("F   Jump to fault") : TEXT("F   Hairpin low"),702,797,21,JumpHot?HoverLime:White,600,.5f,318);
-    HistoryUI.Body(TEXT("Left / Right   Inspect trace"),1059,797,19,StudioMuted,.5f,330);
+    Round(424,769,101,57,5,ChannelHot39 ? HistoryRule : Graphite);
+    HistoryUI.Type(FString(TEXT("C   "))+Fields39[Replay39.Channel],475,797,17,
+        ChannelHot39 ? HoverLime : White,600,.5f,91);
+    Round(896,769,354,57,5,PlayHot39 ? HistoryRule : Graphite);
+    HistoryUI.Type(bReducedMotion ? TEXT("P   Step one second") : Replay39.Playing ? TEXT("P   Pause replay") :
+        TEXT("P   Play traces"),1073,797,21,PlayHot39 ? HoverLime : White,600,.5f,330);
 }
 if(CanReturn)
 {
@@ -292,7 +356,7 @@ if(CanReturn)
     HistoryUI.Type(Sim.IsRunning() ? TEXT("Enter   Watch live") : TEXT("Enter   Relay"),259,797,21,Ink,600,.5f,250);
     if((BackHot && Click) || Pressed(EKeys::Enter))
     {
-        bTestLog=false;
+        bTestLog=false; RelayPanel39={};
         LogLayout=Sim.Tier();
         Cue(Vectra::UiBack);
     }

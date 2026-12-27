@@ -408,6 +408,9 @@ private:
     FString BenchFailDetail;
     bool bVrmScorched[Vectra::BoardCount]{};
     int32 TuneFocus37=INDEX_NONE;
+    Vectra::FRelayPanel39 RelayPanel39{};
+    bool bAlbum39=false;
+    int32 AlbumJob39=0;
     int32 TuningDragSlider=INDEX_NONE;
     double Cooling37=-10.;
     float CurrentFanRPM=0.f;

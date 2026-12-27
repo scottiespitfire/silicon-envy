@@ -6,6 +6,7 @@
 #include "Fonts/CompositeFont.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
+#include "ImageCore.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -21,8 +22,9 @@ namespace VectraUI::Identity
         TStrongObjectPtr<UTexture2D> Logos[2];
         TStrongObjectPtr<UTexture2D> PartArt[5];
         TStrongObjectPtr<UTexture2D> PantryArt[5];
-        TStrongObjectPtr<UTexture2D> Installations[3];
-        bool bTriedInstall[3]{};
+        TStrongObjectPtr<UTexture2D> Installations[8];
+        bool bTriedInstall[8]{};
+        int32 LastPrint[8]{};
         bool bTriedFamily = false;
         bool bTriedLogo[2]{};
         bool bTriedPart[5]{};
@@ -254,9 +256,48 @@ namespace VectraUI::Identity
 
         UTexture2D* Install(int32 Id)
         {
-            static const TCHAR* const Files[]={TEXT("user0.png"),TEXT("user1.png"),TEXT("user2.png")};
-            if(Id<0 || Id>=3) return nullptr;
-            return LoadCardArt(Installations[Id],bTriedInstall[Id],TEXT("Identity/Customers"),Files[Id]);
+            // The key encodes the buyer, fan count and stripe from the sold
+            // edition. Keep only the last variant for each recipient.
+            if(Id<0 || Id>=144) return nullptr;
+            const int32 Which=Id%8, Count=1+(Id/8)%3;
+            auto& Slot=Installations[Which];
+            if(bTriedInstall[Which] && LastPrint[Which]==Id) return Slot.Get();
+            LastPrint[Which]=Id;
+            bTriedInstall[Which]=true;
+            Slot.Reset();
+            const FString Root=FPaths::ProjectContentDir()/TEXT("Identity/Customers");
+            const FString Photo=Count==2 ? FString::Printf(TEXT("user%d.png"),Which) :
+                FString::Printf(TEXT("user%dx%d.png"),Which,Count);
+            const FString MaskFile=FString::Printf(TEXT("user%dx%d_mask.png"),Which,Count);
+            FImage Scene39,Mask39;
+            if(!FImageUtils::LoadImage(*(Root/Photo),Scene39)) return nullptr;
+            Scene39.ChangeFormat(ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+            if(FImageUtils::LoadImage(*(Root/MaskFile),Mask39) &&
+                Mask39.SizeX==Scene39.SizeX && Mask39.SizeY==Scene39.SizeY)
+            {
+                Mask39.ChangeFormat(ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+                constexpr uint32 Tints[]={0x76B900,0x39C5DC,0xF49C45,0xA28BF5,0xE65559,0xDDE3EA};
+                const uint32 RGB=Tints[Id/24];
+                const FLinearColor Tint=FLinearColor::FromSRGBColor(FColor((RGB>>16)&255,(RGB>>8)&255,RGB&255));
+                auto Colors=Scene39.AsBGRA8();
+                for(int64 I=0;I<Colors.Num();++I)
+                {
+                    const uint8 A=Mask39.RawData[I*4];
+                    if(A<3) continue;
+                    const auto Light=FLinearColor::FromSRGBColor(Colors[I]);
+                    const auto Paint=Tint*FMath::Clamp(.25f+Light.GetLuminance()*1.8f,.29f,1.4f);
+                    Colors[I]=FMath::Lerp(Light,Paint,float(A)/255.f).ToFColorSRGB();
+                    Colors[I].A=255;
+                }
+            }
+            Slot.Reset(UTexture2D::CreateTransient(Scene39.SizeX,Scene39.SizeY,PF_B8G8R8A8,NAME_None,Scene39.RawData));
+            if(Slot.IsValid())
+            {
+                Slot->SRGB=true;
+                BuildLinearMipmaps(Slot.Get());
+                Slot->UpdateResource();
+            }
+            return Slot.Get();
         }
         UTexture2D* GetPantryArt(int32 Id)
         {

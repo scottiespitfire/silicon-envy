@@ -1,6 +1,8 @@
 #include "VectraLab.h"
 #include "BenchHeatAudio.h"
+#include "BenchFeel39.h"
 #include "AfterHoursPhoto.h"
+#include "CustomerPrint39.inl"
 #include "YardWeather.h"
 #include "Components/TextRenderComponent.h"
 #include "PlantPlacement.h"
@@ -318,10 +320,12 @@ void AVectraLab::ToggleSettings()
     {
         PauseInteractions(bSettings,bMuted);
         const double Now=GetWorld()->GetTimeSeconds();
-        if(bSettings) SettingsStart=Now;
+        if(bSettings) { SettingsStart=Now; RelayPanel39.Drag=-1; }
         else if(SettingsStart>=0.)
         {
             const double Wait=FMath::Max(0.,Now-SettingsStart);
+            if(RelayPanel39.Running) RelayPanel39.Start+=Wait;
+            if(RelayPanel39.Playing) RelayPanel39.Playback+=Wait;
             for(double* Start : {&DriverStart,&FitAt,&PasteAt,&PadAt,&ConnectAt,&UnplugAt37,&Cooling37,&UnpackAt})
                 if(*Start>=0.) *Start+=Wait;
             SettingsStart=-1.;
@@ -376,6 +380,8 @@ void AVectraLab::SetView(EView Next)
     if (!Walker || !PlayerOwner) return;
     bOnSofa=false;
     Entertainment.Console.Close();
+    if(Next!=EView::Test) RelayPanel39={};
+    bAlbum39=false;
     const EView Old=View;
     bSpinApp=bWorkshopApp=bBrandView=false; VenturePage=-1;
     SpinQuote=0;
@@ -2897,7 +2903,7 @@ void AVectraLab::DrawHUD()
         Mode->Simulation.Dispatch()!=Vectra::EDispatch::LabelInHand;
     if(HandleInstruments(CameraAllowed && !Entertainment.CameraActive)) return;
     const int32 OldPhotoCount=Entertainment.PhotoCount;
-    const bool CameraHandled=Vectra::AfterHours::Camera(Entertainment,Canvas,PlayerOwner,CameraAllowed,Clock,Office.Get(),ActiveSlot,Vectra::WorldTime(Mode->Simulation.ElapsedSeconds()),bReducedMotion);
+    const bool CameraHandled=Vectra::AfterHours::Camera(Entertainment,Canvas,PlayerOwner,CameraAllowed,Clock,Office.Get(),ActiveSlot,Vectra::WorldTime(Mode->Simulation.ElapsedSeconds()),bReducedMotion,(MoveInBits&32)!=0);
     if(Entertainment.CameraRoll && Entertainment.CameraRoll->Changed)
     {
         Entertainment.CameraRoll->Changed=false;
@@ -3130,6 +3136,10 @@ void AVectraLab::DrawHUD()
         bDesktop=true;
         Cue(Vectra::UiBack);
         return;
+    }
+    if (!bSettings && bAlbum39 && View==EView::Desk && PlayerOwner->WasInputKeyJustPressed(EKeys::Escape))
+    {
+        bAlbum39=false; Cue(Vectra::UiBack); return;
     }
     if (!bSettings && VenturePage>=0 && View==EView::Desk && PlayerOwner->WasInputKeyJustPressed(EKeys::Escape))
     {
@@ -3566,7 +3576,7 @@ void AVectraLab::RefreshMonitorScreen(bool bForce)
         (bHouseholdShop ? 8u : 0u) | (bOrdersTab ? 16u : 0u) | (bMarketTab ? 32u : 0u) |
         (bSpinApp ? 64u : 0u) | (bWorkshopApp ? 128u : 0u) | (bMailOpen ? 256u : 0u) |
         (bCalendar ? 512u : 0u) | (bCashStatement ? 1024u : 0u) |
-        (Entertainment.Console.IsOpen() ? 2048u : 0u) | (uint32(VenturePage+1)<<12) | (uint32(VentureRow)<<16);
+        (Entertainment.Console.IsOpen() ? 2048u : 0u) | (uint32(VenturePage+1)<<12) | (uint32(VentureRow)<<16) | (bAlbum39 ? uint32(1+AlbumJob39)<<24 : 0u);
     const FString Signature = FString::Printf(TEXT("%u|%u|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d"),
         Company.Revision(), Flags, int32(ReadMail), InboxRow, ShopRow, HouseholdRow, GearRow,
         MarketRange, VisualStudy, Entertainment.Site, Entertainment.Game, WaitingEquipment.Mask,

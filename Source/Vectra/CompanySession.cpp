@@ -37,6 +37,7 @@ void AVectraLab::OpenTitle()
     SelectedSlot=0;
     TitleCursor=0;
     bTitleSlots=bTitleNew=false;
+    bAlbum39=false; AlbumJob39=0; RelayPanel39={};
     bBrandView=false; VenturePage=-1; VentureRow=0; VentureNote.Reset(); AppliedLook=INDEX_NONE;
     TitlePointer=FVector2D(-1.,-1.);
     TitleFocusAt=-1.;
@@ -358,11 +359,14 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     Kitchen.UpdateStock(Mode->Simulation);
     bHarborOn=Record.Work.FanOn!=0;
     Home.Update(WorldTime(Mode->Simulation.ElapsedSeconds()));
-    if(!Visiting && Record.Work.Album.Count)
+    if(!Visiting && (Record.Work.Album.Count || Record.Work.Award39))
     {
         Entertainment.CameraRoll=MakeShared<AfterHours::FPhotoStudio>();
         Entertainment.CameraRoll->Restore(SelectedSlot,Record.Work.Album,Office.Get());
         Entertainment.PhotoCount=Record.Work.Album.Count;
+        Entertainment.CameraRoll->Award39=Record.Work.Award39;
+        if(Record.Work.Award39)
+            Entertainment.CameraRoll->Develop39(Office.Get(),Mode->Simulation,Record.Work.Award39-1);
         Entertainment.PinnedPhoto=Entertainment.CameraRoll->Lens.Pinned;
     }
     ActiveSlot=Visiting ? INDEX_NONE : SelectedSlot;
@@ -394,7 +398,8 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
         ScrewOrder[I]=Record.Work.Corners[I];
         ScrewCount[I]=(Record.Fasteners>>(3*I))&7;
         Prep[I]=Record.State.Stages[I]>=3 ? 3 : (Record.Fasteners>>(9+2*I))&3;
-        if (Record.State.Stages[I]==2 && Prep[I]>=2 && !PlacedPads[I].Order)
+        if (Record.State.Stages[I]==2 && Prep[I]>=2 && !PlacedPads[I].Order &&
+            !Record.Work.Board37.Samples.ContainsByPredicate([I](const auto& P){return P.Design==I && P.Initialized;}))
             PlacedPads[I]=Vectra::FPadRun::Sequential(Mode->Simulation.BoardAt(I).ChipsRequired());
         if (Record.State.Stages[I]==4 && I==Record.State.Selection &&
             (Record.bRigConnected || Mode->Simulation.IsRunning() || Mode->Simulation.Dispatch()!=EDispatch::Bench))
@@ -518,7 +523,11 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     Save.Work.RugYaw=FRotator::NormalizeAxis(FreeRug.Z);
     FMemory::Memcpy(Save.Work.Corners,ScrewOrder,sizeof(ScrewOrder));
     Save.Work.Seats=Home.Seats;
-    if(Entertainment.CameraRoll) Save.Work.Album=Entertainment.CameraRoll->Snapshot();
+    if(Entertainment.CameraRoll)
+    {
+        Save.Work.Album=Entertainment.CameraRoll->Snapshot();
+        Save.Work.Award39=Entertainment.CameraRoll->Award39;
+    }
     Save.Work.Presets=Presets;
     Save.Work.Rail=InstrumentSetup;
     Save.Work.MoveInBits=MoveInBits;

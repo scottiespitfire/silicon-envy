@@ -86,6 +86,7 @@ namespace Vectra
         uint8 PizzaSlices=0; // 0..6 slices remaining.
         double PizzaDue=0.; // Elapsed simulation seconds when pizza arrives.
         // V30 GPU Experimentation, Safe Rollback & Independent Personal Records.
+        uint8 Award39=0; // 1-based approved job on the wall
         FRunBook37 Runs37{};
         FBoardState37 Board37{};
         FGpuTuning ActiveTuning=FGpuTuning::Stock();
@@ -181,9 +182,10 @@ namespace Vectra
         static constexpr int32 V33Bytes = FFoundry::Bytes;
         // V34 appends a zero-padded founder name, six appearance choices, story and keys.
         static constexpr int32 V34Bytes = FFounderProfile::FieldBytes;
+        static constexpr int32 V37Bytes=45; // eleven tuning profiles plus the framed job
         static constexpr int32 V36Bytes=FRunBook37::EmptyBytes+FBoardState37::EmptyBytes;
         static constexpr int32 V35Bytes = FLedger36::FieldBytes+3+4;
-        static constexpr int32 AfterAlbum = V24Bytes+V25Bytes+V26Bytes+V27Bytes+V28Bytes+V29Bytes+V30Bytes+V31Bytes+V32Bytes+V33Bytes+V34Bytes+V35Bytes+V36Bytes;
+        static constexpr int32 AfterAlbum = V24Bytes+V25Bytes+V26Bytes+V27Bytes+V28Bytes+V29Bytes+V30Bytes+V31Bytes+V32Bytes+V33Bytes+V34Bytes+V35Bytes+V36Bytes+V37Bytes;
         static constexpr int32 AfterLamp = V23Bytes+AfterAlbum;
         static constexpr int32 AfterBreakfast = V22Bytes+AfterLamp;
         static constexpr int32 AfterScores = V21Bytes+AfterBreakfast;
@@ -197,7 +199,7 @@ namespace Vectra
 
     struct FCompanySave
     {
-        static constexpr uint32 FileVersion = 36;
+        static constexpr uint32 FileVersion = 37;
         FCompanySnapshot State;
         FWorkshopProgress Work;
         uint8 ReadMail = 0;

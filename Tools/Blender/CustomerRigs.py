@@ -1,7 +1,10 @@
 """Original customer PC installations, in centimetres, for the in-game inbox.
 
 blender -b --factory-startup --python-exit-code 1 -P Tools/Blender/CustomerRigs.py
-Append -- 0, -- 1 or -- 2 for a single photo. Renders are CPU only.
+Append -- 0 through -- 7 for a single original twin photo. To publish the
+single / triple variants and all three layouts' matching trim masks without
+replacing original photos, append -- variants [optional edition numbers].
+For masks only append -- masks [optional edition numbers]. CPU rendering only.
 """
 from math import pi, sin, cos
 from pathlib import Path
@@ -15,6 +18,7 @@ from mathutils import Matrix, Vector as V
 output = Path(__file__).resolve().parents[2] / 'Content' / 'Identity' / 'Customers'
 tau = 2*pi
 targets = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+mode = targets.pop(0) if targets and targets[0] in ('variants', 'masks') else 'original'
 
 
 def obj(name, data, at=(0, 0, 0)):
@@ -157,17 +161,24 @@ def impeller(x, y, z, radius, gpu=False):
     ring(x,y-.486,z,.89*r,.033,steel)
     if gpu:
         # Processor motif printed on the production hubs, without lettering.
-        box((x,y-.53,z),(.89,.015,.89),chip,.007)
+        k=radius/5.15
+        box((x,y-.53,z),(.89*k,.015,.89*k),chip,.007)
         for i in (-1,0,1):
             for sign in (-1,1):
-                box((x+i*.24,y-.53,z+sign*.63),(.15,.015,.16),ivory)
-                box((x+sign*.63,y-.53,z+i*.24),(.16,.015,.15),ivory)
-            box((x+i*.125,y-.544,z-i*.118),(.39,.016,.089),ink,0,(0,-.78,0))
+                box((x+i*.24*k,y-.53,z+sign*.63*k),(.15*k,.015,.16*k),ivory)
+                box((x+sign*.63*k,y-.53,z+i*.24*k),(.16*k,.015,.15*k),ivory)
+            box((x+i*.125*k,y-.544,z-i*.118*k),(.39*k,.016,.089*k),ink,0,(0,-.78,0))
     else:
         disc((x,y-.52,z),.70*r,.054,steel)
 
 
-def card():
+def inlay(at, size, edge, rot=(0,0,0)):
+    # The customer's case lighting, loom and factory processor caps stay
+    # independent of the player's trim, even when originally the same hue.
+    strips.append(box(at, size, tint, edge, rot))
+
+
+def card(fans):
     # Vertical PCIe riser and slotted rear I/O bracket on the left.
     box((-17,-13,15.4),(1.22,7.8,15.8),steel,.16)
     for i in range(12):
@@ -184,19 +195,46 @@ def card():
         box((x,-12.7,21.65),(.29,1.81,.2),gold,.055)
     # Fan cutouts are recessed in the face, with a stepped turned edge.
     y, z = -16.59, 15.7
-    box((-2,-15.9,z),(30.23,1.01,11.68),shell,.38)
+    if fans == 1:
+        # Open end over the fin stack, as on the one-rotor production card.
+        box((-7.83,-15.9,z),(18.57,1.01,11.68),shell,.32)
+        box((12.24,-15.9,z),(1.75,1.01,11.68),shell,.22)
+        for side in (-1,1):
+            box((6.15,-15.9,z+side*5.39),(11.66,1.01,.9),shell,.13)
+            wire([(1.45,-15.74,z+side*3.28),(10.98,-15.74,z+side*3.28)],.108,fin)
+        for i in range(-8,9):
+            box((6.15+i*.55,-15.96,z),(.21,.70,10.19),shell,.052,(0,.10472,0))
+            box((6.15+i*.55,-16.315,z),(.055,.04,10.19),fin,.014,(0,.10472,0))
+        inlay((6.15,-16.448,z+5.31),(9.62,.11,.25),.047)
+    else:
+        box((-2,-15.9,z),(30.23,1.01,11.68),shell,.38)
     for sign in (-1,1):
         box((-2,y+.1,z+sign*5.655),(27.83,.26,.225),steel,.065)
-        box((-2+sign*2.16,y+.029,z),( .35,.235,10.78),accent,.093)
+        if fans==3:
+            # Centre rail stays outside all three blade tracks.
+            box((-2,y+.028,z+sign*5.06),(6.22,.33,1.29),graphite,.099)
+            for offset, length in ((7.32,8.14),(-4.52,2.48)):
+                inlay((-2+sign*offset,y+.025,z+sign*5.02),(length,.25,.36),.065)
+        else:
+            inlay((-2+sign*2.16,y+.029,z),(.35,.235,10.78),.093)
         for side in (-1,1):
             screw(-2+side*14.26,y-.005,z+sign*4.83,.22)
-        impeller(-2+sign*8.15,y-.48,z,5.15,True)
-    box((-2,y-.024,z),(3.87,.34,11.34),graphite,.16)
-    for sign in (-1,1):
-        for i in range(8):
-            box((-2,y-.23,z+sign*(2.31+.41*i)),(3.15,.12,.19),blade,.037,(0,-.087,0))
-    for i in (-1,0,1):
-        box((-2+i*.595,y-.235,z),(.29,.051,1.43),accent,.02,(0,.40,0))
+        if fans==2 or (fans==1 and sign<0):
+            impeller(-2+sign*8.15,y-.48,z,5.15,True)
+    if fans==3:
+        for i in (-1,0,1):
+            impeller(-2+9.30*i,y-.48,z,5.15*.79,True)
+            inlay((-2+i*.385,y-.174,z+5.06),(.19,.091,.854),.023,(0,.40,0))
+    else:
+        box((-2,y-.024,z),(3.87,.34,11.34),graphite,.16)
+        for sign in (-1,1):
+            for i in range(8):
+                box((-2,y-.23,z+sign*(2.31+.41*i)),(3.15,.12,.19),blade,.037,(0,-.087,0))
+        for i in (-1,0,1):
+            inlay((-2+i*.595,y-.235,z),(.29,.051,1.43),.02,(0,.40,0))
+    # The starter tower is powered by the slot.
+    if edition == 6:
+        return
     # Keyed connector and ribbon of separately sleeved PCIe power leads.
     box((7.6,-12.93,22.16),(3.8,2.4,1.85),ink,.19)
     box((7.6,-14.18,22.16),(1.24,.19,1.1),blade,.058)
@@ -312,7 +350,11 @@ def surroundings():
             box((31+14*i,-6.19,28),(10,.21,7.55),clips[i],.07)
 
 
-def render(which):
+def render(edition_id, fans):
+    global edition, strips, tint
+    edition=edition_id
+    strips=[]
+    which=(0,1,2,0,1,2,0,1)[edition]
     global sc, index, rng, meshes, steel, ink, graphite, case, ivory, blade, chip, rotor
     global gold, fin, accent, shell, led, trim, braid, pcb, wall, wood, leaf, pottery, clips, screen
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -339,11 +381,30 @@ def render(which):
     pottery=mat('Planter',(.68,.31,.15),.33)
     screen=mat('Display',(.009,.017,.041),.44,glow=1)
     clips=[mat('Timeline',c,.46,glow=1) for c in ((.036,.14,.63),(.42,.12,.67),(.23,.57,.42),(.48,.24,.16))]
-    surroundings()
-    chassis()
-    card()
+    if edition >= 3:
+        # Home theater, open overclocking rig, retail floor, Eli's hand-me-down and Nora's racer.
+        colors = [((.033,.047,.045),(.47,.29,.14)), ((.31,.31,.345),(.66,.05,.02)),
+                  ((.02,.025,.034),(.12,.7,.53)), ((.026,.03,.036),(.43,.8,.016)),
+                  ((.12,.13,.156),(.88,.29,.01))]
+        shroud, stripe = colors[edition-3]
+        shell = mat('Custom finish',shroud,.3,.45,texture=.14)
+        accent = mat('Trim detail',stripe,.36,.14,glow=.17)
+        if edition in (3,6):
+            led = mat('Dark intake',(.048,.059,.05),.33,.36)
+            case = mat('Old tower',(.073,.075,.077) if edition==6 else (.53,.49,.4),.48,.25,texture=.19)
+        if edition == 4:
+            led = mat('Violet LEDs',(.8,.075,.83),.29,glow=3.5)
+    tint = accent if fans==2 else mat('Unpainted trim',(.51,.51,.51),.33,.15,glow=.19)
+    photograph=mode=='original' or (mode=='variants' and fans!=2)
+    if photograph:
+        surroundings()
+        chassis()
+    card(fans)
     aim=[(3.3,-13.7,18.9),(-2.,-15.1,19.),(4.7,-14.6,18.1)][which]
     at=[(22,-68,29.6),(-20,-60.5,15.26),(25.8,-68.7,36.8)][which]
+    if edition>=3:
+        at=[(12,-68,25),(-32,-58,31),(13,-67,16),(-22,-65,31),(27,-62,20)][edition-3]
+        aim=[(-2,-14,19),(-4,-14,18),(1,-14,18),(-3,-14,18),(4,-14,18)][edition-3]
     cam=bpy.data.cameras.new('Phone')
     cam.lens=[38,39,38][which]
     sc.camera=obj('Customer',cam,at)
@@ -383,9 +444,36 @@ def render(which):
     sc.view_settings.view_transform='AgX'
     sc.view_settings.look='AgX - Medium High Contrast'
     output.mkdir(parents=True,exist_ok=True)
-    sc.render.filepath=str(output/f'user{which}.png')
+    stem = f'user{edition}x{fans}'
+    if photograph:
+        sc.render.filepath=str(output/(f'user{edition}.png' if mode=='original' else f'{stem}.png'))
+        bpy.ops.render.render(write_still=True)
+    if mode=='original':
+        return
+    # Render the same geometry and optics as a raw linear mask. These inlays
+    # are visible on the front of the shroud and clear the rotor rims.
+    for item in sc.objects:
+        if item!=sc.camera and item not in strips:
+            item.hide_render=True
+    world.node_tree.nodes.get('Background').inputs['Strength'].default_value=0
+    mask=mat('Inlay coverage',(0,0,0))
+    nodes=mask.node_tree.nodes
+    shader=nodes.new('ShaderNodeEmission')
+    shader.inputs['Color'].default_value=(1,1,1,1)
+    mask.node_tree.links.new(shader.outputs[0],nodes.get('Material Output').inputs['Surface'])
+    for item in strips:
+        item.material_slots[0].material=mask
+    sc.cycles.use_denoising=False
+    sc.cycles.max_bounces=0
+    sc.cycles.samples=12
+    sc.cycles.use_adaptive_sampling=False
+    sc.view_settings.look='None'
+    sc.view_settings.view_transform='Raw'
+    sc.render.dither_intensity=0
+    sc.render.filepath=str(output/f'{stem}_mask.png')
     bpy.ops.render.render(write_still=True)
 
 
-for number in (list(map(int,targets)) or range(3)):
-    render(number)
+for number in (list(map(int,targets)) or range(8)):
+    for count in ((1,3,2) if mode!='original' else (2,)):
+        render(number,count)

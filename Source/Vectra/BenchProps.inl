@@ -206,7 +206,11 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
         const FVector Source=Frame.InverseTransformPosition(Origin);
         const FVector Strike=Frame.InverseTransformVector(Dir);
         const bool Stenciling=Id==3 && NeedsStencil();
-        const double Plane=Id==1 ? 2.15 : Id==2 ? .595 : Stenciling ? .19 : .515;
+        // Keep a lifted nozzle clear of the fresh film while aiming the
+        // next stroke. A tilt only changes the ray, not the painted UV.
+        const double Lift39=Id==3 && !Stenciling && !Engaged && !bReducedMotion ?
+            .43*(1.-FMath::SmoothStep(0.,.65,double(SyringePlungerPress))) : 0.;
+        const double Plane=Id==1 ? 2.15 : Id==2 ? .595 : Stenciling ? .19 : .515+Lift39;
         if(Strike.Z>=-.001 || Source.Z<=Plane) return Hover;
         const FVector Touch=Source+Strike*((Plane-Source.Z)/Strike.Z);
         const double Edge=Stenciling || Id==1 || Id==2 ? 6.9 : 2.85;
@@ -334,10 +338,12 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
                 const FVector2D RawVel=(ToolSmoothedPixel-Prev)/ToolDt;
                 ToolVel=FMath::Vector2DInterpTo(ToolVel,RawVel,ToolDt,12.f);
             }
+            const float Damping39=(Id==1 && bReflowHeatActive) || (Id==3 && (StencilSyringe || bHadPrevPasteUV))
+                ? .28f : (Id==2 ? .36f : 1.f);
             VelTilt=FRotator(
-                FMath::Clamp(-float(ToolVel.Y)*0.014f,-14.f,14.f),
+                Damping39*FMath::Clamp(-float(ToolVel.Y)*0.014f,-14.f,14.f),
                 0.f,
-                FMath::Clamp(float(ToolVel.X)*0.016f,-16.f,16.f));
+                Damping39*FMath::Clamp(float(ToolVel.X)*0.016f,-16.f,16.f));
         }
         else if (!Held && LastHeldToolId==Id)
         {
@@ -369,7 +375,7 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
         }
         // The PH1 is the full 17.7 cm Blender export from dock to screw.
         const double Factor=Id==1 ? .77 : Id==5 && !Held ? .74 : 1.;
-        const double Radius=Id==2 ? .067 : Id==1 ? 1.86 : Id==3 ? 1.11 : Id==4 ? 1.28 : .72;
+        const double Radius=Id==2 ? .18 : Id==1 ? 1.86 : Id==3 ? 1.11 : Id==4 ? 1.28 : .72;
         const double Height=Held ? LabCenter.Z+10. : BenchMatZ+Radius*Factor+.045;
         const FVector UseEye = Held ? Eye : BaseEye;
         const FQuat UseLens = Held ? Lens : BaseLens;
@@ -393,6 +399,28 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
             FVector(Id==1 ? -1.33 : 0.,0.,Id==4 ? 8.85 : Id==3 ? 4.4 : 6.);
         FVector Tip=Held || Id==2 ? Aim : Aim-Facing.RotateVector(Centre*Factor);
         double Unit=Factor,GripYaw=0.,GripPressure=Id==3 ? double(SyringePlungerPress) : double(ToolCharge);
+        if(Held && Id==2 && Board)
+        {
+            // Roll the pad into the same plane as the chip and turn it
+            // crosswise for the side banks. The contact point stays put.
+            const FTransform& PadFrame39=Board->GetComponentTransform();
+            const FVector OnBoard39=PadFrame39.InverseTransformPosition(Tip);
+            double Nearest39=1.e9;
+            int32 PadBank39=INDEX_NONE;
+            for (int32 Bank=0; Bank<Sim.ChipsFitted(); ++Bank)
+            {
+                const double Distance39=(OnBoard39-MemoryPad(Bank)-FVector(0.,0.,.595)).SizeSquared();
+                if(Distance39<Nearest39) { Nearest39=Distance39; PadBank39=Bank; }
+            }
+            if(PadBank39!=INDEX_NONE)
+            {
+                const double Align39=1.-FMath::SmoothStep(.38,3.2,Nearest39);
+                const FQuat PadRotation39=PadFrame39.GetRotation()*FRotator(0.,PadBank39>=4 ? 90. : 0.,0.).Quaternion();
+                Facing=FQuat::Slerp(Facing,PadRotation39,Align39);
+                Unit=FMath::Lerp(Unit,PadFrame39.GetScale3D().X,Align39);
+                GripPressure=.24+.65*Align39;
+            }
+        }
         if(Held && (Id==4 || Plug) && Pivot && Board)
         {
             // Use the input's projected hit rectangles, then close the last
@@ -473,7 +501,8 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
         {
             const FVector Hover=UseEye+Ray*((Height-UseEye.Z)/Ray.Z);
             const FVector Aim=bToolHeld ? ContactPoint(UseEye,Ray,Hover,7,bHadPrevPasteUV) : Hover;
-            const FQuat Facing=Bay*FRotator(0.,bToolHeld ? 0. : 90.,bToolHeld ? 48. : 90.).Quaternion();
+            const double Wipe39=bToolHeld && !bReducedMotion && bHadPrevPasteUV ? 3.5*FMath::Sin(GetWorld()->GetTimeSeconds()*13.) : 0.;
+            const FQuat Facing=Bay*FRotator(Wipe39,bToolHeld ? 0. : 90.,bToolHeld ? 48. : 90.).Quaternion();
             const FTransform Pose(Facing,Aim,FVector(1.0));
             if (!AlcoholSwabProp->GetComponentTransform().Equals(Pose,1.e-6)) AlcoholSwabProp->SetWorldTransform(Pose);
             if (!AlcoholSwabProp->IsVisible()) AlcoholSwabProp->SetVisibility(true,true);

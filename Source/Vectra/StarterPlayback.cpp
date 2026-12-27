@@ -2,6 +2,13 @@
 
 #if !UE_BUILD_SHIPPING
 #include "WorkshopPawn.h"
+#include "AfterHoursPhoto.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SViewport.h"
+#include "Widgets/SWindow.h"
+#include "Engine/GameViewportClient.h"
+#include "WorldClock.h"
+extern bool WriteStage38(const TCHAR* Mark,const Vectra::FCompanySave& Save);
 #include "CompanySave.h"
 #include "LocalNews.h"
 #include "ModularBay.h"
@@ -56,10 +63,11 @@ void AVectraLab::TestStarter()
         GetWorld()->GetTimerManager().SetTimer(Handle,
             FTimerDelegate::CreateWeakLambda(this,MoveTemp(Fn)),Time+ReadbackDelay,false);
     };
-    auto Check=[this,&At,&Sim,Passed](float Time,const TCHAR* Step,TFunction<bool()> Expect){
-        At(Time,[this,Time,Step,Expect,&Sim,Passed](){
+    TFunction<bool(const TCHAR*)> SaveStage;
+    auto Check=[this,&At,&Sim,Passed,&SaveStage](float Time,const TCHAR* Step,TFunction<bool()> Expect){
+        At(Time,[this,Time,Step,Expect,&Sim,Passed,SaveStage](){
             if (!bTitle && !bSettings && ActiveSlot==INDEX_NONE && Sim.Starter() && Sim.JobIndex()==0 &&
-                Sim.GetOrder().Lab.Selection()==0 && Expect()) return;
+                Sim.GetOrder().Lab.Selection()==0 && Expect() && (!SaveStage || SaveStage(Step))) return;
             *Passed=false;
             UE_LOG(LogTemp,Error,TEXT("Starter path failed at %s (%.2fs view %d cash %d kit %d stage %d chips %d prep %d screws %d rig %d)"),
                 Step,Time,int32(View),Sim.Cash(),int32(Sim.Kit()),Sim.Fitted(),Sim.ChipsFitted(),
@@ -87,6 +95,7 @@ void AVectraLab::TestStarter()
 
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraCraftRoute")))
     {
+#include "Workflow38.inl"
 #include "CraftRoute.inl"
         return;
     }

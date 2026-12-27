@@ -9,7 +9,7 @@ const bool ReviewMail=Sim.CanBeginNextOrder() || !Purchased || HasReply;
 auto Destination=[&](int32 Row)
 {
     const int32 Buyer=Sim.Foundry().Cards[Row].Buyer;
-    if (Buyer) return FString(Buyer==1 ? TEXT("Jae Park") : TEXT("Sam Rivera"));
+    if (Buyer) return FString(UTF8_TO_TCHAR(Sim.BuyerName(Row,Buyer)));
     const int32 GBSize=Sim.JobBoard(Row).MemoryGB;
     return FString(GBSize==4 ? TEXT("Eli") : GBSize==8 ? TEXT("Nora") :
         (Delivered>=2 || Row<=Delivered) ? TEXT("Maya (Northline)") : TEXT("Retail partner"));

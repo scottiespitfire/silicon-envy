@@ -20,14 +20,15 @@ const int32 MailCapacity=Sim.Capacity(MailJob);
 const int32 MailSale=Sim.PriceFor(MailJob)+Sim.CraftPremium(MailJob);
 const int32 PreviousBuyer=MailJob ? Sim.Foundry().Cards[MailJob-1].Buyer : 0;
 const bool RepeatRequest=!CustomBuyer && !PreviousBuyer && !StarterJob && Sim.Tier()>0 && !HasReply;
-const TCHAR* PriorName=PreviousBuyer==1 ? TEXT("Jae") : PreviousBuyer==2 ? TEXT("Sam") : StarterJob ? TEXT("Eli") : TEXT("Nora");
-const bool PerformanceBrief=CustomBuyer==1;
+const FString PriorName=MailJob ? FString(UTF8_TO_TCHAR(Sim.BuyerName(MailJob-1,PreviousBuyer))) : FString();
+const TCHAR* const Address39[]={TEXT(""),TEXT("jae@inbox.example"),TEXT("sam@inbox.example"),TEXT("hana@inbox.example"),TEXT("quinn@inbox.example"),TEXT("dev@inbox.example")};
+const TCHAR* const Initial39[]={TEXT(""),TEXT("JP"),TEXT("SR"),TEXT("HC"),TEXT("QT"),TEXT("DS")};
 const int32 MailRating=Sim.RatingFor(MailJob);
-const FString BuyerFocus=PerformanceBrief ? TEXT("Esports") : TEXT("Video editing");
+const FString BuyerFocus(UTF8_TO_TCHAR(Sim.BuyerBrief(MailJob,CustomBuyer)));
 const FString PreviousEdition=RepeatRequest ? EditionForJob(Sim.JobIndex()-1) : FString();
 const FString CustomerTitle=CustomBuyer ? (HasReply ?
     TEXT("Approved  /  ")+GB(MailCapacity)+TEXT("  /  ")+Digits(MailRating)+TEXT(" of 5 stars") :
-    BuyerFocus+TEXT("  /  ")+GB(MailCapacity)+(PerformanceBrief ? TEXT(" for tournament play") : TEXT(" for the edit suite"))) : HasReply ?
+    BuyerFocus+TEXT("  /  ")+GB(MailCapacity)+TEXT(" request")) : HasReply ?
     (StarterJob ? FString(EliJob ? TEXT("Approved - game night is back!") : TEXT("Approved - clean lap at 1080p!")) :
         GB(MailCapacity)+(Sim.Tier()==0 ? TEXT(" passed the city test") :
             Sim.Tier()==1 ? TEXT(" passed on the racing rig") : TEXT(" ready for the showroom"))) :
@@ -47,13 +48,13 @@ const int32 RowCount=FollowOn ? 4 : 3;
 if (InboxRow>=RowCount) InboxRow=0;
 const TCHAR* Names[]={*DeskRecipient,TEXT("Jon Bell"),TEXT("Ren Lee"),NextSender};
 const TCHAR* Firms[]={CustomBuyer ? *BuyerFocus : StarterJob ? TEXT("PC gamer") : TEXT("Northline Retail"),TEXT("Supplier tip - Circuit Supply"),TEXT("Cherry Hill Flats"),NextFirm};
-const TCHAR* Addresses[]={PerformanceBrief ? TEXT("jae@inbox.example") : CustomBuyer==2 ? TEXT("sam@inbox.example") :
+const TCHAR* Addresses[]={CustomBuyer ? Address39[CustomBuyer] :
     StarterJob ? (EliJob ? TEXT("eli@inbox.example") : TEXT("nora@inbox.example")) :
     TEXT("maya@northline.example"),TEXT("jon@circuitsupply.example"),TEXT("ren@cherryhillflats.example"),NextAddr};
 const FString Subjects[]={CustomerTitle, TEXT("Tip: Matching memory modules"), TEXT("Packages and pickups"), NextSubject};
 const FString Previews[]={CustomBuyer ? (HasReply ?
     Money(MailSale)+TEXT(" paid at pickup. Read my feedback on the ")+GB(MailCapacity)+TEXT(" card.") :
-    (PerformanceBrief ? FString(TEXT("I want more frames for tournaments.")) : FString(TEXT("I record beside my editing PC. Quiet fans matter.")))+
+    FString(UTF8_TO_TCHAR(Sim.BuyerGoal(MailJob,CustomBuyer)))+TEXT(".")+
         TEXT(" My offer is ")+Money(Sim.PriceFor(MailJob))+TEXT(".")) : HasReply ? (StarterJob ?
     (EliJob ? TEXT("We got the whole squad back together. I gave Nora your name.") : TEXT("I could see the braking line in time. Maya wants a demo card.")) :
     Sim.Tier()==0 ? TEXT("First turn is smooth now. Approved and paid!") :
@@ -67,7 +68,7 @@ const FString Previews[]={CustomBuyer ? (HasReply ?
     TEXT("Welcome to Cherry Hill Flats in Elkton, MD (21921)."),
     FollowOn ? (EliJob ? DeskBuyer+TEXT(" sent me. I need an 8 GB racing card. There's an optional $25 bonus.") :
         TEXT("Referred by ")+DeskBuyer+TEXT(" — ready to order ")+GB(NextBoard.MemoryGB)+TEXT(".")) : FString()};
-const TCHAR* Initials[]={PerformanceBrief ? TEXT("JP") : CustomBuyer==2 ? TEXT("SR") : StarterJob ? (EliJob ? TEXT("E") : TEXT("N")) : TEXT("MO"),TEXT("JB"),TEXT("RL"),NextInitial};
+const TCHAR* Initials[]={CustomBuyer ? Initial39[CustomBuyer] : StarterJob ? (EliJob ? TEXT("E") : TEXT("N")) : TEXT("MO"),TEXT("JB"),TEXT("RL"),NextInitial};
 const FLinearColor Tints[]={VectraUI::Swatch(0xB4C8FF),Sage,VectraUI::Swatch(0xF5B883),VectraUI::Swatch(0xACD675)};
 const auto Avatar=[&](int32 I,float X,float Y)
 {
@@ -147,7 +148,7 @@ if (!bMailOpen)
         const bool Offered=FollowOn && Job==Sim.JobIndex()+1;
         const bool Drafted=Job==Sim.JobIndex()+1 && PendingModel[0];
         const int32 Customer=Sim.Foundry().Cards[Job].Buyer;
-        const TCHAR* Buyer=Customer==1 ? TEXT("Jae Park") : Customer==2 ? TEXT("Sam Rivera") : Job>=RetailStart ? TEXT("Northline") : Job==0 ? TEXT("Eli") : TEXT("Nora");
+        const FString Buyer(UTF8_TO_TCHAR(Sim.BuyerName(Job,Customer)));
         const auto Color=Approved || Offered ? Sage : Active ? White : MutedUI;
         Round(X,663,StepWidth-16,3,1,Approved ? Mint : Offered ? Sage : Active ? White : Rule);
         Text(FString(Buyer)+TEXT("  /  ")+GB(Sim.Capacity(Job)),X,677,20,Color,0,true,StepWidth-19);
@@ -232,12 +233,7 @@ if (I==0)
             TEXT(" in Relay. I needed ")+Digits(Sim.RequiredScore())+TEXT("."));
         if (CustomBuyer)
         {
-            const int32 FocusMark=PerformanceBrief ? Vectra::Craft::Fast : Vectra::Craft::Quiet;
-            const bool Earned=(Sim.CraftMarksForJob(MailJob)&FocusMark)!=0;
-            Line(1,MailCapacity<8 ? TEXT("It ran the entire test without a hitch. A solid first card.") : PerformanceBrief ? (Earned ? TEXT("The extra frames make a difference in tournament play.") :
-                TEXT("It passes. I was hoping for more headroom in a close match.")) :
-                Earned ? TEXT("I can record narration beside this PC without hearing its fans.") :
-                TEXT("It passes. I still hear the fans during quiet takes."));
+            Line(1,FString(UTF8_TO_TCHAR(Sim.CustomerReview(MailJob))));
             Line(2,Digits(MailRating)+TEXT(" of 5 stars. Paid ")+Money(MailSale)+TEXT(" at pickup, including ")+
                 Money(Sim.CraftPremium(MailJob))+TEXT(" for workmanship."));
         }
@@ -247,7 +243,7 @@ if (I==0)
                 TEXT("Five of us made game night. First time in months I got to play instead of watch."),
                 TEXT("My old tower lasted through overtime. I can keep it for another season."),
                 TEXT("We won our first match with your card. I kept the box with your name on it.")};
-            Line(1,EliJob ? GameNight[FounderProfile.Story] :
+            Line(1,MailRating<5 ? FString(UTF8_TO_TCHAR(Sim.CustomerReview(MailJob))) : EliJob ? GameNight[FounderProfile.Story] :
                 TEXT("I saw the braking line before the hairpin at 1080p. Finally nailed that turn!"));
             Line(2,EliJob ? TEXT("I gave Nora your name. Her racing PC has a spare lead for the 8 GB card.") :
                 TEXT("Maya saw my lap. She needs a 16 GB VX 90 for Northline's demo PC."));
@@ -286,12 +282,14 @@ if (I==0)
     }
     else if (CustomBuyer)
     {
-        Line(0,PerformanceBrief ? TEXT("I play in tournaments. I want more frames in the busiest turns.") :
-            TEXT("I edit video and record voiceovers at the same desk. Fan noise matters."));
+        const TCHAR* const Stories39[]={TEXT(""),TEXT("Can you keep the last turn smooth when the whole grid is in frame?"),
+            TEXT("The edit bay keeps dropping frames when I scrub a full timeline."),
+            TEXT("My home cinema PC sits beside the couch. I hear it in every quiet scene."),
+            TEXT("I want to push this card after work. Leave me room on the core clock."),
+            TEXT("We need the same kit in every store and enough margin on each unit.")};
+        Line(0,Stories39[CustomBuyer]);
         Line(1,TEXT("Please build ")+GB(MailCapacity)+TEXT(" and score at least ")+Digits(Sim.RequiredScore())+TEXT(" in Relay."));
-        Line(2,MailCapacity<8 ? FString(TEXT("The optional speed and noise ratings start at 8 GB.")) :
-            PerformanceBrief ? TEXT("For a speed bonus, aim for a stable ")+Digits((Sim.RequiredScore()*11+9)/10)+TEXT(" points or more.") :
-            TEXT("For a quiet rating, keep peak fan speed below ")+Digits(Vectra::Craft::QuietLimit(MailCapacity))+TEXT(" RPM."));
+        Line(2,TEXT("My priority   /   ")+FString(UTF8_TO_TCHAR(Sim.BuyerGoal(MailJob,CustomBuyer))));
         Line(3,TEXT("I'll pay ")+Money(Sim.PriceFor(MailJob))+TEXT(" at pickup, plus earned bonuses. Thanks, ")+DeskBuyer);
     }
     else if (EliJob)
@@ -380,7 +378,23 @@ const bool FirstRequest=I==0 && EliJob && !Purchased;
 const bool ShowWorkshop=FirstRequest && (NeedsEquipment || WaitingEquipment.Mask!=0);
 const bool GearAtDoor=ShowWorkshop && WaitingEquipment.Ready(Sim.ElapsedSeconds())!=0;
 const bool TrackParts=I==0 && EliJob && Inbound;
-if (NeedsEquipment)
+if(Review)
+{
+    const bool PhotoHot39=Over(564,668,508,72);
+    Round(564,668,508,72,5,PhotoHot39 ? Raised : Paper);
+    if(auto* Thumb39=VectraUI::CustomerSnapshot(Vectra::Keepsake39::Photo(Sim,MailJob));Thumb39 && Thumb39->GetResource())
+    {
+        FCanvasTileItem Tile39(FVector2D(Left+574*Scale,Top+674*Scale),Thumb39->GetResource(),FVector2D(106*Scale,60*Scale),FLinearColor::White);
+        Tile39.BlendMode=SE_BLEND_Opaque; Canvas->DrawItem(Tile39);
+    }
+    Text(TEXT("Setup photo   /   ")+Digits(MailRating)+TEXT(" of 5 stars"),699,680,19,White,0,true,349);
+    Text(TEXT("P   Open photo and build records"),699,709,17,PhotoHot39?Bright:Sage,0,false,351);
+    if((Click && PhotoHot39) || Pressed(EKeys::P))
+    {
+        bAlbum39=true; AlbumJob39=MailJob; Cue(Vectra::UiReview); return;
+    }
+}
+else if (NeedsEquipment)
 {
     const int32 GearDue=Sim.Equipment().Remaining();
     Text(TEXT("Setup left ")+Money(GearDue)+TEXT("   /   Cash after setup and parts ")+Money(Sim.Cash()-GearDue-OfferCost),

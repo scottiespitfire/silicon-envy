@@ -35,6 +35,20 @@ const auto Line=[&](float X,float Y,float X1,float Y1,FLinearColor C,float W=1.5
 const auto Mark=[&](float X,float Y,float R,FLinearColor C){
     Round(X-R,Y-R,2*R,2*R,R,C);
 };
+const bool ScopeHot39=Over(263,59,187,40);
+if (!Live && !GuestMat() && (Pressed(EKeys::D) || (Click && !RelayPanel39.Page && ScopeHot39)))
+{
+    const bool Open39=!RelayPanel39.Page;
+    RelayPanel39={};
+    RelayPanel39.Page=Open39 ? 1 : 0;
+    TuningDragSlider=TuneFocus37=INDEX_NONE;
+    Cue(Open39 ? Vectra::UiInstrument : Vectra::UiBack);
+}
+if (RelayPanel39.Page && !Live && !GuestMat())
+{
+#include "Instruments39.inl"
+    return;
+}
 
 // Outer dark-glass obsidian chassis (#0B0D0E base with subtle border)
 Round(79,44,1442,812,9,GlassEdge);
@@ -49,7 +63,13 @@ Box(80,113,1440,1,GlassEdge);
 for(int I=0;I<3;++I) Line(112+I*10,90,124+I*10,68,I==1?ReadoutWhite:Signal,5.5f);
 Text(TEXT("Relay"),164,65,26,ReadoutWhite,0,true);
 Box(254,66,1,26,GlassSpec.CopyWithNewOpacity(0.6f));
-MicroLabel(TEXT("SIMULATED CARD TEST"),274,73,GlassMicro,0.f,12.f);
+if (Live || GuestMat()) MicroLabel(TEXT("SIMULATED CARD TEST"),274,73,GlassMicro,0.f,12.f);
+else
+{
+    Round(263,59,187,40,5,ScopeHot39 ? Swatch(0x243238) : GlassWell);
+    KeyPill(TEXT("D"),273,67,23.f,false,ScopeHot39);
+    Text(TEXT("Instruments"),312,70,16,ScopeHot39 ? HoverLime : ReadoutWhite,0,true,131);
+}
 
 // Board spec pill + [H] History keycap + ONE unified status badge (no duplicate fault tags)
 const FString BoardTag=FString(UTF8_TO_TCHAR(Sim.Brand().Models[ActiveDesign]))+TEXT("  \u2022  ")+GB(Spec.MemoryGB);
@@ -457,10 +477,9 @@ else if (Live)
         P<Vectra::BenchPeakStart ? TEXT("City Fly-Through") : TEXT("Peak Load");
     // Clock proximity is a headroom warning. Actual instability, solder and
     // thermal faults retain their original failure and artifact feedback.
-    const bool NearLimit=TunedAt.Metrics.ArtifactLevel>0.f && !TunedAt.Metrics.ClockUnstable &&
-        !TunedAt.Metrics.ThermalThrottle && !TunedAt.Metrics.PowerUnstable && !ActiveDef.bColdSolderJoint &&
-        TunedAt.Metrics.FailReason==Vectra::EBenchFailReason::None && Reading.Celsius<=TuneCfg.ArtifactTempC;
-    const float VisibleFault=NearLimit ? 0.f : TunedAt.Metrics.ArtifactLevel;
+    const bool Corrupt39=Vectra::SignalCorruption39(TunedAt);
+    const bool NearLimit=!Corrupt39 && !TunedAt.Metrics.PowerUnstable;
+    const float VisibleFault=Corrupt39 ? TunedAt.Metrics.ArtifactLevel : 0.f;
     DrawCityPreview(120,492,280,162,P,VisibleFault,false,false,TunedAt.Metrics.ThermalThrottle);
     MicroLabel(TEXT("ACTIVE BENCHMARK PHASE"),424,494,GlassMicro,0.f,11.5f);
     Text(Phase,424,514,24,ReadoutWhite,0,true);
@@ -641,7 +660,7 @@ else
     TuneMarker37(3,Col2X,Row2Y,ColW);
     const float FX=Col2X+14.f, FY=Row2Y+12.f, FW=ColW-28.f;
     const auto CurFan=ActiveTuning.FanCurveMode();
-    Text(TEXT("Fan Curve"),FX,FY,16.f,ReadoutWhite,0.f,true,150.f);
+    Text(ActiveTuning.Fan40 ? TEXT("Custom   /   D") : TEXT("Fan Curve"),FX,FY,16.f,ReadoutWhite,0.f,true,150.f);
     Readout(FString::Printf(TEXT("Est. %s RPM"),*Digits(FMath::RoundToInt(LivePeak.Reading.FanRPM))),FX+FW,FY,17.f,Signal,1.f);
     const TCHAR* FanNames[3]={TEXT("Quiet"),TEXT("Balanced"),TEXT("Aggressive")};
     const Vectra::EFanCurveMode FanModes[3]={Vectra::EFanCurveMode::Quiet,Vectra::EFanCurveMode::Balanced,Vectra::EFanCurveMode::Aggressive};
@@ -649,12 +668,12 @@ else
     for (int32 K=0;K<3;++K)
     {
         const float SegX=FX+K*(SegW+6.f), SegY=Row2Y+40.f;
-        const bool Selected=CurFan==FanModes[K];
+        const bool Selected=!ActiveTuning.Fan40 && CurFan==FanModes[K];
         const bool Hot=HostTune && Over(SegX,SegY,SegW,26.f);
         Round(SegX,SegY,SegW,26.f,5.f,Selected ? Signal : (Hot ? Swatch(0x28323C) : GlassBase));
         if (!Selected) Box(SegX+4.f,SegY,SegW-8.f,1.f,GlassSpec.CopyWithNewOpacity(0.45f));
         MicroLabel(FanNames[K],SegX+SegW*.5f,SegY+7.f,Selected ? GlassBase : (Hot ? HoverLime : ReadoutWhite),.5f,11.5f);
-        if (!Selected && ((Click && Hot) || (HostTune && TuneFocus37==3 && K==int32(CurFan)+Adjust37)))
+        if (!Selected && ((Click && Hot) || (HostTune && TuneFocus37==3 && Adjust37 && K==int32(CurFan)+Adjust37)))
         {
             ActiveTuning.SetFanCurveMode(FanModes[K]);
             TuneChanged=true;

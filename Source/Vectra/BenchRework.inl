@@ -14,6 +14,7 @@ if(Step==0 && RepairSlot>=0)
 if(Step>0 && !GuestMat() && !Reflowing &&
     (AssemblyDefects[Design].bBoardScorch || AssemblyDefects[Design].bColdSolderJoint || AssemblyDefects[Design].ColdMask))
 {
+    const bool CanRework39=!bToolHeld || (Step==2 && !bBenchKeyTool && (!ToolDown || ControlClick));
     int32 Cold=0,Burnt=0;
     int32 PickedJoint=INDEX_NONE;
     double NearestMark=1.e9;
@@ -21,7 +22,7 @@ if(Step>0 && !GuestMat() && !Reflowing &&
     const auto NeedsService=[&](int32 Index)
     {
         const float Peak=ChipReflowTempC[Design][Index];
-        return Peak<215.f || Peak>250.f || (AssemblyDefects[Design].ColdMask & (1u<<Index))!=0;
+        return Vectra::Bench39::Service(Peak,(AssemblyDefects[Design].ColdMask & (1u<<Index))!=0);
     };
     for(int32 Slot=0;Slot<=ChipCount;++Slot)
     {
@@ -33,10 +34,17 @@ if(Step>0 && !GuestMat() && !Reflowing &&
         const FVector At=(Slot ? MemoryPad(Slot-1) : FVector::ZeroVector)+FVector(0.,0.,-1.385);
         // Spot on the chip shoulder, clear of both the die and pad centres.
         const auto Point=OnGlass(At+FVector(Slot ? .64 : 2.55,Slot ? -.62 : -2.55,0.));
-        const bool Hot=!bToolHeld && Over(Point.X-12,Point.Y-12,24,24);
+        const bool Hot=CanRework39 && Over(Point.X-12,Point.Y-12,24,24);
         Round(Point.X-10,Point.Y-10,20,20,10,Hot ? ReadoutWhite : Charred ? FaultRed : WarnAmber);
         Readout(TEXT("!"),Point.X,Point.Y-7,14,GlassBase,.5f);
         const double Distance=(Point-FVector2D(MX,MY)).SizeSquared();
+        if(Hot)
+        {
+            const FString AtSite=Slot ? FString::Printf(TEXT("M%02d"),Slot) : FString(TEXT("GPU"));
+            Round(Point.X-90,Point.Y-40,180,24,6,GlassBase);
+            Readout(FString::Printf(TEXT("%s  %.0f\u00B0   %s"),*AtSite,Peak,
+                Charred ? TEXT("SCORCHED") : TEXT("COLD")),Point.X,Point.Y-35,13,Charred ? FaultRed : WarnAmber,.5f);
+        }
         if(Hot && ControlClick && Distance<NearestMark)
         {
             NearestMark=Distance;
@@ -52,7 +60,7 @@ if(Step>0 && !GuestMat() && !Reflowing &&
     Text(Damaged ? TEXT("Click ! to rework one site. Silicon wear remains.") :
         TEXT("Click ! to reheat just that package."),1154,ServiceY+30,14,ReadoutWhite,0,false,380);
     const bool AllSites=BenchKey(1154,ServiceY+53,382,EKeys::J,TEXT("Rework all marked joints")) || Pressed(EKeys::J);
-    if((AllSites || PickedJoint!=INDEX_NONE) && !bBenchGuide && Chosen==INDEX_NONE)
+    if((AllSites || PickedJoint!=INDEX_NONE) && !bBenchGuide && CanRework39 && Cold+Burnt>0 && Chosen==INDEX_NONE)
     {
         if(AllSites && Cold+Burnt==1)
         {

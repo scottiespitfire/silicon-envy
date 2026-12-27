@@ -115,8 +115,9 @@ def describe(path, sha, surfaces, banks):
         return ("Production file", usage, *studio)
     if name == ".gitkeep":
         return ("Placeholder", "No art", *studio)
-    if key in {f"Content/Identity/Customers/user{i}.png" for i in range(3)}:
-        return ("Customer setup illustration", "Foundry collection", *studio[:-1],
+    if key in {f"Content/Identity/Customers/user{i}{suffix}.png" for i in range(8)
+               for suffix in ("", "x1", "x3", "x1_mask", "x2_mask", "x3_mask")}:
+        return ("Customer setup illustration", "Inbox, customer album and wall print", *studio[:-1],
                 "Tools/Blender/CustomerRigs.py | Source/Vectra/IdentityResources.cpp")
     if key in {"Content/Identity/Parts/part_" + sku + ".png" for sku in ("gpu","heatsink","pcb","shroud","vram")} or key in {
             "Content/Identity/Pantry/good_" + sku + ".png" for sku in ("coffee","ramen","plant","catfood","pack")}:

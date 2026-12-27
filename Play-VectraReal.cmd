@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Silicon Envy - GPU Tycoon 0.21.37
+title Silicon Envy - GPU Tycoon 0.21.39
 python "%~dp0Tools\Vectra.py" play
 set "result=%errorlevel%"
 if not "%result%"=="0" pause

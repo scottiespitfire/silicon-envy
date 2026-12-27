@@ -201,18 +201,7 @@ namespace Vectra
         const FFoundry& Foundry() const { return Venture; }
         const FEdition& BuildSpec() const {return Venture.Cards[JobIndex()];}
         int ApprovedCount() const {return JobIndex()+int(AtDestination());}
-        int RatingFor(int I) const
-        {
-            const auto& E=Venture.Cards[I];
-            // Entry cards have no tuning awards. Every customer rates their stability instead.
-            return FFoundry::Stars(I,Capacity(I)<8 ? 0 : E.Buyer,Marks[I]);
-        }
-        int Reputation(int N) const
-        {
-            if(N<=0 || N>5) return 0;
-            int Stars=0; for(int I=0;I<N;++I) Stars+=RatingFor(I);
-            return (Stars+N/2)/N;
-        }
+#include "BuyerEconomy39.inl"
         int Capacity(int I) const
         {
             const auto& Card=JobBoard(I);
@@ -238,14 +227,17 @@ namespace Vectra
             const int ChipPrice=Card.PackageGB==2 ? 15 : 22;
             return Card.CostUSD+E.Cost(Card.ChipsRequired()+2*E.Extra)+2*ChipPrice*E.Extra;
         }
-        int PriceFor(int I) const
+        int QuoteFor(int I,int Who,int Bid) const
         {
-            const auto& E=Venture.Cards[I];
+            auto E=Venture.Cards[I];
+            E.Buyer=Who;
+            E.Bid=Bid;
             return FFirstOrder::UnitPrice(JobBoard(I).Score)+E.QuoteDelta()+
                 (E.Extra ? (E.Buyer==2 ? (JobBoard(I).PackageGB==2 ? 42 : 58) : 12) : 0);
         }
+        int PriceFor(int I) const {return QuoteFor(I,Venture.Cards[I].Buyer,Venture.Cards[I].Bid);}
         int DealNet(int I) const {return PriceFor(I)-ProductCost(I)+CraftPremium(I);}
-        int PriceLimit(int Buyer) const {return FFoundry::Ceiling(Buyer,Reputation(JobIndex()),BuildSpec().Tech);}
+        int PriceLimit(int Buyer) const {return QuoteLimit(JobIndex(),Buyer);}
         bool SetLook(int Look,bool Pending)
         {
             if (Look<0 || Look>26) return false;
@@ -269,16 +261,17 @@ namespace Vectra
         }
         bool Offer(int Buyer,int Extra,bool Decline,unsigned Expected)
         {
-            if(Expected!=Version || KitState!=EKit::Empty || Buyer<0 || Buyer>2 || Extra<0 ||
+            const int Count=FEdition::BuyerCount(JobIndex());
+            if(Expected!=Version || KitState!=EKit::Empty || Buyer<0 || Buyer>=Count || Extra<0 ||
                Extra>PriceLimit(Buyer) || Extra%5) return false;
             auto& E=Venture.Cards[JobIndex()];
             if(E.Declined&(1<<Buyer)) return false;
             const auto Old=E;
             if(Decline) {
                 E.Declined|=1<<Buyer;
-                if(E.Declined==7){ E=Old; return false; }
+                if(E.Declined==FEdition::OfferMask(JobIndex())){ E=Old; return false; }
                 if(E.Buyer==Buyer) {
-                    for(int I=0;I<3;++I) if(!(E.Declined&(1<<I))) { E.Buyer=I; break; }
+                    for(int I=0;I<Count;++I) if(!(E.Declined&(1<<I))) { E.Buyer=I; break; }
                     E.Bid=0;
                 }
             } else { E.Buyer=Buyer; E.Bid=Extra; }
@@ -705,7 +698,7 @@ namespace Vectra
             for(int I=0;I<=Next.JobIndex();++I)
             {
                 const auto& E=Next.Venture.Cards[I];
-                if (E.Bid>FFoundry::Ceiling(E.Buyer,Next.Reputation(I),E.Tech) ||
+                if (!Next.ValidQuote(I) ||
                     (E.Extra && Next.JobBoard(I).ChipsRequired()>6) || Next.ProductCost(I)>=Next.PriceFor(I)-10 || (I==Next.JobIndex() && E.Look!=Next.Venture.CurrentLook())) return false;
             }
             Next.RefreshCapacity();

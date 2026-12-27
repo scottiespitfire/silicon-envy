@@ -142,8 +142,7 @@ if (HasPrice)
 else
 {
     Text(DeskBuyer+TEXT("'s offer"),563,293,29,White,0,true);
-    Text(CustomBuyer==1 ? TEXT("Jae values speed") : CustomBuyer==2 ? TEXT("Sam values quiet cooling") :
-        TEXT("Customer requirements"),563,353,21,MutedUI,0,false,452);
+    Text(UTF8_TO_TCHAR(Sim.BuyerGoal(ReceiptJob,CustomBuyer)),563,353,21,MutedUI,0,false,452);
     Box(563,390,457,1,Rule);
     LedgerRow(416,TEXT("Video memory"),GB(Sim.Capacity(ReceiptJob)));
     LedgerRow(468,TEXT("Minimum score"),Digits(Sim.RequiredScore()));
@@ -202,7 +201,7 @@ else if (Sim.JobIndex()>0)
     const int32 PriorLayout=CrossFamily ? Vectra::StarterCount-1 : Sim.Tier()-1;
     const auto& PriorEdition=Sim.Foundry().Cards[ReceiptJob-1];
     const int32 PriorScore=PriorEdition.Score ? PriorEdition.Score : PriorCard.Score;
-    const TCHAR* PriorBuyer=PriorEdition.Buyer==1 ? TEXT("Jae Park") : PriorEdition.Buyer==2 ? TEXT("Sam Rivera") : StarterJob ? TEXT("Eli") : CrossFamily ? TEXT("Nora") : TEXT("Maya Ortiz");
+    const FString PriorBuyer(UTF8_TO_TCHAR(Sim.BuyerName(ReceiptJob-1,PriorEdition.Buyer)));
     const int32 PriorProfit=Sim.DealNet(ReceiptJob-1);
     const int32 Gain=(HasPrice ? (ReceiptScore ? ReceiptScore : Product.Score) : Sim.RequiredScore())-PriorScore;
     const int32 MarginChange=Sim.DealNet(ReceiptJob)-PriorProfit;

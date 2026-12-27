@@ -63,7 +63,11 @@ void AVectraLab::Diagnose37(const Vectra::FRun37& Run,bool Notify)
             BenchFailDetail=Run.Defects.bCoolerFilmRemoved ? TEXT("Hot spot  /  Check the paste imprint") :
                 TEXT("Cooler insulated  /  Check protective film"); break;
         case EBenchSymptom::Spill: BenchFailDetail=TEXT("Short detected  /  Swab metal off the SMDs"); break;
-        case EBenchSymptom::ClockLimit: BenchFailDetail=TEXT("Unstable clock  /  Reduce the offsets"); break;
+        case EBenchSymptom::ClockLimit:
+            BenchFailDetail=Run.Tune.MemClockOffsetMHz()>Result.Metrics.MaxStableMemMHz ?
+                TEXT("Memory timing  /  Reduce the memory clock") :
+                Run.Tune.UnderSteps ? TEXT("Core unstable  /  Reduce the undervolt") : TEXT("Core unstable  /  Reduce clock offset");
+            break;
         default: BenchFailDetail=TEXT("Core too hot  /  Check fan and power"); break;
     }
     if(BenchFailState==EBenchFailReason::ScorchedVRM)
@@ -101,7 +105,7 @@ void AVectraLab::RecordRelay37(bool Aborted)
         R.Score=Sim.GetOrder().Lab.LastScore();
         R.Passed=End.PassedSpec && Sim.MeetsSpec() && !bVrmScorched[Design];
         auto C=GetBenchTuningConfig(); C.Product=R.Product;
-        Sim.RecordPeak(FMath::RoundToInt(R.PeakWatts),FMath::RoundToInt(End.Reading.Celsius),FMath::RoundToInt(End.Reading.FanRPM));
+        if(R.Passed) Sim.RecordPeak(FMath::RoundToInt(R.PeakWatts),FMath::RoundToInt(End.Reading.Celsius),FMath::RoundToInt(End.Reading.FanRPM));
         if(Built && R.Passed && IsSecured() && Outcome37.Stable && !D.bBoardScorch && D.bCoolerFilmRemoved &&
             !D.MissingVramPads && !D.MisalignedVramPads && D.bThermalPasteApplied && D.ThermalPasteCoverage>=.80f)
             Sim.SetCraft(Built|Craft::Stable|LoadPremiumMarks(R.Spec,R.Target,R.Tune,R.SQ,C,D),Sim.Revision());

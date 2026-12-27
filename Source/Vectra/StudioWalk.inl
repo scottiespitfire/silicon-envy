@@ -48,7 +48,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     const bool ChooseSpot=CanInstallBox && Local.X<60. && BreakStarted<0.;
     const bool QuickSetup=CanInstallBox && HasPrompt && !Break && !bOnSofa;
     const FString WalkSize=GB(Sim.BoardAt(Sim.Tier()).MemoryGB);
-    const FString WalkerBuyer=Sim.BuildSpec().Buyer==1 ? TEXT("Jae Park") : Sim.BuildSpec().Buyer==2 ? TEXT("Sam Rivera") : Sim.Starter() ? (Sim.Tier()==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Maya");
+    const FString WalkerBuyer(UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),Sim.BuildSpec().Buyer)));
     FString SenderName=(Sim.Starter() || Sim.BuildSpec().Buyer) ? WalkerBuyer.ToUpper() : FString(TEXT("NORTHLINE RETAIL")), NextAction;
     bool MailIcon=false;
     if (WaitingEquipment.Mask && !bCartonOpen)

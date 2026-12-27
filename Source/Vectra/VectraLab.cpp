@@ -844,8 +844,9 @@ void AVectraLab::RefreshParts(bool bAnimate)
         if (HeatPads[I]->IsVisible()!=Show) HeatPads[I]->SetVisibility(Show);
         if (Show)
         {
-            const double T=Individual ? (Motion && I==PlacedPads[Index].Last() ? FMath::Clamp(1.-(Now-PadAt)/.19,0.,1.) : 0.) :
-                Motion ? FMath::Clamp(1.-(Now-PadAt-I*.048)/.37,0.,1.) : 0.;
+            // Tweezers already carry this pad at package height. Release
+            // directly onto the chip, reserving the descent for the feeder.
+            const double T=!Individual && Motion ? FMath::Clamp(1.-(Now-PadAt-I*.048)/.37,0.,1.) : 0.;
             const FVector2D PlacedXY=(Index>=0 && Index<Vectra::BoardCount) ? PlacedPadOffset[Index][I] : FVector2D::ZeroVector;
             const float PlacedYaw=(Index>=0 && Index<Vectra::BoardCount) ? PlacedPadYaw[Index][I] : 0.f;
             // Keep the underside on the package at .415 cm. The free pad
@@ -1373,6 +1374,11 @@ void AVectraLab::UpdateFans()
             const auto FanSample = Runs37.Active.Id ? Runs37.Active.Sample(Sim.Progress()).Reading : Vectra::ReadBenchmarkTuned(
                 Sim.GetOrder().Lab.Board(), Sim.Progress(), LastTestedTuning, CurrentSiliconQuality(), GetBenchTuningConfig(), CurrentAssemblyDefects()).Reading;
             TargetRPM=FanSample.FanRPM; AudioUsage=FanSample.Usage;
+        }
+        else if (View==EView::Test && RelayPanel39.Running)
+        {
+            TargetRPM=RelayPanel39.FanRPM;
+            AudioUsage=RelayPanel39.Load;
         }
         else if (Sim.HasResult() && Sim.Assembled() && bRigConnected && BenchFailState == Vectra::EBenchFailReason::None)
         {
