@@ -4,6 +4,7 @@ from . import views
 urlpatterns = [
     path("health", views.health),
     path("api/uploads/begin", views.begin),
+    path("api/join", views.join_code),
     path("api/uploads/<uuid:upload_id>/chunk", views.chunk),
     path("api/uploads/<uuid:upload_id>/finish", views.finish),
     path("api/uploads/<uuid:upload_id>", views.cancel),
