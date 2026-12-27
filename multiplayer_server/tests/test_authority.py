@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 
+os.environ["ENVY_ENABLE_JANITOR"] = "0"
 import authority
 
 
@@ -140,6 +141,25 @@ class AuthorityTests(unittest.TestCase):
             self.store.archive_unconfirmed(host["session_id"])
         remaining = list((Path(self.temp.name) / "failed").glob("*.bin"))
         self.assertEqual(len(remaining), 3)
+
+    def test_old_request_id_cannot_reanimate_released_item(self):
+        host, _ = self.create()
+        sid = host["session_id"]
+        first = self.store.grant(sid, host["token"], "box:one", "req-12345678")
+        self.assertTrue(first["granted"])
+        self.store.release(sid, host["token"], "box:one")
+        replay = self.store.grant(sid, host["token"], "box:one", "req-12345678")
+        self.assertFalse(replay["granted"])
+        self.assertTrue(replay["expired"])
+
+    def test_stale_exit_is_archived_and_kept_to_three(self):
+        import time
+        host, _ = self.create()
+        self.store.prepare_exit(host["session_id"], host["token"])
+        self.store.SESSIONS[host["session_id"]]["exit_started"] = time.time() - 4000
+        self.store.sweep()
+        self.assertNotIn(host["session_id"], self.store.SESSIONS)
+        self.assertEqual(len(list((Path(self.temp.name) / "failed").glob("*.bin"))), 1)
 
     def test_restart_drops_ephemeral_leases_preserves_save(self):
         host, _ = self.create()
