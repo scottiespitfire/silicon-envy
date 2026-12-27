@@ -51,6 +51,7 @@ if (Confirmation!=EPrompt::None)
     }
     return;
 }
+#include "FounderSetup.inl"
 if (bTitle && !bSettings)
 {
     using namespace Vectra;
@@ -105,6 +106,25 @@ if (bTitle && !bSettings)
         Cued(false);
     };
     const auto Activate=[&](bool Fresh){
+        bool Setup=Fresh;
+#if !UE_BUILD_SHIPPING
+        if(bAutomated && FParse::Param(FCommandLine::Get(),TEXT("VectraRetailFixture"))) Setup=false;
+#endif
+        if(Setup)
+        {
+            bMakingFounder=true;
+            FounderDraft={};
+            FounderDraft.Keys=0;
+            bGuided36=true;
+            FounderName=UTF8_TO_TCHAR(FounderDraft.Name);
+            const auto Initial=FCompanySimulation::NewCompany();
+            FounderBusiness=UTF8_TO_TCHAR(Initial.Brand().Company);
+            FounderFocus=INDEX_NONE;
+            MenuNotice.Reset();
+            AllowClickAt=Clock+.18;
+            Cued(false);
+            return;
+        }
         StartSlot(Fresh);
         if(!bTitle) Cued(true);
     };
@@ -129,8 +149,11 @@ if (bTitle && !bSettings)
         const auto& Delivery=Save.Work.Delivery;
         if (Delivery.Held) return TEXT("Place the boxed equipment");
         if (Delivery.Ready(State.History.Elapsed)) return TEXT("Equipment at the door");
+        if(Save.Work.Landing) return TEXT("Unlock apartment 3B");
         if (Delivery.Mask) return TEXT("Equipment in transit");
-        if (!State.Equipment.Complete())
+        if (State.Campaign==1 && State.Tier==0 && !State.Equipment.Mask && !(Save.ReadMail&1) &&
+            Save.Work.MoveInBits!=0x7F) return TEXT("Moving day, PC ready");
+        if (!State.Equipment.BuildReady())
             return (Save.ReadMail&1) ? TEXT("Set up in Workshop") : TEXT("Open Mail on the home PC");
         if (State.Pairs.Active>=0) return State.Pairs.Ready(State.History.Elapsed) ? TEXT("Pair ready for pickup") : TEXT("In production");
         if (State.Pairs.Completed()>=State.Pairs.MaxOrders) return TEXT("All pairs shipped");
@@ -186,8 +209,14 @@ if (bTitle && !bSettings)
                 Menu.Body(Recovery?FString(TEXT("Backup available")):Describe(Slot)+TEXT("    /    ")+Age,
                     146,Y+63,21,Recovery?WarnAmber:StudioMuted,0,410);
             }
-            else Menu.Type(SlotStatus[Index]==ESaveStatus::Invalid ? TEXT("Unreadable save") : TEXT("Empty slot"),
-                    146,Y+46,23,SlotStatus[Index]==ESaveStatus::Invalid ? WarnAmber : StudioBody);
+            else if (SlotStatus[Index]==ESaveStatus::Invalid)
+                Menu.Type(TEXT("Unreadable save"),146,Y+46,23,WarnAmber);
+            else if (Pick)
+            {
+                Menu.Type(TEXT("Empty slot"),146,Y+29,23,StudioBody);
+                Menu.Body(TEXT("Move into Cherry Hill Flats"),146,Y+63,21,StudioMuted,0,410);
+            }
+            else Menu.Type(TEXT("Empty slot"),146,Y+46,23,StudioBody);
         }
         const bool Fresh=bTitleNew || !Loadable(SelectedSlot);
         const bool Replacement=Fresh && SlotStatus[SelectedSlot]!=ESaveStatus::Empty;
@@ -197,6 +226,7 @@ if (bTitle && !bSettings)
               SlotStatus[SelectedSlot]==ESaveStatus::Recovered ? TEXT("LOAD BACKUP") : TEXT("CONTINUE"),93,675,27,StudioInk,700);
         Menu.Arrow(540,675,StudioInk,12);
         if(Replacement || !MenuNotice.IsEmpty()) Menu.Body(MenuNotice.IsEmpty()?FString(TEXT("Confirm before replacing this company.")):MenuNotice,66,752,22,WarnAmber,0,514);
+        else if(Fresh) Menu.Body(TEXT("Unpack anytime. Your PC is ready now."),66,752,22,StudioMuted,0,514);
         Menu.Rect(66,795,514,1,StudioRule);
         const bool BackHot=Here(66,800,190,68);
         Menu.Type(TEXT("ESC   BACK"),66,835,20,BackHot?StudioLime:StudioBody);
@@ -228,24 +258,22 @@ if (bTitle && !bSettings)
     if(Returning)
     {
         const bool Recovered=SlotStatus[TitleLastSlot]==ESaveStatus::Recovered;
-        Menu.Type(TEXT("YOUR COMPANY"),66,382,16,StudioMuted,600);
-        Menu.Type(FString(UTF8_TO_TCHAR(Recent.State.Brand.Company)).ToUpper(),66,416,24,StudioWhite,600,0,363);
+        Menu.Chip(66,372,62,62,Swatch(0xA2C3B9),3);
+        DrawFounderPortrait(Canvas,66*Scale,Top+372*Scale,62*Scale,Recent.Work.Founder);
+        Menu.Type(FString(TEXT("FOUNDER  /  "))+UTF8_TO_TCHAR(Recent.Work.Founder.Name),143,382,16,StudioMuted,600,0,318);
+        Menu.Type(FString(UTF8_TO_TCHAR(Recent.State.Brand.Company)).ToUpper(),143,416,24,StudioWhite,600,0,316);
         Menu.Type(FString::Printf(TEXT("SAVE %02d"),TitleLastSlot+1),580,416,20,Quiet,600,1);
         Menu.Body(Recovered?FString(TEXT("Backup available")):Describe(Recent),66,461,25,Recovered?WarnAmber:StudioMuted,0,340);
         Menu.Type(Money(Recent.State.Cash),580,461,26,StudioBody,500,1,164);
     }
     else
     {
-        // Read the new-game default once, independently of the last loaded slot.
-        static const FString FoundingCompany=[](){
-            const auto FreshCompany=FCompanySimulation::NewCompany();
-            return FString(UTF8_TO_TCHAR(FreshCompany.Brand().Company)).ToUpper();
-        }();
-        Menu.Type(TEXT("LOCATION"),66,382,16,StudioMuted,600);
+        Menu.Type(TEXT("YOUR APARTMENT"),66,382,16,StudioMuted,600);
         Menu.Type(TEXT("YOUR COMPANY"),335,382,16,StudioMuted,600);
-        Menu.Type(TEXT("CHERRY HILL, MARYLAND"),66,416,20,StudioWhite,600,0,250);
-        Menu.Type(FoundingCompany,335,416,20,StudioWhite,600,0,245);
-        Menu.Body(TEXT("Open Mail on your home PC for your first job."),66,461,25,StudioMuted,0,513);
+        Menu.Type(TEXT("CHERRY HILL FLATS"),66,416,20,StudioWhite,600,0,250);
+        Menu.Type(TEXT("YOU NAME IT"),335,416,20,StudioWhite,600,0,245);
+        Menu.Body(TEXT("Unpack at your own pace. Your PC is ready."),66,456,21,StudioBody,0,513);
+        Menu.Body(TEXT("Open Mail to meet your first customer."),66,483,21,StudioMuted,0,513);
     }
     // Order, positions and focus are shared for mouse and keyboard.
     enum class EMenuAction : uint8 { Resume, New, Saves, Options, Exit };

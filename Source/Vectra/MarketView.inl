@@ -295,7 +295,7 @@ for (int32 I=Events-1; I>=0 && I>=Events-3; --I)
     for (int32 Job=0; Move>0 && Job<=Sim.JobIndex(); ++Job)
     {
         if (ContractValue==Sim.JobCash(Job+1)) SaleJob=Job;
-        if (ContractValue==Sim.JobCash(Job)+FTerms::Profit(Sim.JobBoard(Job))*3/4) Pickup=true;
+        if (ContractValue==Sim.JobCash(Job)+(Sim.PriceFor(Job)-Sim.ProductCost(Job))*3/4) Pickup=true;
     }
     const TCHAR* Reason=I==0 ? (First>0 ? TEXT("First record") : TEXT("Opening value")) :
         Sim.PairNetAt(I)!=Sim.PairNetAt(I-1) ? (Sim.PairNetAt(I)>Sim.PairNetAt(I-1) ? TEXT("Pair paid") : TEXT("Production cost")) :
@@ -308,6 +308,6 @@ for (int32 I=Events-1; I>=0 && I>=Events-3; --I)
     // Keep the delta visible while inspecting the full amount paid in cash.
     const bool SaleHover=SaleJob!=INDEX_NONE && I>0 && Sim.PairNetAt(I)==Sim.PairNetAt(I-1) && Over(1165,Y-8,315,62);
     FString Detail=DateTime(Sim.ValueTimeAt(I));
-    if (SaleHover) Detail+=TEXT("    /    ")+Money(FTerms::UnitPrice(Sim.JobBoard(SaleJob).Score))+TEXT(" paid");
+    if (SaleHover) Detail+=TEXT("    /    ")+Money(Sim.PriceFor(SaleJob)+Sim.CraftPremium(SaleJob))+TEXT(" paid");
     Text(Detail,1178,Y+27,18,SaleHover ? White : ChartMuted,0,false,290);
 }

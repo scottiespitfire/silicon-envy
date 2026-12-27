@@ -1,4 +1,5 @@
 #include "CompanySave.h"
+#include "WorldClock.h"
 #include "HomeControls.h"
 #include "Kitchen.h"
 #include "PhotoFiles.h"
@@ -29,7 +30,7 @@ namespace Vectra::CompanyFiles
 {
     constexpr uint32 Magic = 0x564E4553; // SENV in little-endian byte order.
     constexpr uint32 FileVersion = FCompanySave::FileVersion;
-    constexpr int64 MaxBytes = 4096;
+    constexpr int64 MaxBytes = 512*1024;
     FCriticalSection Access;
 
     FString SlotPath(int32 Slot)
@@ -55,7 +56,15 @@ namespace Vectra::CompanyFiles
         if (!Candidate.Restore(S.State) || Candidate.Snapshot() != S.State) return false;
         // Three fastener counts, then three two-bit PCB preparation states.
         const auto& Work=S.Work;
-        if(!Work.Rail.Valid(S.bWindowOpen)) return false;
+        if(!Work.Board37.ValidFor(Candidate.Tier(),Candidate.FamilySize())) return false;
+        for(const auto& Sample37:Work.Board37.Samples)
+            if(Candidate.Kit()!=EKit::AtBench || Sample37.Chips!=Candidate.BoardAt(Sample37.Design).ChipsRequired()) return false;
+        if(Work.Runs37.Active.Id && (!Candidate.IsRunning() || Work.Runs37.Active.Job!=Candidate.JobIndex() ||
+            Work.Runs37.Active.Spec!=Candidate.GetOrder().Lab.Board())) return false;
+        if(Work.Guided>1 || Work.Reply>2 || Work.Landing>1 ||
+            (Work.Landing && (Work.Founder.Keys || Work.MoveInBits || S.bDeskVisited || S.State.Equipment.Mask!=0 || S.State.Kit!=EKit::Empty)) ||
+            !Work.Account.Valid(S.State,WorldTime(Candidate.ElapsedSeconds()).Day)) return false;
+        if(!Work.Founder.Valid() || !Work.Rail.Valid(S.bWindowOpen)) return false;
         if(!Work.ValidMastery() || !Work.ValidPizzaPose()) return false;
         if(Work.MoveInBits>0x7F || Work.PizzaState>5 || Work.PizzaKind>2 || Work.PizzaSlices>6 ||
            !FMath::IsFinite(Work.PizzaDue) || Work.PizzaDue<0.) return false;
@@ -103,7 +112,8 @@ namespace Vectra::CompanyFiles
         if (!FMath::IsFinite(Delivery.Due) || Delivery.Due<0. ||
             Delivery.Due>Candidate.ElapsedSeconds()+15.001 ||
             (Delivery.Mask && (Gear.Mask<0 || (Delivery.Mask&~Gear.Mask) ||
-             Candidate.JobIndex()!=0 || Candidate.Kit()>EKit::Stored)) ||
+             Candidate.JobIndex()!=0 || (Candidate.Kit()>EKit::Stored &&
+                (Delivery.Mask!=(1<<EquipPrinter) || Candidate.Dispatch()>EDispatch::Packed)))) ||
             (!Delivery.Mask && Delivery.Due!=0.) || (Delivery.Held&~Delivery.Mask) ||
             (Delivery.AtDoor&~Delivery.Mask) || (Delivery.Held&~Delivery.Ready(Candidate.ElapsedSeconds())) ||
             ((Delivery.Held&(1<<EquipPrinter)) && Delivery.Held!=(1<<EquipPrinter)) ||
@@ -482,12 +492,48 @@ namespace Vectra::CompanyFiles
             State.TuningBonusCash=0;
             S.Work.ResetPizzaPose();
         }
+        if (Version>=32) Ar.Serialize(State.CraftMarks,sizeof(State.CraftMarks));
+        else if (Ar.IsLoading()) FMemory::Memzero(State.CraftMarks,sizeof(State.CraftMarks));
+        if(Version>=33) State.Product.Fields(Ar);
+        else if(Ar.IsLoading()) State.Product={};
+        if(Version>=34)
+        {
+            S.Work.Founder.Fields(Ar);
+            if(Ar.IsError() || !S.Work.Founder.Valid()) return false;
+        }
+        else if(Ar.IsLoading()) S.Work.Founder=FFounderProfile{};
+        if(Version>=35)
+        {
+            Ar << S.Work.Guided << S.Work.Landing << S.Work.Reply << State.LeasePaid;
+            S.Work.Account.Fields(Ar);
+        }
+        else if(Ar.IsLoading())
+        {
+            S.Work.Guided=1;
+            S.Work.Landing=S.Work.Reply=0;
+            State.LeasePaid=0;
+            S.Work.Account={};
+        }
+        if(Version>=36)
+        {
+            if(!S.Work.Runs37.Fields(Ar) || !S.Work.Board37.Fields(Ar)) return false;
+        }
+        else if(Ar.IsLoading()) { S.Work.Runs37={}; S.Work.Board37={}; }
         if (Version<9 && Ar.IsLoading()) FMemory::Memzero(State.FirstSeller, sizeof(State.FirstSeller));
         if (Ar.IsError()) return false;
         if (Ar.IsLoading())
         {
             State.Kit = static_cast<EKit>(Kit);
             State.Dispatch = static_cast<EDispatch>(Dispatch);
+            if(Version<33 && State.Tier>=0 && State.Tier<BoardCount && State.Campaign>=0 && State.Campaign<=2)
+            {
+                // Older saves can reconstruct the current sale from the actual lab record.
+                // Earlier generations have no telemetry. Leave those readings unknown.
+                const int32 RestoredJob=State.Tier+(State.Campaign==2 ? StarterCount : 0);
+                State.Product.Generation=RestoredJob+1;
+                if(State.Dispatch==EDispatch::Collected && State.Selection>=0 && State.Selection<BoardCount)
+                    State.Product.Cards[RestoredJob].Score=State.Scores[State.Selection];
+            }
             S.bCartonOpen = (Bits & 1) != 0;
             S.bRigConnected = (Bits & 2) != 0;
             S.bWindowOpen = (Bits & 4) != 0;

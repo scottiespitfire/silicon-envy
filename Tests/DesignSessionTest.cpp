@@ -1414,7 +1414,8 @@ static void TestSnapshots()
     Bad = Ready; Bad.Chips[1] = 5; Reject(Bad);
     Bad = Running; Bad.Chips[2] = 7; Reject(Bad);
     Bad = Paid; Bad.Chips[1] = 0; Reject(Bad);
-    Bad = Ready; Bad.Scores[1] = 21010; Reject(Bad);
+    // Changed builds retain tuned scores, including another tier's nominal score.
+    Bad = Ready; Bad.Scores[1] = 2*Vectra::Boards[1].Score+1; Reject(Bad);
     Bad = Ready; Bad.ReferenceIndex = -2; Reject(Bad);
     Bad = Ready; Bad.ReferenceIndex = Vectra::BoardCount; Reject(Bad);
     Bad = Ready; Bad.ReferenceIndex = 0; Reject(Bad);

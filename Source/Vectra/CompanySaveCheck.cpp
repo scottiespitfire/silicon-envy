@@ -75,6 +75,93 @@ namespace Vectra
         VECTRA_SAVE_REQUIRE(Expect(-1, ESaveStatus::Invalid, Record) && !SaveCompany(-1, Record));
         VECTRA_SAVE_REQUIRE(Expect(3, ESaveStatus::Invalid, Record) && !SaveCompany(3, Record));
 
+        // Use a non-default V33 product and split equipment shipment. The
+        // founder suffix must neither displace those fields nor change cash.
+        const auto CheckFounder=[&](const FCompanySave& Existing)
+        {
+            TArray<uint8> Legacy33;
+            VECTRA_SAVE_REQUIRE(Existing.Work.Founder==FFounderProfile{} &&
+                FFileHelper::LoadFileToArray(Legacy33,*InboundPath) &&
+                Legacy33.Num()>FWorkshopProgress::V34Bytes+16 && Legacy33[4]==FCompanySave::FileVersion);
+            Legacy33.SetNum(Legacy33.Num()-FWorkshopProgress::V36Bytes);
+            Legacy33[4]=35;
+            RefreshCrc(Legacy33);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy33,*InboundPath) &&
+                Expect(Delivery,ESaveStatus::Valid,Existing));
+            auto Legacy34=Legacy33;
+            Legacy34.SetNum(Legacy34.Num()-FWorkshopProgress::V35Bytes);
+            Legacy34[4]=34;
+            RefreshCrc(Legacy34);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy34,*InboundPath) &&
+                Expect(Delivery,ESaveStatus::Valid,Existing));
+            Legacy33.SetNum(Legacy33.Num()-FWorkshopProgress::V34Bytes-FWorkshopProgress::V35Bytes);
+            Legacy33[4]=33;
+            RefreshCrc(Legacy33);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy33,*InboundPath) &&
+                Expect(Delivery,ESaveStatus::Valid,Existing));
+
+            // Exercise the upgrade when only the backup is readable.
+            auto Incomplete=Legacy33;
+            Incomplete[4]=34;
+            RefreshCrc(Incomplete);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy33,*BackupPath) &&
+                FFileHelper::SaveArrayToFile(Incomplete,*InboundPath) && Expect(Delivery,ESaveStatus::Recovered,Existing));
+            auto Arriving=Existing;
+            Arriving.Work.Founder={"Ren Hale",5,4,3,2,1,2,1,0};
+            TArray<uint8> Archived33;
+            VECTRA_SAVE_REQUIRE(SaveCompany(Delivery,Arriving,&Existing,ESaveStatus::Recovered) &&
+                Expect(Delivery,ESaveStatus::Valid,Arriving) &&
+                FFileHelper::LoadFileToArray(Archived33,*(InboundPath+TEXT(".v33"))) && Archived33==Legacy33);
+
+            auto Inside=Arriving;
+            Inside.Work.Founder.Keys=1;
+            TArray<uint8> Entered;
+            VECTRA_SAVE_REQUIRE(SaveCompany(Delivery,Inside,&Arriving) &&
+                Expect(Delivery,ESaveStatus::Valid,Inside) && !SaveCompany(Delivery,Existing,&Arriving) &&
+                FFileHelper::LoadFileToArray(Entered,*InboundPath) &&
+                Entered.Num()==Legacy33.Num()+FWorkshopProgress::V34Bytes+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes && Entered[4]==36);
+            const int32 ProfileAt=Entered.Num()-4-FWorkshopProgress::V36Bytes-FWorkshopProgress::V34Bytes-FWorkshopProgress::V35Bytes;
+            const int32 ChoicesAt=ProfileAt+21;
+            const uint8 ExpectedChoices[]={5,4,3,2,1,2,1,1};
+            VECTRA_SAVE_REQUIRE(!FMemory::Memcmp(Entered.GetData()+ProfileAt,Inside.Work.Founder.Name,21) &&
+                !FMemory::Memcmp(Entered.GetData()+ChoicesAt,ExpectedChoices,sizeof(ExpectedChoices)));
+            auto InvalidFounder=Inside;
+            InvalidFounder.Work.Founder.Keys=2;
+            VECTRA_SAVE_REQUIRE(!SaveCompany(Delivery,InvalidFounder,&Inside) && Expect(Delivery,ESaveStatus::Valid,Inside));
+            const auto RecoverFounder=[&](TArray<uint8> Bytes)
+            {
+                RefreshCrc(Bytes);
+                return FFileHelper::SaveArrayToFile(Bytes,*InboundPath) &&
+                    Expect(Delivery,ESaveStatus::Recovered,Arriving);
+            };
+            const uint8 OutsideRange[]={6,6,5,6,3,3,3,2};
+            for(int32 I=0;I<8;++I)
+            {
+                auto BrokenChoice=Entered;
+                BrokenChoice[ChoicesAt+I]=OutsideRange[I];
+                VECTRA_SAVE_REQUIRE(RecoverFounder(BrokenChoice));
+            }
+            for(int32 I=0;I<3;++I)
+            {
+                auto BadState=Entered;
+                BadState[ChoicesAt+8+I]=3;
+                VECTRA_SAVE_REQUIRE(RecoverFounder(BadState));
+            }
+            auto BadName=Entered;
+            BadName[ProfileAt+20]='X'; // Hidden data after the terminator.
+            VECTRA_SAVE_REQUIRE(RecoverFounder(BadName));
+            for(int32 Missing : {1,8,FWorkshopProgress::V34Bytes})
+            {
+                auto Partial=Entered;
+                Partial.SetNum(Partial.Num()-Missing);
+                VECTRA_SAVE_REQUIRE(RecoverFounder(Partial));
+            }
+            VECTRA_SAVE_REQUIRE(SaveCompany(Delivery,Existing,&Arriving,ESaveStatus::Recovered) &&
+                Expect(Delivery,ESaveStatus::Valid,Existing));
+            UE_LOG(LogTemp,Display,TEXT("VECTRA_FOUNDER_SAVE_PASS V33 archive, profile, keys and recovery"));
+            return true;
+        };
+
         {
             FCompanySave Moving;
             auto Shop=FCompanySimulation::NewCompany();
@@ -90,10 +177,20 @@ namespace Vectra
             Moving.Work.Delivery.Order(EquipPrinter,Shop.ElapsedSeconds());
             VECTRA_SAVE_REQUIRE(Moving.Work.Delivery.Collect(Shop.ElapsedSeconds(),false));
             Moving.State=Shop.Snapshot();
+            // Exercise actual V33 disk fields with non-default pricing, RAM, finish,
+            // seller and delivery state together, including a rejected hostile record.
+            VECTRA_SAVE_REQUIRE(Shop.Offer(2,5,false,Shop.Revision()) &&
+                Shop.SetCapacity(true,Shop.Revision()) && Shop.SetOption(3,2,Shop.Revision()) &&
+                Shop.SetOption(4,1,Shop.Revision()) && Shop.SetLook(25,false));
+            Moving.State=Shop.Snapshot();
             Moving.Work.Positioned=1;
             Moving.Work.RugX=-184.; Moving.Work.RugY=462.; Moving.Work.RugYaw=105.;
             Moving.Work.Corners[0]=0x4e;
             VECTRA_SAVE_REQUIRE(SaveCompany(Delivery,Moving) && Expect(Delivery,ESaveStatus::Valid,Moving));
+            VECTRA_SAVE_REQUIRE(CheckFounder(Moving));
+            auto BrokenEdition=Moving;
+            BrokenEdition.State.Product.Cards[0].Buyer=3;
+            VECTRA_SAVE_REQUIRE(!SaveCompany(Delivery,BrokenEdition) && Expect(Delivery,ESaveStatus::Valid,Moving));
             auto Bad=Moving;
             Bad.Work.Seats.PrinterY=72.; // Paid, still on the van.
             VECTRA_SAVE_REQUIRE(!SaveCompany(Delivery,Bad));
@@ -351,7 +448,20 @@ namespace Vectra
         static_assert(FWorkshopProgress::V29Bytes==1);
         static_assert(FWorkshopProgress::V30Bytes==34);
         static_assert(FWorkshopProgress::V31Bytes==18);
-        static_assert(FWorkshopProgress::HomeBytes==25+84+12+61+55+49+24+4+26+16+96+34+9+906+24+2+14+131+1+9+BoardCount+1+12+1+34+18);
+        static_assert(FWorkshopProgress::V32Bytes==5 && FWorkshopProgress::V33Bytes==344);
+        static_assert(FWorkshopProgress::V34Bytes==29);
+        static_assert(FWorkshopProgress::HomeBytes==25+84+12+61+55+49+24+4+26+16+96+34+9+906+24+2+14+131+1+9+BoardCount+1+12+1+34+18+5+344+29+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes);
+        // Build all legacy cuts from the end of the latest payload.
+        constexpr int32 AfterCraft=FWorkshopProgress::V33Bytes+FWorkshopProgress::V34Bytes+FWorkshopProgress::V35Bytes+FWorkshopProgress::V36Bytes;
+        constexpr int32 AfterPizzaPose=FWorkshopProgress::V32Bytes+AfterCraft;
+        constexpr int32 AfterMastery=FWorkshopProgress::V31Bytes+AfterPizzaPose;
+        constexpr int32 AfterInstruments=FWorkshopProgress::V30Bytes+AfterMastery;
+        constexpr int32 AfterMoveIn=FWorkshopProgress::V29Bytes+AfterInstruments;
+        constexpr int32 AfterOwned=FWorkshopProgress::V28Bytes+AfterMoveIn;
+        constexpr int32 AfterResultFlags=FWorkshopProgress::V27Bytes+AfterOwned;
+        constexpr int32 AfterClamps=FWorkshopProgress::V26Bytes+AfterResultFlags;
+        constexpr int32 AfterRecipe=FWorkshopProgress::V25Bytes+AfterClamps;
+        static_assert(FWorkshopProgress::AfterAlbum==FWorkshopProgress::V24Bytes+AfterRecipe);
         constexpr int32 AfterCourt=FWorkshopProgress::V17Bytes+AfterEgg;
         constexpr int32 AfterConsole=FWorkshopProgress::CourtBytes+AfterCourt;
         const auto ToV5=[](TArray<uint8>& Bytes)
@@ -393,9 +503,19 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(Toast.Work.Album.Count==8 && Toast.Work.Recipe==0 &&
                 SaveCompany(Receipt,Toast,&WithAlbum) && FFileHelper::LoadFileToArray(V23,*PaidPath) &&
                 V23.Num()>4+FWorkshopProgress::AfterScores &&
-                V23[V23.Num()-5-FWorkshopProgress::V25Bytes-FWorkshopProgress::V26Bytes-FWorkshopProgress::V27Bytes-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes]==0);
+                V23[V23.Num()-5-AfterRecipe]==0);
+            auto Legacy32=V23;
+            Legacy32.SetNum(Legacy32.Num()-AfterCraft);
+            Legacy32[4]=32;
+            RefreshCrc(Legacy32);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy32,*PaidPath) && Expect(Receipt,ESaveStatus::Valid,Toast));
+            auto Legacy31=V23;
+            Legacy31.SetNum(Legacy31.Num()-AfterPizzaPose);
+            Legacy31[4]=31;
+            RefreshCrc(Legacy31);
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy31,*PaidPath) && Expect(Receipt,ESaveStatus::Valid,Toast));
             auto Legacy30=V23;
-            Legacy30.SetNum(Legacy30.Num()-FWorkshopProgress::V31Bytes);
+            Legacy30.SetNum(Legacy30.Num()-AfterMastery);
             Legacy30[4]=30;
             RefreshCrc(Legacy30);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy30,*PaidPath) &&
@@ -410,23 +530,23 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(SaveCompany(Receipt,V31Save,&Toast) &&
                 Exact(PaidPath+TEXT(".v30"),Legacy30) && Expect(Receipt,ESaveStatus::Valid,V31Save));
             auto BadBonus=V23;
-            BadBonus[BadBonus.Num()-4-FWorkshopProgress::V31Bytes]=200; // invalid TuningBonusCash (>165)
+            BadBonus[BadBonus.Num()-4-AfterMastery]=200; // invalid TuningBonusCash (>165)
             RefreshCrc(BadBonus);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadBonus,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
             // Extra V31 negative validation checks: PowerLimitPct=82, HasLastPassing=2, PizzaX=NaN.
             auto BadPower=V23;
-            BadPower[BadPower.Num()-4-FWorkshopProgress::V31Bytes-FWorkshopProgress::V30Bytes+1]=82;
+            BadPower[BadPower.Num()-4-AfterInstruments+1]=82;
             RefreshCrc(BadPower);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadPower,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
             auto BadPassFlag=V23;
-            BadPassFlag[BadPassFlag.Num()-4-FWorkshopProgress::V31Bytes-FWorkshopProgress::V30Bytes+8]=2;
+            BadPassFlag[BadPassFlag.Num()-4-AfterInstruments+8]=2;
             RefreshCrc(BadPassFlag);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadPassFlag,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
             auto BadPizzaNaN=V23;
-            const int32 PizzaXAt=BadPizzaNaN.Num()-4-16;
+            const int32 PizzaXAt=BadPizzaNaN.Num()-4-16-AfterPizzaPose;
             BadPizzaNaN[PizzaXAt]=0xFF; BadPizzaNaN[PizzaXAt+1]=0xFF;
             BadPizzaNaN[PizzaXAt+2]=0xFF; BadPizzaNaN[PizzaXAt+3]=0x7F;
             RefreshCrc(BadPizzaNaN);
@@ -436,7 +556,7 @@ namespace Vectra
                 SaveCompany(Receipt,Toast,&Toast) && Expect(Receipt,ESaveStatus::Valid,Toast));
             UE_LOG(LogTemp,Display,TEXT("VECTRA_V31_SAVE_PASS V30 migration, bonus cash, pizza pose and invalid bytes"));
             auto Legacy29=V23;
-            Legacy29.SetNum(Legacy29.Num()-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes);
+            Legacy29.SetNum(Legacy29.Num()-AfterInstruments);
             Legacy29[4]=29;
             RefreshCrc(Legacy29);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy29,*PaidPath) &&
@@ -453,7 +573,7 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(SaveCompany(Receipt,MasterySave,&Toast) &&
                 Exact(PaidPath+TEXT(".v29"),Legacy29) && Expect(Receipt,ESaveStatus::Valid,MasterySave));
             auto BadMastery=V23;
-            BadMastery[BadMastery.Num()-4-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes]=99; // invalid ClockOffsetSteps
+            BadMastery[BadMastery.Num()-4-AfterInstruments]=99; // invalid ClockOffsetSteps
             RefreshCrc(BadMastery);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadMastery,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
@@ -461,13 +581,13 @@ namespace Vectra
                 SaveCompany(Receipt,Toast,&Toast) && Expect(Receipt,ESaveStatus::Valid,Toast));
             UE_LOG(LogTemp,Display,TEXT("VECTRA_MASTERY_SAVE_PASS V29 migration, V30 tuning/records and invalid byte"));
             auto Legacy28=V23;
-            Legacy28.SetNum(Legacy28.Num()-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes);
+            Legacy28.SetNum(Legacy28.Num()-AfterMoveIn);
             Legacy28[4]=28;
             RefreshCrc(Legacy28);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy28,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Valid,Toast));
             auto BadRailPaid=V23;
-            BadRailPaid[BadRailPaid.Num()-5-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes]=4;
+            BadRailPaid[BadRailPaid.Num()-5-AfterInstruments]=4;
             RefreshCrc(BadRailPaid);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadRailPaid,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
@@ -476,7 +596,7 @@ namespace Vectra
                 Expect(Receipt,ESaveStatus::Valid,Toast));
             UE_LOG(LogTemp,Display,TEXT("VECTRA_RAILPAID_SAVE_PASS V28 migration, V29 RailPaid and invalid byte"));
             auto Legacy27=V23;
-            Legacy27.SetNum(Legacy27.Num()-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes);
+            Legacy27.SetNum(Legacy27.Num()-AfterOwned);
             Legacy27[4]=27;
             RefreshCrc(Legacy27);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy27,*PaidPath) &&
@@ -490,7 +610,7 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(SaveCompany(Receipt,MoveInSave,&Toast) &&
                 Exact(PaidPath+TEXT(".v27"),Legacy27) && Expect(Receipt,ESaveStatus::Valid,MoveInSave));
             auto BadMoveIn=V23;
-            BadMoveIn[BadMoveIn.Num()-4-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes]=0x80;
+            BadMoveIn[BadMoveIn.Num()-4-AfterOwned]=0x80;
             RefreshCrc(BadMoveIn);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadMoveIn,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
@@ -498,13 +618,13 @@ namespace Vectra
                 SaveCompany(Receipt,Toast,&Toast) && Expect(Receipt,ESaveStatus::Valid,Toast));
             UE_LOG(LogTemp,Display,TEXT("VECTRA_MOVEIN_PIZZA_SAVE_PASS V27 migration, V28 MoveInBits/Pizza and invalid byte"));
             auto Legacy26=V23;
-            Legacy26.SetNum(Legacy26.Num()-FWorkshopProgress::V27Bytes-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes);
+            Legacy26.SetNum(Legacy26.Num()-AfterResultFlags);
             Legacy26[4]=26;
             RefreshCrc(Legacy26);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy26,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Valid,Toast));
             auto BadOwned=V23;
-            BadOwned[BadOwned.Num()-5-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes]=4;
+            BadOwned[BadOwned.Num()-5-AfterOwned]=4;
             RefreshCrc(BadOwned);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadOwned,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,Toast));
@@ -516,14 +636,14 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(SaveCompany(Receipt,Toast,&NoRailGear) && Expect(Receipt,ESaveStatus::Valid,Toast));
             UE_LOG(LogTemp,Display,TEXT("VECTRA_RAIL_OWNED_SAVE_PASS V26 migration, V27 OwnedBits and invalid byte"));
             auto Legacy25=V23;
-            Legacy25.SetNum(Legacy25.Num()-FWorkshopProgress::V26Bytes-FWorkshopProgress::V27Bytes-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes);
+            Legacy25.SetNum(Legacy25.Num()-AfterClamps);
             Legacy25[4]=25;
             Legacy25[12]=7;
             RefreshCrc(Legacy25);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy25,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Valid,Toast));
             auto BadFlag=V23;
-            BadFlag[BadFlag.Num()-5-FWorkshopProgress::V27Bytes-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes]=2;
+            BadFlag[BadFlag.Num()-5-AfterResultFlags]=2;
             RefreshCrc(BadFlag);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(BadFlag,*PaidPath) &&
                 Expect(Receipt,ESaveStatus::Recovered,NoRailGear));
@@ -532,7 +652,7 @@ namespace Vectra
                 Exact(PaidPath+TEXT(".v25"),Legacy25) && Expect(Receipt,ESaveStatus::Valid,Toast));
             UE_LOG(LogTemp,Display,TEXT("VECTRA_RESULTVALID_SAVE_PASS V25 migration, V26 persistence and invalid byte"));
             auto Legacy=V23;
-            Legacy.SetNum(Legacy.Num()-FWorkshopProgress::V25Bytes-FWorkshopProgress::V26Bytes-FWorkshopProgress::V27Bytes-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes);
+            Legacy.SetNum(Legacy.Num()-AfterRecipe);
             Legacy[4]=24;
             Legacy[12]=7;
             RefreshCrc(Legacy);
@@ -586,7 +706,7 @@ namespace Vectra
             TArray<uint8> MealBytes;
             VECTRA_SAVE_REQUIRE(Exact(PaidPath+TEXT(".v23"),V23) && FFileHelper::LoadFileToArray(MealBytes,*PaidPath) &&
                 MealBytes.Num()==V23.Num()+FWorkshopProgress::AfterAlbum && MealBytes[4]==FCompanySave::FileVersion);
-            const int32 RecipeByte=MealBytes.Num()-5-FWorkshopProgress::V25Bytes-FWorkshopProgress::V26Bytes-FWorkshopProgress::V27Bytes-FWorkshopProgress::V28Bytes-FWorkshopProgress::V29Bytes-FWorkshopProgress::V30Bytes-FWorkshopProgress::V31Bytes;
+            const int32 RecipeByte=MealBytes.Num()-5-AfterRecipe;
             const int32 BreakfastByte=MealBytes.Num()-4-FWorkshopProgress::AfterScores;
             VECTRA_SAVE_REQUIRE(MealBytes[RecipeByte]==3 && MealBytes[BreakfastByte]==3 && MealBytes[BreakfastByte+1]==8);
             auto Changed=Previous;
@@ -1489,6 +1609,29 @@ namespace Vectra
         // Exercise both schedules through the actual reader and writer in
         // SaveGamesQA. The old snapshot differs only in its initial countdown.
         const auto Booking = Sim.Snapshot();
+        {
+            auto Reward=Booking;
+            Reward.CraftMarks[0]=Craft::All;
+            FCompanySimulation Skilled;
+            VECTRA_SAVE_REQUIRE(Skilled.Restore(Reward) && Skilled.CertifiedPremium()==24);
+            const int Before=Skilled.Cash();
+            auto SaleRecord=Record;
+            SaleRecord.State=Skilled.Snapshot();
+            TArray<uint8> Wire;
+            FCompanySave Copy;
+            VECTRA_SAVE_REQUIRE(EncodeVisit(SaleRecord,Wire) && DecodeVisit(Wire,Copy) &&
+                Copy.State==SaleRecord.State && Skilled.Restore(Copy.State));
+            Skilled.Advance(10.f);
+            VECTRA_SAVE_REQUIRE(Skilled.Cash()==Before+660+24 && Skilled.Statement().Balance==Skilled.Cash());
+            const auto Settled=Skilled.Snapshot();
+            VECTRA_SAVE_REQUIRE(Skilled.Restore(Settled) && !Skilled.SchedulePickup(Skilled.Revision()));
+            Skilled.Advance(121.f);
+            VECTRA_SAVE_REQUIRE(Skilled.Cash()==Before+684 && Skilled.BeginNextOrder(Skilled.Revision()) &&
+                Skilled.Restore(Skilled.Snapshot()) && Skilled.CraftPremium(0)==24 && Skilled.CraftPremium(1)==0);
+            Reward.CraftMarks[0]=128;
+            VECTRA_SAVE_REQUIRE(!Skilled.Restore(Reward));
+            UE_LOG(LogTemp,Display,TEXT("VECTRA_CRAFT_SAVE_PASS pickup, visit, restore, next contract"));
+        }
         auto OldBooking = Booking;
         OldBooking.PickupRemaining = 6.;
         VECTRA_SAVE_REQUIRE(Sim.Restore(OldBooking));

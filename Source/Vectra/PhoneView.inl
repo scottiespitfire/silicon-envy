@@ -1,20 +1,24 @@
 // Included at the end of DrawStudioWalk in StudioWalk.inl.
 // App-based 3D smartphone held in a sculpted right hand (Q toggle).
-// PhoneTab: 0 Home Screen (2x3 app grid), 1 Mail, 2 Orders, 3 Slice, 4 Move-In, 5 Shop, 6 Goals.
+// Existing keys 1..6 are stable. 7 Calendar, 8 Wallet, 9 Apartment.
 {
     const double WorldNow=GetWorld()->GetTimeSeconds();
     const bool CoOpGuest = IsCoopGuest();
-    const bool PhoneAllowed=!bTitle && !bSettings && !Home.Decorating() && !SlidingRail &&
+    const bool PhoneAllowed=!bEntry36 && !bTitle && !bSettings && !Home.Decorating() && !SlidingRail &&
         !bInspectWeather && !Entertainment.CameraActive && !Entertainment.Console.IsOpen() &&
         !bSaveFailed && !CoOpGuest && PizzaState!=3;
     int32 UnpackedCount=0;
     for (int32 I=0; I<7; ++I) if (MoveInBits & (1u<<I)) ++UnpackedCount;
-    const bool HasAlert=((ReadMail & (Sim.AtDestination() ? 8 : 1))==0) ||
-        WaitingEquipment.Ready(Sim.ElapsedSeconds())!=0 ||
-        Sim.Kit()==Vectra::EKit::Delivered || Sim.GroceriesAtDoor() ||
-        PizzaState==2;
-    const bool HasDelivery=WaitingEquipment.Ready(Sim.ElapsedSeconds())!=0 ||
-        Sim.Kit()==Vectra::EKit::Delivered || Sim.GroceriesAtDoor() || PizzaState==2;
+    const bool LampAtDoor=Sim.SecondSpinSpent() && !SpinPlace && Sim.ElapsedSeconds()>=SpinDue;
+    const int32 Arrivals=(WaitingEquipment.Ready(Sim.ElapsedSeconds()) & ~int32(WaitingEquipment.Held)) |
+        (int32(Sim.Kit()==Vectra::EKit::Delivered)<<8) | (int32(Sim.GroceriesAtDoor())<<9) |
+        (int32(PizzaState==2)<<10) | (int32(LampAtDoor)<<11);
+    const bool HasDelivery=Arrivals!=0;
+    const bool MailWaiting=(ReadMail & (Sim.AtDestination() ? 8 : 1))==0;
+    const bool HasAlert=MailWaiting || HasDelivery;
+    const bool EliActive=Sim.Starter() && Sim.JobIndex()==0 && !Sim.BuildSpec().Buyer && !Sim.AtDestination();
+    const int32 NoticeApp=HasDelivery ? 2 : MailWaiting || (EliActive && !EliReply36) ? 1 :
+        Ledger36.Rent(WalkTime.Day)+Ledger36.Utilities(WalkTime.Day)>0 ? 9 : 7;
     const bool StarterDone=Sim.JobIndex()>0 || Sim.AtDestination();
     int32 GoalsDone=0;
     if (UnpackedCount>=1) ++GoalsDone;
@@ -24,22 +28,37 @@
     if (InstrumentSetup.Owned & 2) ++GoalsDone;
     if (StarterDone) ++GoalsDone;
 
-    static bool bLastPhoneAlert=false;
+
     static int32 BuzzFlip=0;
-    if (HasAlert && !bLastPhoneAlert && !bPhoneOpen && !bMuted && PhoneAllowed)
+    const bool NewDrop=(Arrivals & ~Phone3D.LastArrivals)!=0;
+    Phone3D.LastArrivals=Arrivals;
+    if (NewDrop && bPhoneOpen && PhoneAllowed && PhoneTab!=0 && PhoneTab!=2)
+    {
+        PhoneFeedbackText=TEXT("2   Delivery at the front door");
+        PhoneFeedbackUntil=WorldNow+2.2;
+    }
+    if (!HomeArrival && HasAlert && (NewDrop || (!bArrivalAlert && !bPhoneOpen)) && !bMuted && PhoneAllowed)
     {
         Fixture((BuzzFlip++ & 1) ? TEXT("PhoneBuzz1") : TEXT("PhoneBuzz0"),Local,.28f);
         Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneNotify);
     }
-    bLastPhoneAlert=HasAlert;
+    bArrivalAlert=HasAlert && !HomeArrival;
 
-    static bool bPhoneOwnsCursor=false;
+
     const bool WasPhoneOpen=bPhoneOpen;
     if (!PhoneAllowed) bPhoneOpen=false;
-    else if (PlayerOwner->WasInputKeyJustPressed(EKeys::Q))
+    else if (!bEntry36 && PlayerOwner->WasInputKeyJustPressed(EKeys::Q))
     {
         bPhoneOpen=!bPhoneOpen;
-        if (bPhoneOpen) PhoneTab=0; // Wake on Home screen app grid!
+        if (bPhoneOpen)
+        {
+            PhoneTab=0;
+            Phone3D.BillPick=-1;
+            Phone3D.ReplyPick=Phone3D.CalendarOffset=Phone3D.LedgerOffset=0;
+            PhoneFeedbackUntil=-1.;
+            if(MoveInBits!=0x7F)
+                for(int I=0;I<7;++I) if(!(MoveInBits&(1u<<I))) {PhoneGearRow=I;break;}
+        }
         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),bPhoneOpen ? Vectra::UiPhoneOpen : Vectra::UiPhoneClose);
     }
     else if (bPhoneOpen && PlayerOwner->WasInputKeyJustPressed(EKeys::Escape))
@@ -48,9 +67,9 @@
         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneClose);
     }
     // Unlock cursor & pause walking while phone is raised so direct app clicks work cleanly.
-    if (bPhoneOpen && PhoneAllowed && !bPhoneOwnsCursor)
+    if (bPhoneOpen && PhoneAllowed && !bPhoneCursor)
     {
-        bPhoneOwnsCursor=true;
+        bPhoneCursor=true;
         if (Walker) Walker->SetWalking(false);
         PlayerOwner->bShowMouseCursor=true;
         FInputModeGameAndUI PhoneInput;
@@ -58,9 +77,9 @@
         PhoneInput.SetHideCursorDuringCapture(false);
         PlayerOwner->SetInputMode(PhoneInput);
     }
-    else if (!bPhoneOpen && bPhoneOwnsCursor)
+    else if (!bPhoneOpen && bPhoneCursor)
     {
-        bPhoneOwnsCursor=false;
+        bPhoneCursor=false;
         if (PhoneAllowed && View==EView::Walk && !bOnSofa && WasPhoneOpen)
         {
             if (Walker) Walker->SetWalking(true);
@@ -78,26 +97,33 @@
             PhoneFeedbackUntil=WorldNow+2.2;
         };
 
-        // Quick-open any app via 1–6, return to Home screen via BackSpace or 0.
-        for (int32 K=0; K<6; ++K)
+        const int32 StartTab=PhoneTab;
+        const auto HitPhoneKey=[&](const FKey& Key){ return PlayerOwner->WasInputKeyJustPressed(Key); };
+        for (int32 K=0; K<Vectra::PhoneLayout::AppCount; ++K)
         {
-            static const FKey NumKeys[6]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
-            if (PlayerOwner->WasInputKeyJustPressed(NumKeys[K]))
+            static const FKey NumKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+            static const FKey PadKeys[]={EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,EKeys::NumPadFour,EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight,EKeys::NumPadNine};
+            if (HitPhoneKey(NumKeys[K]) || HitPhoneKey(PadKeys[K]))
             {
                 PhoneTab=K+1;
+                PhoneHomeCursor=K;
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
+                break;
             }
         }
-        if (PhoneTab!=0 && (PlayerOwner->WasInputKeyJustPressed(EKeys::BackSpace) || PlayerOwner->WasInputKeyJustPressed(EKeys::Zero)))
+        if (PhoneTab!=0 && (HitPhoneKey(EKeys::BackSpace) || HitPhoneKey(EKeys::Zero) || HitPhoneKey(EKeys::NumPadZero)))
         {
             PhoneTab=0;
             if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
         }
 
-        bool Trigger=PlayerOwner->WasInputKeyJustPressed(EKeys::Enter);
+        bool ArrangeAll=false;
+        bool Trigger=HitPhoneKey(EKeys::Enter) && StartTab==PhoneTab;
+        int32 PhoneStep=0;
+        bool ToggleGuidance=false;
 
         // Direct mouse-click hit-testing onto the live 3D phone screen (full keyboard parity kept!).
-        if (PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+        if (PhoneTab==StartTab && HitPhoneKey(EKeys::LeftMouseButton))
         {
             FVector RayO, RayD;
             FVector2D Px;
@@ -105,9 +131,9 @@
             {
                 if (PhoneTab==0)
                 {
-                    for (int32 I=0; I<6; ++I)
+                    for (int32 I=0; I<Vectra::PhoneLayout::AppCount; ++I)
                     {
-                        const float AX=32.f+(I%3)*106.f, AY=192.f+(I/3)*136.f;
+                        const float AX=Vectra::PhoneLayout::Left(I), AY=Vectra::PhoneLayout::Top(I);
                         if (Px.X>=AX && Px.X<=AX+84.f && Px.Y>=AY && Px.Y<=AY+114.f)
                         {
                             PhoneHomeCursor=I;
@@ -116,7 +142,11 @@
                             break;
                         }
                     }
-                    if (PhoneTab==0 && Px.X>=24.f && Px.X<=336.f && Px.Y>=566.f && Px.Y<=634.f) Trigger=true;
+                    if (PhoneTab==0 && Px.X>=22.f && Px.X<=338.f && Px.Y>=550.f && Px.Y<=620.f)
+                    {
+                        PhoneHomeCursor=NoticeApp-1;
+                        Trigger=true;
+                    }
                 }
                 else
                 {
@@ -124,6 +154,17 @@
                     {
                         PhoneTab=0;
                         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
+                    }
+                    else if (PhoneTab==1 && EliActive && !EliReply36 && Px.X>=18 && Px.X<=342 && Px.Y>=382 && Px.Y<=489)
+                    {
+                        Phone3D.ReplyPick=Px.Y<436 ? 0 : 1;
+                        Trigger=true;
+                    }
+                    else if (PhoneTab==1 && bGuided36 && Px.X>=18 && Px.X<=342 && Px.Y>=600 && Px.Y<=648)
+                    {
+                        PhoneTab=9;
+                        PhoneHomeCursor=8;
+                        if(!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
                     }
                     else if (PhoneTab==3)
                     {
@@ -133,6 +174,8 @@
                     }
                     else if (PhoneTab==4)
                     {
+                        if(Px.X>=18.f && Px.X<=342.f && Px.Y>=536.f && Px.Y<=582.f && MoveInBits!=0x7F)
+                            ArrangeAll=true;
                         for (int32 I=0; I<7; ++I)
                             if (Px.Y>=144.f+I*54.f && Px.Y<=190.f+I*54.f) { PhoneGearRow=I; Trigger=true; }
                     }
@@ -146,13 +189,24 @@
                         PhoneGoalsPage=Px.X<180.f ? 0 : 1;
                         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
                     }
+                    else if(PhoneTab==6 && Px.X>=18 && Px.X<=342 && Px.Y>=548 && Px.Y<=599)
+                        ToggleGuidance=true;
+                    else if(PhoneTab==7 && Px.X>=19 && Px.X<341 && Px.Y>=233 && Px.Y<=276)
+                        Phone3D.CalendarOffset=FMath::Clamp(int32((Px.X-19)/46),0,6);
+                    else if((PhoneTab==7 || PhoneTab==8) && Px.X>=18 && Px.X<=342 && Px.Y>=550 && Px.Y<=598)
+                        PhoneStep=Px.X<180 ? -1 : 1;
+                    else if(PhoneTab==9 && Px.X>=18 && Px.X<=342)
+                    {
+                        if(Px.Y>=334 && Px.Y<458) { Phone3D.BillPick=Px.Y<396 ? 0 : 1; Trigger=false; }
+                        else if(Px.Y>=528 && Px.Y<=590 && Phone3D.BillPick>=0) Trigger=true;
+                    }
                 }
             }
         }
 
         if (PhoneTab==0)
         {
-            // Home Screen 2x3 app grid navigation (Arrows + WASD).
+            // Home screen wraps in both directions.
             const int32 DX=int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Right) || PlayerOwner->WasInputKeyJustPressed(EKeys::D))-
                            int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Left) || PlayerOwner->WasInputKeyJustPressed(EKeys::A));
             const int32 DY=int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Down) || PlayerOwner->WasInputKeyJustPressed(EKeys::S))-
@@ -161,7 +215,7 @@
             {
                 int32 Col=PhoneHomeCursor%3, Row=PhoneHomeCursor/3;
                 Col=(Col+DX+3)%3;
-                Row=(Row+DY+2)%2;
+                Row=(Row+DY+3)%3;
                 PhoneHomeCursor=Row*3+Col;
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
             }
@@ -176,7 +230,7 @@
             const int32 Step=
                 int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Down) || PlayerOwner->WasInputKeyJustPressed(EKeys::S) || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown))-
                 int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Up) || PlayerOwner->WasInputKeyJustPressed(EKeys::W) || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp));
-            if (Step!=0)
+            if (Step!=0 && StartTab==PhoneTab)
             {
                 if (PhoneTab==3) { PhonePizzaRow=(PhonePizzaRow+Step+3)%3; if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab); }
                 else if (PhoneTab==4) { PhoneGearRow=(PhoneGearRow+Step+7)%7; if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab); }
@@ -187,6 +241,7 @@
                 PhoneGoalsPage=1-PhoneGoalsPage;
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
             }
+#include "PhoneAction.inl"
 
             // App 3: Cherry Hill Slice (Pizza)
             if (PhoneTab==3 && Trigger)
@@ -207,26 +262,22 @@
                 }
                 else { Feedback(TEXT("Finish current pizza first!")); if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiMiss); }
             }
-            // App 4: Move-In & Sims Drag-and-Drop Placement
+            // Leave the player's own positions intact when arranging the rest.
             else if (PhoneTab==4)
             {
                 const bool ShiftHeld=PlayerOwner->IsInputKeyDown(EKeys::LeftShift) || PlayerOwner->IsInputKeyDown(EKeys::RightShift);
-                if (ShiftHeld && PlayerOwner->WasInputKeyJustPressed(EKeys::U) && MoveInBits!=0x7F)
+                ArrangeAll|=ShiftHeld && PlayerOwner->WasInputKeyJustPressed(EKeys::U) && MoveInBits!=0x7F;
+                if((ArrangeAll || Trigger) && !CanUnpack) Feedback(TEXT("Put down what you're holding first."));
+                else if(ArrangeAll)
                 {
-                    MoveInBits=0x7F;
-                    Home.SetMoveIn(MoveInBits);
-                    MoveInProps.Sync(MoveInBits);
-                    if (Walker) Walker->MoveInBits=MoveInBits;
-                    if (SaveProgress(true))
-                    {
-                        if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPaid);
-                        Feedback(TEXT("All 7 boxes unpacked!"));
-                        ShowToast(TEXT("Milestone unlocked: Apartment fully furnished (7/7)!"),3.6f);
-                    }
+                    if(SettleCartons(0x7F)) Feedback(TEXT("The apartment is ready."));
+                    else Feedback(TEXT("Step clear and try again."));
                 }
-                else if (Trigger)
+                else if(Trigger)
                 {
-                    UnpackAndPlace(PhoneGearRow);
+                    if((MoveInBits&(1u<<PhoneGearRow)) && (PhoneGearRow==4 || PhoneGearRow==5))
+                        Feedback(TEXT("Already unpacked."));
+                    else UnpackAndPlace(PhoneGearRow);
                 }
             }
             // App 5: Balcony Shop (PAID real cash deduction!)
@@ -251,6 +302,11 @@
                 else Feedback(TEXT("Purchase declined."));
             }
         }
+        if (StartTab!=PhoneTab)
+        {
+            Phone3D.BillPick=-1;
+            PhoneFeedbackUntil=-1.;
+        }
     }
 
     // Push live state onto the 3D smartphone held in the player's right hand.
@@ -270,7 +326,8 @@
         PState.PizzaEta=PizzaState==1 ? FMath::Max(0,FMath::CeilToInt32(PizzaDue-Sim.ElapsedSeconds())) : 0;
         PState.Cash=Sim.Cash();
         PState.ShopBudget=FMath::Max(0,Sim.GroceryBudget());
-        PState.UnpackedCount=UnpackedCount;
+        PState.UnpackedCount=0;
+        for(int I=0;I<7;++I) PState.UnpackedCount+=int32((MoveInBits>>I)&1u);
         PState.GoalsDone=GoalsDone;
         PState.GoalsPage=PhoneGoalsPage;
         PState.FastestFPS=PersonalRecords.FastestFPS;
@@ -282,16 +339,17 @@
         const auto Chall=Vectra::ChallengeForJob(Sim.JobIndex());
         if (Chall.bActive)
             PState.ActiveChallenge=FString::Printf(TEXT("%s: %s (+$%d)"),Chall.Title,Chall.GoalText,Chall.BonusUSD);
-        PState.HasAlert=((ReadMail & (Sim.AtDestination() ? 8 : 1))==0);
+        PState.HasAlert=MailWaiting || (EliActive && !EliReply36);
         PState.HasDelivery=HasDelivery;
         PState.HasPizzaOrdered=bPizzaEverOrdered || PizzaState>0;
         PState.StarterDone=StarterDone;
         PState.Clock=WalkTime.ClockText();
-        PState.Sender=Sim.Starter() ? (Sim.Tier()==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Maya Ortiz");
+        PState.Sender=Sim.BuildSpec().Buyer==1 ? TEXT("Jae Park") : Sim.BuildSpec().Buyer==2 ? TEXT("Sam Rivera") : Sim.Starter() ? (Sim.Tier()==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Maya Ortiz");
         PState.Subject=Sim.AtDestination() ? TEXT("Test results & next offer") :
-            Sim.Starter() ? (Sim.Tier()==0 ? TEXT("VX 10 / 4 GB for my old PC") : TEXT("VX 10 / 8 GB racing build")) :
+            Sim.BuildSpec().Buyer==1 ? TEXT("Fast clocks for esports") : Sim.BuildSpec().Buyer==2 ? TEXT("A quiet editing card") :
+            Sim.Starter() ? (Sim.Tier()==0 ? TEXT("A 4 GB card for my old PC") : TEXT("Racing build")) :
             TEXT("Northline retail build");
-        PState.NextStep=NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);
+        PState.NextStep=MovingDay ? FString(TEXT("Read Eli's message on the home PC.")) : NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);
         if (WorldNow<PhoneFeedbackUntil) PState.Feedback=PhoneFeedbackText;
 
         const int32 GearReady=WaitingEquipment.Ready(Sim.ElapsedSeconds());
@@ -306,6 +364,10 @@
             Sim.GroceriesOrdered() ? FString::Printf(TEXT("%d s"),FMath::CeilToInt32(Sim.GrocerySecondsLeft())) :
             FString(TEXT("None pending"));
 
+        if (bPhoneOpen || Phone3D.Raise>.005f)
+        {
+#include "PhoneData.inl"
+        }
         Phone3D.Update(Walker->FindComponentByClass<UCameraComponent>(),bPhoneOpen && PhoneAllowed,
             WorldNow,GetWorld()->GetDeltaSeconds(),bReducedMotion,PState);
     }
@@ -350,7 +412,7 @@
             Swatch(0x45585B));
         PFill.SoftRect((PX+8.f)*HudScale,(PY+7.f)*HudScale,22.f*HudScale,22.f*HudScale,3.f*HudScale,
             Swatch(0x223033));
-        if (HasAlert && !bPhoneOpen)
+        if (!HomeArrival && HasAlert && !bPhoneOpen)
         {
             PFill.SoftRect((PX+PChipW-14.f)*HudScale,(PY+6.f)*HudScale,8.f*HudScale,8.f*HudScale,4.f*HudScale,
                 StudioLime.CopyWithNewOpacity(.32f),2.f*HudScale,2.f*HudScale);

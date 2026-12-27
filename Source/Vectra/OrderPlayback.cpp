@@ -226,6 +226,7 @@ void AVectraLab::TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<
         return Orders() && PrintProgress()>0.f && PrintProgress()<.5f && Matches(EDispatch::Printed);
     });
     if (!bPinned) Shot(6.08f,TEXT("Returned.png"));
+    Key(6.26f,EKeys::Escape); // Close Orders before standing.
     Key(6.54f,EKeys::Escape);
     Aim(7.00f,Frame.TransformPosition({-20,53,83}));
     Check(7.16f,TEXT("printed label waiting at printer"),[this,Matches](){
@@ -521,7 +522,8 @@ void AVectraLab::TestOrder(bool bSkip)
     Check(4.09f,TEXT("block L from PC"),UntestedDesk);
     Key(4.21f,EKeys::Tab);
     Check(4.51f,TEXT("block Tab at PC"),UntestedDesk);
-    Key(4.65f,EKeys::Escape);
+    Key(4.60f,EKeys::Escape); // Close Orders.
+    Key(4.86f,EKeys::Escape); // Stand from desktop.
     Check(5.25f,TEXT("stand at PC"),[OnFoot](){return OnFoot(-32.);});
     Face(5.30f,90.f,0.f);
     Key(5.50f,EKeys::W,2.42f);
@@ -695,7 +697,7 @@ void AVectraLab::TestOrder(bool bSkip)
     Fasten(32.11f);
     Connect(33.41f);
     StartRun(33.85f);
-    Click(34.84f,1210,375);
+    Click(34.84f,1210,605); // Frame rate is the fourth telemetry tile.
     Check(35.16f,TEXT("select frame rate by pointer"),[this](){return View==EView::Test && PlotIndex==2;});
     Key(35.23f,EKeys::Up);
     Check(35.50f,TEXT("switch to temperature by keyboard"),[this](){return PlotIndex==1;});
@@ -845,9 +847,14 @@ void AVectraLab::TestOrder(bool bSkip)
             Order.Lab.Board().MemoryGB==16 && Order.Lab.LastScore()==0 && Order.Reference().Score==20160;
     });
     Key(49.71f,EKeys::F);
-    Check(49.99f,TEXT("refitting fans restores score without auto-fastening"),Loose16);
+    Check(49.99f,TEXT("refitted fans need retest but retain history"),[this,&Sim,&Order,PartsMatch,AtBench,Balance](){
+        return AtBench() && !bRigConnected && !IsSecured() && !ScrewCount[0] && DriverStart<0. &&
+            ScrewCount[1]==4 && PartsMatch(4,true) && Sim.Fitted()==4 && !Sim.HasResult() &&
+            !Sim.MeetsSpec() && !Sim.CertifiedPremium() && Sim.WasTested(0) && Order.Lab.LastScore()==0 &&
+            Order.Lab.Board().MemoryGB==16 && Sim.Cash()==Balance && Order.Reference().Score==20160;
+    });
 
-    // Neither refitting nor switching back to a tested design requires a retest.
+    // The unchanged pinned design still has its certified result.
     MovePointer(50.16f,12,12);
     Key(50.29f,bSkip ? EKeys::Three : EKeys::Two);
     Check(50.61f,TEXT("restore completed sample"),[this,bSkip,&Sim,&Order,PartsMatch](){

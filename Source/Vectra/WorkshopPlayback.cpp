@@ -471,6 +471,7 @@ void AVectraLab::TestWalk()
     Check(Checkout + 14.65f, TEXT("no early delivery"), [Tracking](){ return Tracking(0.35); });
     Check(Checkout + 15.42f, TEXT("delivery recorded and parcel at door"), [Tracking](){ return Tracking(0.); });
     Shot(Checkout + 15.65f, TEXT("Delivered.png"));
+    Key(33.38f, EKeys::Escape); // Close Orders before standing.
     Key(33.67f, EKeys::Escape);
     Check(34.25f, TEXT("restore office pose"), [this, OnFoot, DeskPose](){
         return OnFoot(-172., -32., 2., 23.) && Walker->EyeLocation().Equals(DeskPose->Eye, 0.1) &&
@@ -627,7 +628,7 @@ void AVectraLab::TestWalk()
     Fit(56.02f, 1, 3);
     Fit(56.40f, 2, 4);
     Shot(56.72f, TEXT("Memory.png"));
-    Click(57.19f,1340,550);
+    Key(57.19f,EKeys::F);
     Key(57.8f,EKeys::F);
     Check(58.1f,TEXT("no fitting during reflow"),[this](){
         return ReflowDesign==0 && Prep[0]==0 && Mode->Simulation.Fitted()==2 && !Cooler->IsVisible();
@@ -635,6 +636,8 @@ void AVectraLab::TestWalk()
     Shot(59.17f,TEXT("Reflow.png"));
     Key(60.68f,EKeys::F);
     Check(60.91f,TEXT("pad populated memory only"),[this](){
+        UE_LOG(LogTemp,Display,TEXT("WALK_PAD_CHECK stage=%d pads=%d fourth=%d fifth=%d paste=%d"),int(Prep[0]),HeatPads.Num(),
+            int(HeatPads[3]->IsVisible()),int(HeatPads[4]->IsVisible()),int(ThermalPaste->IsVisible()));
         return Prep[0]==2 && HeatPads.Num()==8 && HeatPads[3]->IsVisible() &&
             !HeatPads[4]->IsVisible() && !ThermalPaste->IsVisible();
     });
@@ -705,6 +708,7 @@ void AVectraLab::TestWalk()
     // Escape exits a station but opens settings while walking. The old
     // Tab shortcut must leave the player in place without opening the PC.
     auto AtDesk = [OnFoot](){ return OnFoot(-158., -32., 39., 35.); };
+    Key(94.43f, EKeys::Escape); // Close Orders before standing.
     Key(94.70f, EKeys::Escape);
     Check(95.32f, TEXT("stand at office desk"), [this, AtDesk](){
         return AtDesk() && !bWalkHints && !bSettings;
@@ -793,6 +797,7 @@ void AVectraLab::TestWalk()
         return View == EView::Desk && bOrdersTab && !bDesktop && Settled() &&
             !Mode->Simulation.AtDestination() && !Mode->Simulation.CanBeginNextOrder() && ShippedPropsMatch(4);
     });
+    Key(110.75f, EKeys::Escape); // Close Orders before standing.
     Key(111.06f, EKeys::Escape);
     Check(111.74f, TEXT("stand after confirming receipt"), [AtDesk, Settled](){
         return AtDesk() && Settled();
@@ -1016,6 +1021,7 @@ void AVectraLab::TestWalk()
         return bOrdersTab && Sim.Tier() == 1 && Sim.Cash() == 342 && Sim.Kit() == Vectra::EKit::Ordered &&
             Sim.DeliverySecondsLeft() > 14. && Sim.DeliverySecondsLeft() < 15.;
     });
+    Key(159.68f, EKeys::Escape); // Close Orders before standing.
     Key(159.94f, EKeys::Escape);
     Aim(160.72f,{20.,-71.,95.});
     Key(161.04f,EKeys::E);

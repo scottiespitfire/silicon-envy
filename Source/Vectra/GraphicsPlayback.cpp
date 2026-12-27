@@ -397,7 +397,11 @@ void AVectraLab::TestGraphics()
         Graphics.Configure(false);
         Verify(Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"))==32 &&
             Value(TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"))==2 &&
-            Value(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"))==6 &&
+            Value(TEXT("r.AntiAliasingMethod"))==Graphics.AAMethod() &&
+            Value(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"))==4 &&
+            Value(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"))==2 &&
+            Value(TEXT("r.VolumetricFog.GridPixelSize"))==12 &&
+            Value(TEXT("r.Lumen.Reflections.DownsampleFactor"))==2 &&
             Value(TEXT("r.DynamicGlobalIlluminationMethod"))==1,TEXT("native quality gather"));
         Graphics.ScaleIndex=1;
         Graphics.Configure(false);

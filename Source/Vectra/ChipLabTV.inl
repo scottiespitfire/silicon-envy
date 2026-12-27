@@ -309,8 +309,7 @@
                 else if(Shot==1)
                 {
                     Sign=*LastModel;
-                    Copy=LastMemory==4 ? TEXT("Eli approved this 4 GB card") :
-                        TEXT("Northline approved the first card");
+                    Copy=LastMemory==4 ? TEXT("Buyer approved this 4 GB card") : TEXT("Customer approved the new card");
                 }
                 else
                 {

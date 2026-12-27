@@ -7,7 +7,7 @@ Usage (PowerShell, never commits or prints the key):
     python Tools/GenerateElevenLabsSFX.py --generate --pack
 """
 from pathlib import Path
-import argparse, csv, hashlib, json, os, shutil, struct, subprocess, sys, urllib.request, urllib.error
+import argparse, hashlib, json, os, shutil, subprocess, sys, urllib.request, urllib.error
 
 try:
     import numpy as np
@@ -18,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "Saved" / "AudioAGY"
 MANIFEST = CACHE / "ElevenLabsAGY.json"
 ROOMS_PCM = ROOT / "Content" / "WorkshopAudio" / "Rooms.pcm"
-ASSETS_CSV = ROOT / "Design" / "AudioAssets.csv"
 RATE = 48000
 
 # (bank_key, duration_sec, highpass_hz, target_rms, prompt)
@@ -110,53 +109,21 @@ def generate_sfx(key: str, force: bool = False):
         print(f"GEN  {name}: {len(raw)} bytes sha256={digest[:12]}")
 
 
-def read_vxr1(path: Path):
-    data = path.read_bytes()
-    magic, rate, count = struct.unpack_from("<III", data, 0)
-    if magic != 0x31525856 or rate != RATE:
-        raise ValueError(f"Unexpected Rooms.pcm header: magic={hex(magic)} rate={rate}")
-    pos = 12
-    entries = {}
-    for _ in range(count):
-        label = data[pos:pos + 16].split(b"\x00", 1)[0].decode("ascii")
-        pos += 16
-        length = struct.unpack_from("<I", data, pos)[0]
-        pos += 4
-        pcm = data[pos:pos + length * 2]
-        pos += length * 2
-        entries[label] = pcm
-    if pos != len(data):
-        raise ValueError(f"Trailing bytes in Rooms.pcm: {pos} vs {len(data)}")
-    return entries
-
-
-def write_vxr1(path: Path, entries: dict):
-    out = bytearray(struct.pack("<III", 0x31525856, RATE, len(entries)))
-    for label, pcm in entries.items():
-        raw_label = label.encode("ascii")[:16].ljust(16, b"\x00")
-        out.extend(raw_label)
-        out.extend(struct.pack("<I", len(pcm) // 2))
-        out.extend(pcm)
-    path.write_bytes(out)
-
-
-def pack_rooms():
+def render_cached():
+    """Yield verified local edits and provenance without accessing the API or writing files."""
     if np is None:
         sys.exit("NumPy is required for --pack (pip install numpy).")
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg is required on PATH for --pack.")
-    entries = read_vxr1(ROOMS_PCM)
-    backup = ROOMS_PCM.with_suffix(".pcm.bak")
-    if not backup.exists():
-        shutil.copy2(ROOMS_PCM, backup)
-        print(f"Backed up original Rooms.pcm -> {backup.name}")
-
     records = json.loads(MANIFEST.read_text("utf-8"))
-    added = 0
     for name, dur, hp, target_rms, prompt in SOUNDS:
         src = CACHE / f"{name}.mp3"
-        if not src.exists():
-            continue
+        raw = src.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        rec = records[name]
+        if (rec["sha256"], rec["bytes"], rec["prompt"], rec["duration_seconds"],
+            rec["highpass_hz"], rec["target_rms"]) != (digest, len(raw), prompt, dur, hp, target_rms):
+            raise ValueError(f"Source or manifest mismatch: {name}")
         raw_f32 = subprocess.check_output([
             "ffmpeg", "-nostdin", "-v", "error", "-i", str(src),
             "-ac", "1", "-af", f"highpass=f={hp},aresample={RATE}",
@@ -164,7 +131,7 @@ def pack_rooms():
         ])
         samples = np.frombuffer(raw_f32, "<f4").astype("float64")
         if len(samples) < 16:
-            continue
+            raise ValueError(f"Short source: {name}")
         samples -= np.mean(samples)
         fade_in = min(int(RATE * 0.002), len(samples) // 8)
         fade_out = min(int(RATE * 0.020), len(samples) // 4)
@@ -172,36 +139,27 @@ def pack_rooms():
         samples[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)
         rms = float(np.sqrt(np.mean(samples ** 2)))
         peak = float(np.max(np.abs(samples)))
-        if rms > 1e-5:
-            scale = min(target_rms / rms, 0.80 / max(peak, 1e-5))
-            samples *= scale
-        entries[name] = np.round(np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-        added += 1
+        if not np.isfinite(rms) or rms <= 1e-5:
+            raise ValueError(f"Invalid or silent source: {name}")
+        samples *= min(target_rms / rms, 0.80 / peak)
+        pcm = np.round(np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        yield name, pcm, [
+            f"SE-AGY-{name}", "Silicon Envy via ElevenLabs", "ElevenLabs Sound Generation",
+            f"Saved/AudioAGY/{src.name}", name, "MP3 to mono 48k PCM16", round(len(samples)*1000/RATE, 3),
+            "Starter paid plan, in-game sound", f"Saved/AudioAGY/ElevenLabsAGY.json#{name}",
+            "https://elevenlabs.io/sound-effects/game", f"Rooms.pcm / {name}",
+            f"Up to {dur}s, HP {hp} Hz, 2/20 ms fades, RMS target {target_rms}, peak limit 0.8, prompt={prompt}",
+            digest, hashlib.sha256(pcm).hexdigest(),
+        ]
 
-    write_vxr1(ROOMS_PCM, entries)
-    print(f"Packed {added} new takes into {ROOMS_PCM.name} (total={len(entries)} entries)")
 
-    # Append provenance rows to Design/AudioAssets.csv without duplicating.
-    existing = ASSETS_CSV.read_text("utf-8") if ASSETS_CSV.exists() else ""
-    new_rows = []
-    for name, dur, hp, rms, prompt in SOUNDS:
-        if name in records and name not in existing:
-            r = records[name]
-            new_rows.append([
-                f"SE-AGY-{name}",
-                "Silicon Envy via ElevenLabs",
-                "ElevenLabs Sound Generation",
-                "https://elevenlabs.io/sound-effects/game",
-                f"Saved/AudioAGY/{name}.mp3",
-                r["sha256"],
-                "Starter paid plan, in-game sound",
-                f"48kHz mono PCM16, HP {hp}Hz, {dur}s, prompt={prompt}",
-            ])
-    if new_rows:
-        with ASSETS_CSV.open("a", encoding="utf-8", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerows(new_rows)
-        print(f"Logged {len(new_rows)} rows to {ASSETS_CSV.name}")
+def pack_rooms():
+    # A single writer owns the VXR1 count, all edits and the 14-column register.
+    backup = CACHE.parent / "AudioBackups" / "Rooms.pcm.bak"
+    if ROOMS_PCM.exists() and not backup.exists():
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOMS_PCM, backup)
+    subprocess.run([sys.executable, "-B", str(ROOT / "Tools/PrepareRoomAudio.py")], check=True)
 
 
 def main():

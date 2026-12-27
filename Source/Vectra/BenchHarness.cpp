@@ -1,5 +1,5 @@
 #include "VectraLab.h"
-#include "KitchenGeometry.h"
+#include "GPUHardware.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -11,7 +11,8 @@ namespace
 {
     enum EHarnessPart : int32
     {
-        PlugHousing, PlugMetal, PlugIndicator, CableSleeve, CableCore, Grip, HarnessPartCount
+        PlugHousing, PlugMetal, PlugIndicator, CableSleeve, CableCore, Grip,
+        BenchSocket, PackedSocket, FirstHead, HarnessPartCount=FirstHead+8
     };
 
     // The removable harness is made of two leads. From the test port each
@@ -26,6 +27,8 @@ namespace
     const FVector DefaultRigPort(0.,421.,82.);
     constexpr double GripAngle=39.;
     const FVector GripCentre(.21,0.,0.);
+    const FVector RiserFace(-5.91,-3.32,.43);
+    const FVector AuxFace(6.45,5.78,1.01);
 
     FVector HarnessCurve(FVector A,FVector B,FVector C,FVector D,double T)
     {
@@ -203,6 +206,15 @@ namespace
     }
 }
 
+namespace BenchProps
+{
+    void BuildCableGrip(UProceduralMeshComponent* Mesh,UMaterialInterface* Surface)
+    {
+        BuildGrip(Mesh);
+        BuildForearm(Mesh,Surface);
+    }
+}
+
 // One independently cached section per loose plug. Work in the bay frame
 // throughout, including the test port and the curved approach to the boot.
 void AVectraLab::UpdatePickupLead(const FTransform& Connector,bool bAuxiliary)
@@ -297,15 +309,87 @@ void AVectraLab::CreateHarness()
     Hand->SetVisibility(false);
     Hand->SetCastShadow(false);
     Hand->SetVisibleInRayTracing(false);
-    BuildGrip(Hand);
-    BuildForearm(Hand,Surface);
+    BenchProps::BuildCableGrip(Hand,Surface);
+
+    // These remain on the card when unplugged. Cache their references here
+    // alongside the cables, but keep their transforms in the assembly frames.
+    using namespace VectraHardware;
+    FHardware Hardware{Surface.Get()};
+    HarnessLinks.Add(Hardware.PowerSocket(Board.Get()));
+    USceneComponent* PackedBoard=ReferenceMemoryBanks.Num() && ReferenceMemoryBanks[0] ?
+        ReferenceMemoryBanks[0]->GetAttachParent() : nullptr;
+    HarnessLinks.Add(PackedBoard ? Hardware.PowerSocket(PackedBoard) : nullptr);
+
+    FMetalwork Head,Slot,Coil;
+    FHardware::ScrewHead(Head,Slot,FVector::ZeroVector);
+    FHardware::ScrewSpring(Coil);
+    UMaterialInstanceDynamic *Nickel=nullptr,*Steel=nullptr;
+    const auto AddHead=[&](USceneComponent* Frame,const FMetalwork& Body,const FMetalwork& Cross)
+    {
+        auto* Mesh=Hardware.Finish(Frame,Body,Hardware.Aluminium,.27f,.84f,false,Nickel);
+        if(!Nickel) Nickel=CastChecked<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+        Mesh->SetMaterial(1,CastChecked<UMeshComponent>(HarnessLinks[PlugHousing].Get())->GetMaterial(0));
+        Mesh->CreateMeshSection(1,Cross.Points,Cross.Indices,Cross.Normals,Cross.UV,
+            TArray<FColor>(),Cross.Tangents,false);
+        return Mesh;
+    };
+    FMetalwork PackedHeads,PackedSlots;
+    for(int32 I=0; I<4; ++I)
+    {
+        const FVector Seat=ScrewPosition(I)-FVector(0.,0.,1.70);
+        auto* Cap=AddHead(Shroud.Get(),Head,Slot);
+        Cap->SetRelativeLocation(Seat);
+        auto* Spring=Hardware.Finish(Shroud.Get(),Coil,Hardware.Titanium,.28f,.75f,false,Steel);
+        if(!Steel) Steel=CastChecked<UMaterialInstanceDynamic>(Spring->GetMaterial(0));
+        Spring->SetRelativeLocation(Seat-FVector(0.,0.,.162));
+        HarnessLinks.Add(Cap);
+        HarnessLinks.Add(Spring);
+        FHardware::ScrewHead(PackedHeads,PackedSlots,Seat);
+    }
+    // The packaged card is always secured, so all four caps share one batch.
+    if(auto* Frame=ReferenceRig ? ReferenceRig->FindComponentByTag<USceneComponent>(FrameTag) : nullptr)
+        AddHead(Frame,PackedHeads,PackedSlots);
 }
 
 void AVectraLab::UpdateHarness()
 {
     if (!Harness || HarnessLinks.Num()!=HarnessPartCount || !Board || !Mode) return;
     const auto& Sim = Mode->Simulation;
-    const bool Show = (bRigConnected || bRiserSeated) && !bExploded && Sim.Assembled() &&
+    const auto& Spec=Sim.GetOrder().Lab.Board();
+    const bool NeedsPower=Spec.PowerWatts>75;
+    for(int32 Index=BenchSocket;Index<=PackedSocket;++Index)
+        if(auto* SocketMesh=HarnessLinks[Index].Get(); SocketMesh && SocketMesh->IsVisible()!=NeedsPower)
+            SocketMesh->SetVisibility(NeedsPower,true);
+
+    // Follow the actual cross-tightening sequence in both directions. Use
+    // the same time sample as UpdateDriver even before it commits this turn.
+    const int32 Design=Sim.GetOrder().Lab.Selection();
+    const bool Turning=DriverStart>=0. && DriverPer>0.;
+    const bool Reverse=TurnLast<TurnFirst;
+    const double Phase=Turning ? (bReducedMotion ? 4. :
+        FMath::Max(0.,(GetWorld()->GetTimeSeconds()-DriverStart)/DriverPer)) : 0.;
+    const int32 Whole=FMath::FloorToInt(Phase);
+    const double TurnFraction=FMath::SmoothStep(.31,.97,Phase-Whole);
+    const double Tight=Turning ? (Reverse ? FMath::Max(double(TurnLast),TurnFirst-Whole-TurnFraction) :
+        FMath::Min(double(TurnLast),TurnFirst+Whole+TurnFraction)) : double(ScrewCount[Design]);
+    for(int32 Place=0;Place<4;++Place)
+    {
+        const int32 Index=(ScrewOrder[Design]>>(Place*2))&3;
+        const double Seated=FMath::Clamp(Tight-Place,0.,1.);
+        const double Lift=.26*(1.-Seated);
+        auto* Cap=HarnessLinks[FirstHead+Index*2].Get();
+        auto* Spring=HarnessLinks[FirstHead+Index*2+1].Get();
+        const double Z=.54+Lift;
+        if(FMath::IsNearlyEqual(Cap->GetRelativeLocation().Z,Z,1.e-6) &&
+           FMath::IsNearlyEqual(Spring->GetRelativeScale3D().Z,(.057+Lift)/.317,1.e-6)) continue;
+        const FVector At=Cap->GetRelativeLocation();
+        Cap->SetRelativeLocationAndRotation({At.X,At.Y,Z},FRotator(0.,-450.*Seated,0.));
+        Spring->SetRelativeScale3D(FVector(1.,1.,(.057+Lift)/.317));
+    }
+    const double UnplugAge=GetWorld()->GetTimeSeconds()-UnplugAt37;
+    const bool Withdrawing=!bReducedMotion && UnplugAge>=0. && UnplugAge<(bUnplugPower37 ? .59 : .32);
+    const bool RemovingAux=Withdrawing && bUnplugPower37 && UnplugAge<.27;
+    const bool Show = (bRigConnected || bRiserSeated || Withdrawing) && !bExploded && Sim.Assembled() &&
         Sim.Kit()==Vectra::EKit::AtBench && Sim.Dispatch()==Vectra::EDispatch::Bench;
     if (!Show)
     {
@@ -318,26 +402,26 @@ void AVectraLab::UpdateHarness()
     const double Unit = Card.GetScale3D().X;
     // The 60 W sample draws only from the slot. The second starter click
     // inserts the auxiliary plug without replaying the seated riser.
-    const auto& Spec=Sim.GetOrder().Lab.Board();
-    const bool Power=bRigConnected && Spec.PowerWatts>75;
+    const bool Power=(bRigConnected || RemovingAux) && NeedsPower;
     const bool HandleLeads=Sim.Starter() || Sim.Equipment().Mask!=Vectra::EquipmentLegacy;
     const bool AuxiliaryOnly=Power && HandleLeads;
     const int32 LeadCount=Power ? 2 : 1;
-    const double Age=bReducedMotion ? 1. : GetWorld()->GetTimeSeconds()-ConnectAt;
+    const double Age=Withdrawing ? FMath::Max(0.,.31-UnplugAge+(bUnplugPower37 && !RemovingAux ? .27 : 0.)) :
+        bReducedMotion ? 1. : GetWorld()->GetTimeSeconds()-ConnectAt;
     const double RiserTravel=AuxiliaryOnly ? 0. : 4.2*(1.-FMath::SmoothStep(HandleLeads ? .09 : 0.,.24,Age));
     const double PowerTravel=!Power ? 0. : 3.8*(1.-FMath::SmoothStep(AuxiliaryOnly ? .09 : .12,AuxiliaryOnly ? .24 : .38,Age));
     // The long finger ends at Y +2.30. Enclose both ends of the PCB tab
     // while retaining the cable, hand and plug attachment coordinates.
-    const FTransform Riser(Q,Card.TransformPosition(FVector(-6.94-RiserTravel,-3.32,.43)),FVector(2.06,11.34,1.36)*(Unit*.01));
-    const FTransform Auxiliary(Q,Card.TransformPosition(FVector(6.83+PowerTravel,5.78,1.01)),FVector(2.36,3.33,1.63)*(Unit*.01));
+    const FTransform Riser(Q,Card.TransformPosition(RiserFace-FVector(1.03+RiserTravel,0.,0.)),FVector(2.06,11.34,1.44)*(Unit*.01));
+    const FTransform Auxiliary(Q,Card.TransformPosition(AuxFace+FVector(1.03+PowerTravel,0.,0.)),FVector(2.06,3.42,1.44)*(Unit*.01));
     // Withdraw independently of the cable cache once the plug stops.
     auto* Hand=HarnessLinks[Grip].Get();
-    const bool Gripping=HandleLeads && View==EView::Lab && Age>=0. && Age<.42;
+    const bool Gripping=HandleLeads && !bToolHeld && View==EView::Lab && Age>=0. && Age<.42;
     if (Gripping)
     {
-        const double Away=1.-FMath::SmoothStep(0.,.09,Age)+FMath::SmoothStep(.24,.42,Age);
-        const double X=(AuxiliaryOnly ? 8.08+PowerTravel : 8.04+RiserTravel)+Away*24.;
-        const FVector Anchor(AuxiliaryOnly ? X : -X,AuxiliaryOnly ? 5.78 : -3.7,(AuxiliaryOnly ? 1.01 : .54)+Away*6.);
+        const double Away=FMath::SmoothStep(.24,.42,Age);
+        const FVector Anchor=AuxiliaryOnly ? AuxFace+FVector(2.8+PowerTravel+Away*24.,0.,Away*6.) :
+            RiserFace+FVector(-2.8-RiserTravel-Away*24.,0.,Away*6.);
         // The cable stays perpendicular to the socket. Reach diagonally over
         // the mat, pivoting about the pinch instead of twisting the plug.
         const double WristYaw=(AuxiliaryOnly ? 0. : 180.)-GripAngle;
@@ -346,8 +430,7 @@ void AVectraLab::UpdateHarness()
         const FQuat Wrist=FRotator(8.*Away,WristYaw+5.*Away,-7.*Away).Quaternion();
         // Centre the soft grip near the rear of the boot. The wide riser
         // body starts just ahead of the thumb, past the index pad.
-        const FVector Contact=Anchor+FVector(AuxiliaryOnly ? .71 : -.71,0.,0.);
-        Hand->SetRelativeTransform(FTransform(Wrist,Contact-Wrist.RotateVector(GripCentre))*Card);
+        Hand->SetRelativeTransform(FTransform(Wrist,Anchor-Wrist.RotateVector(GripCentre))*Card);
     }
     if (Hand->IsVisible()!=Gripping) Hand->SetVisibility(Gripping);
     auto* Housing = CastChecked<UInstancedStaticMeshComponent>(HarnessLinks[PlugHousing].Get());
@@ -373,38 +456,31 @@ void AVectraLab::UpdateHarness()
         Center.X+=Center.X<0. ? -RiserTravel : PowerTravel;
         Pieces[Style].Emplace(Q,Card.TransformPosition(Center),Dimensions*(Unit*.01));
     };
-    // PCIe riser encloses the exposed edge contacts. The second keyed plug
-    // sits on the opposite edge, under the overhang of the fan shroud.
-    Socket(PlugMetal,{-6.54,-3.32,1.18},{.64,10.97,.14});
-    for(double Y:{-8.71,2.07})
+    // Match the lateral ribs, latch and strain relief of the loose plugs.
+    // Every piece is measured from the mouth, never the moving wrist.
+    for(int32 I=0; I<LeadCount; ++I)
     {
-        Socket(PlugHousing,{-6.60,Y,1.22},{1.18,.38,.23});
-        Socket(PlugMetal,{-7.33,Y,1.14},{.22,.26,.145});
-    }
-    // Comb through the inspection windows on top of the socket shell.
-    for(int32 I=0;I<16;++I)
-        Socket(PlugHousing,{-6.54,-8.12+I*.633,1.252},{.42,.31,.033});
-    Socket(PlugHousing,{-6.51,-6.95,1.258},{.69,.10,.064});
-    Socket(PlugHousing,{-8.04,-3.7,.54},{1.64,2.42,1.33});
-    Socket(PlugIndicator,{-7.51,-7.88,1.14},{.35,1.4,.10});
-    if (Power)
-    {
-        Socket(PlugHousing,{5.74,5.78,1.01},{.85,3.50,1.80});
-        Socket(PlugMetal,{6.72,5.78,1.86},{.89,2.94,.12});
-        Socket(PlugHousing,{8.08,5.78,1.01},{1.61,2.45,1.55});
-        Socket(PlugIndicator,{8.26,5.78,1.84},{.32,1.73,.12});
-        for(double Side:{-1.,1.})
+        const FVector At=I ? AuxFace : RiserFace;
+        const double D=I ? 1. : -1.,W=I ? 3.42 : 11.34;
+        Socket(PlugHousing,At+FVector(D*2.32,0.,0.),{1.50,2.36,1.36});
+        Socket(PlugMetal,At+FVector(D*.71,0.,.756),{.73,W-.4,.1});
+        const int32 Windows=I ? 4 : 16;
+        for(int32 J=0; J<Windows; ++J)
         {
-            Socket(PlugHousing,{6.73,5.78+Side*1.33,1.91},{1.02,.18,.12});
-            Socket(PlugMetal,{8.09,5.78+Side*1.02,1.78},{.68,.13,.09});
+            const double Y=(J-(Windows-1)*.5)*(W-.54)/Windows;
+            Socket(PlugHousing,At+FVector(D*.74,Y,.825),{.49,.32,.073});
+            Socket(PlugIndicator,At+FVector(D*.22,Y,.745),{.33,.22,.067});
         }
-        Socket(PlugHousing,{6.91,5.78,1.96},{1.21,.75,.11});
-        Socket(PlugMetal,{6.40,5.78,2.01},{.21,.62,.08});
-        for (int32 I=-1; I<=1; ++I)
-            Socket(PlugHousing,{7.54,5.78+I*.61,1.88},{.54,.29,.17});
+        for(double Sign : {-1.,1.})
+            Socket(PlugHousing,At+FVector(D*1.06,Sign*(W*.5-.16),.74),{1.45,.33,.25});
+        Socket(PlugIndicator,At+FVector(D*2.63,0.,.73),{.27,1.65,.11});
+        if(!I) continue;
+        Socket(PlugMetal,At+FVector(1.64,0.,.886),{1.76,.72,.14});
+        for(int32 Pin=0;Pin<6;++Pin)
+            for(double Z:{-.245,.245})
+                Socket(PlugHousing,At+FVector(-.25,(Pin-2.5)*.49,Z),{.50,.34,.34});
+        Socket(PlugHousing,At+FVector(-.2,0.,.575),{.4,1.2,.12});
     }
-    for (int32 I=0; I<6; ++I)
-        Socket(PlugHousing,{-7.58,-1.98+I*.52,1.14},{.55,.22,.11});
 
     Pieces[PlugHousing].Emplace(FQuat::Identity,RigPort+FVector(0,1.15,0),FVector(.047,.023,.018));
     Pieces[PlugMetal].Emplace(FQuat::Identity,RigPort+FVector(0,.22,0),FVector(.049,.0044,.019));
@@ -428,15 +504,16 @@ void AVectraLab::UpdateHarness()
     {
         if (Side>0. && !Power) continue;
         const FVector Out = Q.RotateVector(FVector(Side,0.,0.));
-        const FVector Plug = Card.TransformPosition(FVector((8.78+(Side<0. ? RiserTravel : PowerTravel))*Side,Side<0. ? -3.7 : 5.78,Side<0. ? .54 : 1.01));
-        const FVector End = Plug + Out*(2.0*Unit);
+        const FVector Plug = Card.TransformPosition(Side<0. ? RiserFace-FVector(2.96+RiserTravel,0.,0.) :
+            AuxFace+FVector(2.96+PowerTravel,0.,0.));
+        const FVector End = Plug + Out*(.86*Unit);
         const FVector Start = RigPort+FVector(1.13*Side,3.91,0.);
         Segment(CableSleeve,Start-FVector(0.,1.71,0.),Start,.99);
-        Segment(CableSleeve,Plug,End,Unit*1.06);
+        Segment(CableSleeve,Plug,End,Unit*.815);
         for (int32 I=0; I<4; ++I)
         {
-            const FVector Rib = Plug+Out*((.16+I*.39)*Unit);
-            Segment(CableSleeve,Rib,Rib+Out*(.18*Unit),Unit*1.21);
+            const FVector Rib = Plug+Out*((.025+I*.23)*Unit);
+            Segment(CableSleeve,Rib,Rib+Out*(.15*Unit),Unit*(1.13-.08*I));
         }
 
         // Feed both leads through the free space just past the PH1 handle.
@@ -459,8 +536,8 @@ void AVectraLab::UpdateHarness()
         for (int32 I=FeedSections+1; I<=MatSections; ++I)
         {
             const double T = double(I-FeedSections)/(MatSections-FeedSections);
-            const double Phase = T*T*(3.-2.*T);
-            const double A = FMath::Lerp(StartAngle,Angle,Phase);
+            const double BendEase = T*T*(3.-2.*T);
+            const double A = FMath::Lerp(StartAngle,Angle,BendEase);
             const double R = FMath::Lerp(InitialRadius,Radius,T*(1.7-.7*T));
             Path[I]=FVector(R*FMath::Sin(A),Bench.Y-R*FMath::Cos(A),Bench.Z);
         }

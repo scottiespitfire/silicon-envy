@@ -14,6 +14,7 @@ namespace Vectra
         int Score;
 
         int PackageGB = 4;
+        constexpr bool operator==(const FBoardSpec&) const = default;
         constexpr int ChipsRequired() const { return MemoryGB / PackageGB; }
     };
 
@@ -36,7 +37,7 @@ namespace Vectra
     {
     public:
         constexpr int Selection() const { return Selected; }
-        constexpr const FBoardSpec& BoardAt(int I) const { return StarterFamily ? StarterBoards[I] : Boards[I]; }
+        constexpr const FBoardSpec& BoardAt(int I) const { return ExpandedIndex==I ? Expanded : (StarterFamily ? StarterBoards[I] : Boards[I]); }
         constexpr const FBoardSpec& Board() const { return BoardAt(Selected); }
         constexpr int Fitted() const { return Samples[Selected].Stage; }
         constexpr int ChipsFitted() const { return Samples[Selected].Chips; }
@@ -114,5 +115,7 @@ namespace Vectra
         FSample Samples[BoardCount]{};
         int Selected = 0;
         bool StarterFamily = false;
+        int ExpandedIndex=-1;
+        FBoardSpec Expanded{};
     };
 }

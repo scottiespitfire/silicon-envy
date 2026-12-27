@@ -332,7 +332,8 @@ namespace
         return Samples;
     }
 
-    bool PlayHardware(UWorld* World,EHardware Gesture,float Room,float Delay=0.f,float Pan=0.f,Vectra::FContactAudio* Contacts=nullptr)
+    bool PlayHardware(UWorld* World,EHardware Gesture,float Room,float Delay=0.f,float Pan=0.f,
+                      Vectra::FContactAudio* Contacts=nullptr,bool FastTurn=false)
     {
         if (!CanPlayWorkshopAudio(World)) return false;
         const auto& Bank=GetHardwareBank();
@@ -346,8 +347,25 @@ namespace
         const float Speed=Hand.FRandRange(.975f,1.029f);
         const int32 First=Bank.First[Take];
         const float Position=Pan+Hand.FRandRange(-.028f,.028f);
-        const auto Clip=WorkshopStereo(Bank.PCM.GetData()+First,Bank.First[Take+1]-First,
-            Position,Room,Hand.FRandRange(.938f,1.052f),FMath::Clamp(Delay,0.f,.25f)*Speed);
+        const int16* Source=Bank.PCM.GetData()+First;
+        int32 Frames=Bank.First[Take+1]-First;
+        TArray<int16> Bite;
+        if(FastTurn)
+        {
+            // A 95 ms stroke has only 63 ms between bit contact and seating.
+            // Keep the real tooth transient and taper the cut at both ends.
+            int32 Peak=0;
+            for(int32 I=1;I<Frames;++I)
+                if(FMath::Abs(int32(Source[I]))>FMath::Abs(int32(Source[Peak]))) Peak=I;
+            const int32 N=FMath::Min(Frames,WorkshopSampleRate*48/1000);
+            Bite.Append(Source+FMath::Clamp(Peak-N/3,0,Frames-N),N);
+            for(int32 I=0;I<N;++I)
+                Bite[I]=int16(Bite[I]*FMath::Min(1.f,float(FMath::Min(I,N-1-I))/240.f));
+            Source=Bite.GetData();
+            Frames=N;
+        }
+        const auto Clip=WorkshopStereo(Source,Frames,Position,Room,
+            Hand.FRandRange(.938f,1.052f),FMath::Clamp(Delay,0.f,.25f)*Speed);
         PlayWorkshopSamples(World,Clip,2,Speed,1.f,EWorkshopBus::Effects,nullptr,nullptr,nullptr,Contacts);
         return true;
     }
@@ -573,8 +591,10 @@ UAudioComponent* Vectra::PlayLeafWind(UWorld* World,float Strength,float Rain)
 void Vectra::PlayRatchet(UWorld* World,int32 Corner,float TurnSeconds,bool bReverse,FContactAudio* Contacts)
 {
     if (!CanPlayWorkshopAudio(World)) return;
-    const float Pan=Corner==2 || Corner==3 ? .11f : -.11f;
-    const bool Recorded=PlayHardware(World,EHardware::Driver,.17f,.31f*TurnSeconds,Pan,Contacts);
+    // One-based physical corners 2 and 3 share the right edge of the board.
+    const float Pan=Corner==2 || Corner==3 ? .18f : -.18f;
+    const bool Fast=TurnSeconds>0.f && TurnSeconds<.14f;
+    const bool Recorded=PlayHardware(World,EHardware::Driver,Fast ? .05f : .17f,.31f*TurnSeconds,Pan,Contacts,Fast);
     FRandomStream Noise(3707+Corner*41);
     // Four teeth slow into a damped stop. Leave room before the next
     // automatic screw at 210 ms, even with the short stereo reflections.
@@ -592,7 +612,7 @@ void Vectra::PlayRatchet(UWorld* World,int32 Corner,float TurnSeconds,bool bReve
         const int32 At=int32((Moment+Noise.FRandRange(-.001f,.001f))*WorkshopSampleRate);
         const float Hz=(Seated ? (bReverse ? 441.f : 298.f) : 1314.f-51.f*K)+Corner*9.f;
         const float Amplitude=Force[K]*Noise.FRandRange(.91f,1.06f);
-        const int32 N=FMath::Min(Count-At,int32(WorkshopSampleRate*(Seated?.062f:.027f)));
+        const int32 N=FMath::Min(Count-At,int32(WorkshopSampleRate*(Fast?.019f:Seated?.062f:.027f)));
         float Phase=0.f;
         for (int32 J=0;J<N;++J)
         {
@@ -654,7 +674,7 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
     PlayWorkshopTake(World, int32(BankFloor)*TakesPerFloor+Variation, Pan, Room, Gain*Surface, Pitch*(IsYard ? .78f : IsPatio ? .86f : 1.f));
 }
 
-void Vectra::PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDelay)
+void Vectra::PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDelay,const FVector* WorldPoint)
 {
     if (Stage < 1 || Stage > 5) return;
     const int32 Start = AssemblyStart + ((Stage-1) + (bUndo ? 5 : 0))*TakesPerAction;
@@ -665,6 +685,25 @@ void Vectra::PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDela
         {.90f,.99f,.54f},{.72f,1.08f,.28f},{.94f,.915f,.71f},{.87f,.962f,.49f},{.84f,1.045f,.36f}
     };
     const auto& Contact=Contacts[Stage-1];
+    if(Stage==5 && WorldPoint)
+    {
+        if(!CanPlayWorkshopAudio(World) || WorldPoint->ContainsNaN() || FxGain(World)<=0.f) return;
+        // A single delayed mono latch at the actual connector. Unplugging
+        // and installs without the private hardware pack use the Foley bank.
+        const bool Recorded=!bUndo && !GetHardwareBank().PCM.IsEmpty();
+        const auto& Bank=Recorded ? GetHardwareBank() : GetWorkshopBank();
+        if(Bank.PCM.IsEmpty()) return;
+        static uint32 NextLatch[2]{};
+        const int32 Base=Recorded ? int32(EHardware::Harness)*TakesPerAction : Start;
+        const int32 Take=Base+int32(NextLatch[int32(bUndo)]++%TakesPerAction);
+        const float Rate=Recorded ? 1.f : Contact.Speed;
+        TArray<int16> Mono;
+        if(!bUndo) Mono.AddZeroed(FMath::RoundToInt(FMath::Clamp(SeatDelay,0.f,.25f)*Rate*WorkshopSampleRate));
+        Mono.Append(Bank.PCM.GetData()+Bank.First[Take],Bank.First[Take+1]-Bank.First[Take]);
+        PlayWorkshopSamples(World,Mono,1,Rate,Recorded ? 1.f : Contact.Level*(bUndo?.84f:1.f),
+                            EWorkshopBus::Effects,WorldPoint);
+        return;
+    }
     if (!bUndo && PlayHardware(World,EHardware(Stage-1),Contact.Room,SeatDelay)) return;
     if (bUndo && Stage==3 && PlayHardware(World,EHardware::LiftCooler,.43f)) return;
     if (bUndo && Stage==4 && PlayHardware(World,EHardware::LiftFan,.32f)) return;
@@ -997,7 +1036,7 @@ void Vectra::PlayDelivery(UWorld* World,AActor* Entrance)
         TArray<int16> BellPcm;
         BellPcm.SetNumUninitialized(RawBell.Num());
         for (int32 I=0; I<RawBell.Num(); ++I)
-            BellPcm[I]=int16(FMath::Clamp(RawBell[I]*.78f,-0.92f,0.92f)*32767.f);
+            BellPcm[I]=int16(FMath::Clamp(RawBell[I]*.145f,-0.92f,0.92f)*32767.f);
         if (IsValid(Entrance))
         {
             const FVector Bell=Entrance->GetActorLocation()+FVector(0.,0.,168.);

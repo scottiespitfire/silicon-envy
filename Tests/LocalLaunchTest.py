@@ -101,10 +101,17 @@ class LocalLaunch(TestCase):
               patch.dict(os.environ, {"POWERSHELL_TELEMETRY_OPTOUT": "0"}),
               patch.object(Vectra.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run,
               patch("builtins.print")):
+            graphics_profile = Path(root) / "Saved/GraphicsTests/Run-launch"
+            graphics_profile.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "dedicated test profile"):
+                Vectra.test_lab(Path("Engine"), "graphics", save_profile=Path(root) / "QA")
+            run.assert_not_called()
             for mode in ("graphics", "graphicsrestart", "outdooraudio", "profile"):
                 # Stop at the launch boundary, before any engine runs.
-                Vectra.test_lab(Path("Engine"), mode, save_profile=Path(root) / "QA" if mode.startswith("graphics") else None)
+                Vectra.test_lab(Path("Engine"), mode, save_profile=graphics_profile if mode.startswith("graphics") else None)
                 command = run.call_args.args[0]
+                if mode.startswith("graphics"):
+                    self.assertIn(f"-UserDir={graphics_profile}", command)
                 self.assertEqual(run.call_args.kwargs["env"]["POWERSHELL_TELEMETRY_OPTOUT"], "1")
                 self.assertTrue(all(opt in command for opt in Vectra.SOLO_OPTIONS))
                 self.assertFalse(any("Saved/Player" in str(a).replace(chr(92), "/") for a in command))

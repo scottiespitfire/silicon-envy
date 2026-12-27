@@ -48,8 +48,8 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     const bool ChooseSpot=CanInstallBox && Local.X<60. && BreakStarted<0.;
     const bool QuickSetup=CanInstallBox && HasPrompt && !Break && !bOnSofa;
     const FString WalkSize=GB(Sim.BoardAt(Sim.Tier()).MemoryGB);
-    const FString WalkerBuyer=Sim.Starter() ? (Sim.Tier()==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Maya");
-    FString SenderName=Sim.Starter() ? WalkerBuyer.ToUpper() : FString(TEXT("NORTHLINE RETAIL")), NextAction;
+    const FString WalkerBuyer=Sim.BuildSpec().Buyer==1 ? TEXT("Jae Park") : Sim.BuildSpec().Buyer==2 ? TEXT("Sam Rivera") : Sim.Starter() ? (Sim.Tier()==0 ? TEXT("Eli") : TEXT("Nora")) : TEXT("Maya");
+    FString SenderName=(Sim.Starter() || Sim.BuildSpec().Buyer) ? WalkerBuyer.ToUpper() : FString(TEXT("NORTHLINE RETAIL")), NextAction;
     bool MailIcon=false;
     if (WaitingEquipment.Mask && !bCartonOpen)
     {
@@ -119,6 +119,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     else if (Dispatch==EDispatch::Sealed) NextAction=TEXT("Lift the sealed parcel.");
     else if (Dispatch==EDispatch::LabelInHand) NextAction=TEXT("Stick the label on the box.");
     else if (Dispatch==EDispatch::Printed) NextAction=PrintProgress()<1.f ? TEXT("Printing shipping label.") : TEXT("Take label from printer.");
+    else if (Dispatch==EDispatch::Packed && !Sim.Equipment().Has(Vectra::EquipPrinter)) NextAction=TEXT("Buy the printer in Workshop.");
     else if (Dispatch==EDispatch::Packed) NextAction=FString(TEXT("Print label in Orders on the "))+DeskDestination+TEXT(".");
     else if (Dispatch==EDispatch::Carrying)
     {
@@ -129,7 +130,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     {
         MailIcon=true;
         if (!(ReadMail&1)) NextAction=FString(TEXT("Open Mail on the "))+DeskDestination+TEXT(".");
-        else if (!Sim.Equipment().Complete())
+        else if (!Sim.Equipment().BuildReady())
         {
             MailIcon=false;
             SenderName=FString::Printf(TEXT("WORKSHOP  /  %d OF %d"),Sim.Equipment().Count(),int32(Vectra::EquipmentCount));
@@ -168,6 +169,21 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         else NextAction=TEXT("Start the benchmark.");
     }
 
+    // An apartment first, with a working PC available from the first step.
+    const bool MovingDay=Sim.Starter() && !bDeskVisited && !(ReadMail&1) && Sim.JobIndex()==0 &&
+        Kit==EKit::Empty && !Sim.Equipment().Count() && !WaitingEquipment.Mask;
+    const bool HomeArrival=MovingDay && !MoveInBits && !bArrivalAlert && !UsePC && !bPhoneOpen && Now-ArrivedAt<25.;
+    if(MovingDay)
+    {
+        MailIcon=!HomeArrival;
+        SenderName=HomeArrival ? TEXT("CHERRY HILL  /  MOVING DAY") : EliReply36 ? TEXT("MAIL   /   ELI") : TEXT("MESSAGES   /   ELI");
+        NextAction=HomeArrival ? TEXT("Unpack or check your PC.") : EliReply36 ? TEXT("Read Eli's order on your PC.") : TEXT("Q then 1   /   Text from Eli");
+        if(HomeArrival && !FounderProfile.Keys)
+        {
+            SenderName=TEXT("CHERRY HILL FLATS  /  3B");
+            NextAction=TEXT("Your keys are on the plant box.");
+        }
+    }
     // Keep all waiting parcels visible on a combined drop without covering
     // the player's hands with another instruction panel.
     if(!WaitingEquipment.Held && !bCartonOpen)
@@ -187,7 +203,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     // reach, including the second action for a full mug or a finished card.
     const bool Context=!BoxChanged && !Status.IsEmpty() && (!NormalRoute || bOnSofa || Break || Lift || ShowPrinterHint ||
         (Kit==EKit::Delivered && Receiving && bCartonOpen));
-    const bool ShowTip=!bWalkHints && ShowControlsTip;
+    const bool ShowTip=bGuided36 && !bWalkHints && ShowControlsTip;
     const FString HintKey=ShowTip ? WalkKeys.Label(EKeys::H) : FString();
     const FString UseKey=HasPrompt ? WalkKeys.Label(EKeys::E) : FString();
     const float HintWidth=FMath::Max(22.f,12.f+10.f*HintKey.Len());
@@ -221,7 +237,8 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             NextAction=NextAction.Left(SplitAt).TrimEnd();
         }
     }
-    const float ObjH=94.f+(TaskTail.IsEmpty()?0.f:TaskLeading);
+    const bool ShowObjective36=(bGuided36 && !bPhoneOpen) || bWalkHints;
+    const float ObjH=ShowObjective36 ? 94.f+(TaskTail.IsEmpty()?0.f:TaskLeading) : 38.f;
     Card(12,10,288,ObjH,6);
     Plate(12,18,2.5f,ObjH-16.f,1.25f,StudioLime);
     if (ShowTip)
@@ -254,7 +271,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     }
     Plate(HudCX-3,HudCY-3,6,6,3,StudioInk.CopyWithNewOpacity(.76f));
     Plate(HudCX-1.8f,HudCY-1.8f,3.6f,3.6f,1.8f,StudioWhite);
-    const bool ShowNews=RadioStation==4 && RadioVolume>0 && Local.X<80. && !bWalkHints;
+    const bool ShowNews=(MoveInBits&2) && RadioStation==4 && RadioVolume>0 && Local.X<80. && !bWalkHints;
     if(ShowNews)
     {
         Card(HudCX-303,14,606,34,7);
@@ -270,6 +287,8 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     HudUI.Type(TEXT("$")+FText::AsNumber(Sim.Cash()).ToString(),25,29,20,StudioWhite,500,0.f,111);
     HudUI.Type(WalkTime.CalendarDate().ToUpper(),144,29,15,StudioBody,600,0.f,86);
     HudUI.Type(WalkTime.ClockText(),287,29,15,StudioBody,600,1.f,51);
+    if(ShowObjective36)
+    {
     HudUI.Line(25,46,287,46,StudioRule);
     const auto Mark=[&](float X,float Y,float X1,float Y1)
     {
@@ -292,6 +311,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     HudUI.Type(SenderName,56,62,15,StudioLime,600,0.f,231);
     HudUI.Body(NextAction,56,85,TaskSize,StudioWhite,0.f,TaskWidth);
     if (!TaskTail.IsEmpty()) HudUI.Body(TaskTail,56,85+TaskLeading,TaskSize,StudioWhite,0.f,TaskWidth);
+    }
     if (Graphics.bShowFPS && MeasuredFPS>0) Vectra::DrawGameFPS(Canvas,MeasuredFPS);
     if (Context)
     {

@@ -269,6 +269,8 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     const bool Trace=Reflections>=2;
     const bool ReducedGI=GI==EfficientLumen;
     // Native Quality keeps geometry, shadows and output at full resolution.
+    // Bound volumetric and reflection work per pixel at 100% scale. Keep full scene,
+    // contact shadows, both Lumen passes, texture resolution and foliage density.
     const bool NativeQuality=Preset==2 && Percent()==100;
     const bool SparseGather=ReducedGI || NativeQuality;
     const bool ReducedReflections=Reflections==EfficientLumen;
@@ -299,7 +301,7 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     // Keep a native viewport. Limit the sampling cost of the lighting passes
     // independently, and restore the original Epic values when switching back.
     Set(TEXT("r.TSR.History.UpdateQuality"),SparseGather ? 2 : 3);
-    Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),ReducedGI ? 1 : 2);
+    Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),SparseGather ? 1 : 2);
     Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),SparseGather ? 32 : 16);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),SparseGather ? 16 : 32);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),SparseGather ? 100 : 150);
@@ -310,15 +312,16 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     Set(TEXT("r.Lumen.TranslucencyVolume.TraceFromVolume"),SparseGather ? 0 : 1);
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.HZB"),SparseGather ? 1 : 0);
     Set(TEXT("r.Lumen.ScreenProbeGather.StochasticInterpolation"),SparseGather ? 1 : 0);
-    Set(TEXT("r.LumenScene.Radiosity.ProbeSpacing"),ReducedGI ? 8 : 4);
+    Set(TEXT("r.LumenScene.Radiosity.ProbeSpacing"),SparseGather ? 8 : 4);
     Set(TEXT("r.LumenScene.Radiosity.HemisphereProbeResolution"),ReducedGI ? 3 : 4);
-    Set(TEXT("r.VolumetricFog.GridPixelSize"),ReducedGI ? 16 : 8);
-    Set(TEXT("r.VolumetricFog.GridSizeZ"),ReducedGI ? 64 : 128);
+    Set(TEXT("r.VolumetricFog.GridPixelSize"),ReducedGI ? 16 : NativeQuality ? 12 : 8);
+    Set(TEXT("r.VolumetricFog.GridSizeZ"),ReducedGI ? 64 : NativeQuality ? 96 : 128);
     Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),(ReducedReflections || NativeQuality) ? 2 : 1);
     // Reserve dedicated reflection rays for glass, metal and wet pavement.
-    Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),ReducedReflections ? .32f : -1.f);
-    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),ReducedReflections ? 3 : 5);
-    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.MinWeight"),ReducedReflections ? 1 : 0);
+    Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),(ReducedReflections || NativeQuality) ? .32f : -1.f);
+    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),(ReducedReflections || NativeQuality) ? 3 : 5);
+    // At native 4K, reject near-zero contributions in the three-tap specular gather.
+    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.MinWeight"),(ReducedReflections || NativeQuality) ? 1 : 0);
     Set(TEXT("r.DynamicGlobalIlluminationMethod"),Lumen ? 1 : 0);
     Set(TEXT("r.Lumen.DiffuseIndirect.Allow"),Lumen ? 1 : 0);
     Set(TEXT("r.AmbientOcclusionLevels"),GI==0 ? 0 : -1);
@@ -331,7 +334,13 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     Set(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"),High ? (NativeQuality ? 2 : 4) : 2);
     Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),High ? -1.5f : Fast ? 0.f : -.5f);
     Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving"),High ? -1.5f : Fast ? 0.f : -.5f);
-    Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),0.f);
+    // Use fewer samples per soft-shadow ray at native Quality. Preserve the
+    // number of independent rays and directional map detail at the bench.
+    Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayLocal"),NativeQuality ? 2 : 4);
+    // The close bench is primarily covered by the directional map. Keep four
+    // independent soft-shadow rays and full tile resolution, with two taps per ray.
+    Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),NativeQuality ? 2 : 4);
+    Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),NativeQuality ? .5f : 0.f);
     Set(TEXT("r.ShadowQuality"),High ? 5 : Fast ? 3 : 4);
     Set(TEXT("r.DistanceFieldShadowing"),High ? 1 : 0);
     Set(TEXT("r.VolumetricFog"),Lumen ? 1 : 0);

@@ -1,0 +1,88 @@
+// Open-phone projection only. The company and its clock own all outcomes.
+PState.Date=WalkTime.CalendarDate();
+PState.Day=WalkTime.Day;
+PState.NoticeApp=NoticeApp;
+PState.Guided=bGuided36;
+PState.Reply=EliReply36;
+PState.ReplyPick=Phone3D.ReplyPick;
+PState.BillPick=Phone3D.BillPick;
+PState.EliActive=EliActive;
+PState.EliDone=Sim.JobCount()>Vectra::BoardCount && !Sim.Foundry().Cards[0].Buyer && StarterDone;
+PState.HasKeys=FounderProfile.Keys!=0;
+PState.FirstName=UTF8_TO_TCHAR(FounderProfile.Name);
+PState.Rent=Ledger36.Rent(WalkTime.Day);
+PState.Utilities=Ledger36.Utilities(WalkTime.Day);
+PState.NextBillDay=WalkTime.Day+(7-(WalkTime.Day-1)%7);
+PState.Approved=Sim.ApprovedCount();
+PState.Stars=Sim.Reputation(PState.Approved);
+if (EliActive)
+{
+    const TCHAR* const Greetings[]={
+        TEXT("Hey, how's the move? Miss you on game nights."),
+        TEXT("Settled in yet? Think you can save my old PC?"),
+        TEXT("How's the new place? I promised you a first sale.")};
+    PState.EliMessage=Greetings[FounderProfile.Story];
+    PState.Subject=FString::Printf(TEXT("%d GB VX 10   /   $%d at pickup"),Sim.Capacity(0),Sim.PriceFor(0));
+}
+if (WaitingEquipment.Held) PState.GearOrder=TEXT("In hand");
+else if (GearReady && WaitingEquipment.Due>Sim.ElapsedSeconds())
+    PState.GearOrder=FString::Printf(TEXT("At door + more in %d s"),FMath::CeilToInt32(WaitingEquipment.Due-Sim.ElapsedSeconds()));
+else if (!WaitingEquipment.Mask && Sim.Equipment().BuildReady() && !Sim.Equipment().Complete())
+    PState.GearOrder=TEXT("Bench ready / No printer");
+if (LampAtDoor) PState.LampOrder=TEXT("At front door");
+else if (Sim.SecondSpinSpent())
+    PState.LampOrder=SpinPlace ? FString(TEXT("Collected")) : FString::Printf(TEXT("%d s"),FMath::CeilToInt32(SpinDue-Sim.ElapsedSeconds()));
+else PState.LampOrder=TEXT("Not ordered");
+if (Shipped)
+{
+    PState.Outbound=Sim.AtDestination() ? FString(TEXT("Review in PC Mail")) :
+        Sim.BuyerTesting() ? FString(TEXT("Buyer testing")) :
+        FString::Printf(TEXT("In transit   %d s"),FMath::CeilToInt32(Sim.CourierSeconds()-Sim.TransitSeconds()));
+}
+else if (Dispatch==EDispatch::Scheduled)
+    PState.Outbound=FString::Printf(TEXT("Pickup in %d s"),FMath::CeilToInt32(Sim.PickupSecondsLeft()));
+else PState.Outbound=Dispatch==EDispatch::Staged ? TEXT("Book in Orders") : TEXT("No pickup booked");
+
+if (NoticeApp==2) PState.Notice=TEXT("Delivery at your front door");
+else if (NoticeApp==1) PState.Notice=EliActive && !EliReply36 ? FString(TEXT("Eli sent you a message")) : PState.Sender+TEXT("   /   Mail on PC");
+else if (NoticeApp==9) PState.Notice=TEXT("Apartment balance due");
+else PState.Notice=Vectra::LocalNews::SkyGuide(WalkTime);
+
+if (PhoneTab==7)
+{
+    PState.CalendarOffset=Phone3D.CalendarOffset;
+    const auto SelectedDay=Vectra::WorldTime(WalkTime.Seconds+Phone3D.CalendarOffset*1440.*Vectra::SecondsPerMinute);
+    PState.SelectedDate=SelectedDay.CalendarDate();
+    PState.Forecast=FString::Printf(TEXT("%s   /   %d F   /   %s"),*SelectedDay.ClockText(),SelectedDay.TemperatureF(),Vectra::LocalNews::Conditions(SelectedDay));
+    PState.Sky=Vectra::LocalNews::SkyGuide(SelectedDay);
+    PState.News=Phone3D.CalendarOffset==0 ? Home.NewsGuide(Sim.ElapsedSeconds()) : FString();
+    const int32 TotalDue=PState.Rent+PState.Utilities;
+    PState.Housing=SelectedDay.Day==PState.NextBillDay ? FString(TEXT("New week   /   $25 posts today")) :
+        TotalDue ? FString::Printf(TEXT("$%d due now   /   9  Apartment"),TotalDue) :
+        FString::Printf(TEXT("Next $25 posts on day %d"),PState.NextBillDay);
+}
+if (PhoneTab==8)
+{
+    PState.Entries=Ledger36.Count;
+    PState.Offset=FMath::Clamp(Phone3D.LedgerOffset,0,FMath::Max(0,PState.Entries-Vectra::PhoneLayout::VisibleEntries));
+    for (int32 Row=0;Row<Vectra::PhoneLayout::VisibleEntries && Row+PState.Offset<PState.Entries;++Row)
+    {
+        const auto& Entry=Ledger36.Rows[Row+PState.Offset];
+        PState.LedgerLine[Row]=UTF8_TO_TCHAR(Entry.Label());
+        PState.LedgerDetail[Row]=FString::Printf(TEXT("Day %d    Balance $%d"),int32(Entry.Day),int32(Entry.Balance));
+        PState.Delta[Row]=Entry.Delta;
+        PState.CashAtEntry[Row]=Entry.Balance;
+    }
+}
+if (PhoneTab==6 && bGuided36)
+{
+    if (!PState.HasKeys) PState.Tip=TEXT("Look on the plant carton for your keys.");
+    else if (HasDelivery) PState.Tip=WalkKeys.Label(EKeys::E)+TEXT(" at the front door to collect a box.");
+    else if (MovingDay) PState.Tip=WalkKeys.Label(EKeys::E)+TEXT(" at your PC, then 1 for Mail.");
+    else if (!Sim.Equipment().BuildReady() && (ReadMail&1)) PState.Tip=TEXT("W on the desktop opens Workshop.");
+    else if (Dispatch==EDispatch::Packed && !Sim.Equipment().Has(Vectra::EquipPrinter))
+        PState.Tip=TEXT("Order a label printer in Workshop on your PC.");
+    else if (Kit==EKit::Empty && Sim.Equipment().BuildReady() && !WaitingEquipment.Mask)
+        PState.Tip=TEXT("2 at your PC for parts. A adds a line.");
+    else PState.Tip=PState.NextStep;
+}

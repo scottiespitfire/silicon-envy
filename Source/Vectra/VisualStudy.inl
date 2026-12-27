@@ -183,8 +183,8 @@ const auto& StudyBoard=Sim.JobBoard(DeliveryJob);
 const bool Proven=ResearchFocus<=ResearchTier;
 ResearchUI.Rect(1010,264,468,490,StudioPanel);
 ResearchUI.Type(Proven ? TEXT("RESEARCH COMPLETE") : TEXT("RESEARCH PREVIEW"),1040,300,20,StudioLime);
-ResearchUI.Type((Proven ? TEXT("Delivered ") : TEXT("Deliver "))+GB(StudyBoard.MemoryGB)+
-    TEXT(" to ")+(StudyBoard.MemoryGB==4 ? TEXT("Eli") : StudyBoard.MemoryGB==8 ? TEXT("Nora") : TEXT("Northline")),
+ResearchUI.Type((Proven ? TEXT("Delivered ") : TEXT("Deliver "))+GB(Sim.Capacity(DeliveryJob))+
+    TEXT(" to ")+(Sim.Foundry().Cards[DeliveryJob].Buyer==1 ? TEXT("Jae") : Sim.Foundry().Cards[DeliveryJob].Buyer==2 ? TEXT("Sam") : StudyBoard.MemoryGB==4 ? TEXT("Eli") : StudyBoard.MemoryGB==8 ? TEXT("Nora") : TEXT("Northline")),
     1040,343,27,StudioWhite,700,0,407);
 const TCHAR* Techniques[]={TEXT("Fine grooves break up a smooth highlight."),
     TEXT("A broad light softens the edge of a shadow."),TEXT("Waves shift the image of each object.")};
@@ -213,7 +213,7 @@ const int32 StudyJob=Sim.JobIndex()+(StudyOffer ? 1 : 0);
 const auto StudyRequest=[&](int32 Job)->FString
 {
     const int32 Size=Sim.JobBoard(Job).MemoryGB;
-    return FString(Size==4 ? TEXT("Eli") : Size==8 ? TEXT("Nora") : TEXT("Maya"))+TEXT(" ")+GB(Size);
+    return FString(Sim.Foundry().Cards[Job].Buyer==1 ? TEXT("Jae") : Sim.Foundry().Cards[Job].Buyer==2 ? TEXT("Sam") : Size==4 ? TEXT("Eli") : Size==8 ? TEXT("Nora") : TEXT("Maya"))+TEXT(" ")+GB(Sim.Capacity(Job));
 };
 ResearchUI.Rect(1040,579,408,1,StudioRule);
 if (HasOffers)

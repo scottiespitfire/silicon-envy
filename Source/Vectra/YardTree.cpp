@@ -393,6 +393,12 @@ void Vectra::FYardWind::Update(const FInWorldTime& Time,bool ReducedMotion)
     const bool Jumped=Frame<0 || Previous<0 || Frame<Previous || Frame-Previous>30;
     const double Strength=(.46+.18*Time.Overcast+.36*Time.Rain-.14*Time.Heat)
         *(.58+.61*Yard::BreezeAt(Time.Seconds));
+    // Wet leaves lag the rain streaks and flutter less between gusts.
+    // Use the same drying curve as the puddles so a time skip or reload
+    // restores the response without integrating a spring on every plant.
+    const double Wet=FMath::SmoothStep(.2,1.,double(Time.Damp));
+    const double LeafTime=Time.Seconds-.17*Wet;
+    const double FlutterScale=.15*(1.-.62*Wet);
     FTransform Poses[UE_ARRAY_COUNT(Gusts)];
     bool Changed[UE_ARRAY_COUNT(Gusts)]{};
     double CloseSway=0.;
@@ -401,14 +407,17 @@ void Vectra::FYardWind::Update(const FInWorldTime& Time,bool ReducedMotion)
         const auto& Wind=Gusts[I];
         if(Previous>=0 && Frame>=0 && Frame/Wind.Ticks==Previous/Wind.Ticks) continue;
         Changed[I]=true;
-        const double T=Time.Seconds-Wind.Delay;
+        const double T=LeafTime-Wind.Delay;
         const double Gust=Yard::GustAt(T);
         if(I==0)
         {
             CloseSway=.29+.57*Gust;
             continue;
         }
-        const double Sway=.29+.57*Gust+.15*FMath::Sin(3.57*T+.41*I);
+        double Sway=.29+.57*Gust+FlutterScale*FMath::Sin(3.57*T+.41*I);
+        // The flexible border grasses hold a downwind bend after a shower.
+        // Blend toward a loaded pose within the existing travel envelope.
+        if(I==3) Sway=FMath::Lerp(Sway,.92,.44*Wet);
         Poses[I]=PoseFor(Wind,ReducedMotion ? 0. : .5*Wind.Flex*Strength*Sway);
     }
     int32 Layer=0;
@@ -429,7 +438,7 @@ void Vectra::FYardWind::Update(const FInWorldTime& Time,bool ReducedMotion)
             // oscillation varies across the existing non-shadow sections.
             const double Phase=2.39996*LeafLayer;
             const auto& Wind=Gusts[0];
-            const double Flutter=.15*FMath::Sin(3.57*(Time.Seconds-Wind.Delay)+Phase);
+            const double Flutter=FlutterScale*FMath::Sin(3.57*(LeafTime-Wind.Delay)+Phase);
             Poses[0]=PoseFor(Wind,ReducedMotion ? 0. : .5*Wind.Flex*Strength*(CloseSway+Flutter));
         }
         const auto Teleport=Jumped || !Group.HasPose ? ETeleportType::TeleportPhysics : ETeleportType::None;

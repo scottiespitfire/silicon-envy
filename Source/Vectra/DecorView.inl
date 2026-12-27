@@ -113,7 +113,13 @@ const auto DecorY=[](int32 I){return 177.f+49.f*I+(I>=5 ? 24.f : 0.f);};
 const bool CancelOver=Over(55,782,166,56), ApplyOver=Over(233,782,209,56);
 const bool ClearOver=Over(343,52,99,46);
 const bool UndoOver=Over(237,52,104,46);
-const bool CanTurn=Home.DecorRow()==Home.RugRow || Home.DecorRow()==6 || Home.DecorRow()==7;
+const auto StillPacked=[&](int32 Row){
+    if(Row==Home.RugRow) return !Home.MoveInReady(2);
+    if(Row==5 || Row==7) return !Home.MoveInReady(5);
+    if(Row==6) return !Home.MoveInReady(6);
+    return Row==Home.ChairRow && !Home.MoveInReady(3);
+};
+const bool CanTurn=!StillPacked(Home.DecorRow()) && (Home.DecorRow()==Home.RugRow || Home.DecorRow()==6 || Home.DecorRow()==7);
 const bool RotateOver=CanTurn && Over(481,788,110,55);
 const bool BayPick=Home.bHasBench && Over(238,DecorY(Home.BenchRow)-23,67,46);
 const bool PickOver=Over(219,DecorY(Home.RugRow)-23,65,46);
@@ -161,7 +167,7 @@ if (bRugMove)
     const bool PlaceMove=Over(1052,804,174,46);
     if (Pressed(EKeys::Z) || (Click && CancelMove))
     {
-        if (InstallingBench) { CloseDecor(false); return; }
+        if (InstallingBench || PendingCarton!=INDEX_NONE) { CloseDecor(false); return; }
         Home.bFloatingBay=false;
         if(SeatMove) Home.ShowSeats(Home.Seating());
         bMoveDesk=bMoveConsole=bMoveSofa=bMoveChair=bMoveBay=bRugMove=bRugEye=false;
@@ -176,9 +182,22 @@ if (bRugMove)
     if (Pressed(EKeys::G)) bRugGrid=!bRugGrid;
     const bool Snap=bRugGrid && !Freehand;
     const bool SwitchRoom=((!SeatMove || bMoveDesk || bMoveChair) && Pressed(EKeys::Tab)) || (Click && RoomHot);
+    const bool TuckHot=bMoveChair && Over(46,286,324,33);
+    auto AlignedChair=Home.Seating();
+    if(bMoveChair) WorkshopMovement::AlignChair(AlignedChair,Home.DeskOffset().X);
+    const FVector TuckPose(AlignedChair.ChairX,AlignedChair.ChairY,AlignedChair.ChairYaw);
+    const bool Aligned=bMoveChair && TuckPose.Equals(RugPreview,.001);
+    const bool Tuck=bMoveChair && (Pressed(EKeys::T) || (Click && TuckHot));
     const bool EyeView=Pressed(EKeys::F);
     const int OrbitStep=Pressed(EKeys::D) ? 1 : Pressed(EKeys::A) ? -1 : 0;
-    if (SwitchRoom)
+    if (Tuck)
+    {
+        RugPreview=TuckPose;
+        bRugNorth=RugPreview.Y>220.;
+        bRugEye=false;
+        RugGrip=FVector::ZeroVector;
+    }
+    else if (SwitchRoom)
     {
         bRugNorth=!bRugNorth;
         bRugEye=false;
@@ -188,7 +207,7 @@ if (bRugMove)
     }
     if (EyeView) bRugEye=!bRugEye;
     if (OrbitStep) RugOrbit=FMath::UnwindDegrees(RugOrbit+OrbitStep*(Fine ? 3. : 15.));
-    const bool CameraEdit=SwitchRoom || EyeView || OrbitStep!=0;
+    const bool CameraEdit=Tuck || SwitchRoom || EyeView || OrbitStep!=0;
     const int TurnStep=(Pressed(EKeys::MouseScrollUp) || Pressed(EKeys::E)) ? 1 :
         (Pressed(EKeys::MouseScrollDown) || Pressed(EKeys::Q)) ? -1 : 0;
     const int Along=Pressed(EKeys::Up) ? 1 : Pressed(EKeys::Down) ? -1 : 0;
@@ -199,7 +218,7 @@ if (bRugMove)
     FVector Hit=FVector::ZeroVector;
     const bool OnFloor=!OnBar && !OnHelp && RugFloor(Hit);
     const bool Follow=PointerMoved && OnFloor && !CameraEdit && !Along && !Across;
-    const bool Adjusted=TurnStep || Along || Across || Follow || (SwitchRoom && MovingStation);
+    const bool Adjusted=Tuck || TurnStep || Along || Across || Follow || (SwitchRoom && MovingStation);
     if (Adjusted)
     {
         // Grip stays in rug-local space. A keyboard nudge or camera change
@@ -255,7 +274,9 @@ if (bRugMove)
             Seating.ChairYaw=RugPreview.Z;
         }
     }
-    const bool PlaceRequested=!(MovingStation && SwitchRoom) && (Pressed(EKeys::Enter) || (Click && (OnFloor || PlaceMove)));
+    // A second press places without moving the pointer back across the floor.
+    const bool PlaceRequested=Tuck ? Aligned : !(MovingStation && SwitchRoom) &&
+        (Pressed(EKeys::Enter) || (Click && (OnFloor || PlaceMove)));
     if ((SeatMove || bMoveBay) && (Adjusted || PlaceRequested))
     {
         if (SeatMove)
@@ -284,10 +305,12 @@ if (bRugMove)
         else if(SeatMove)
         {
             Home.PlaceSeat(Seating);
+            if(!Home.PlacementIssue().IsEmpty() || Home.Seating()!=Seating) return;
             bMoveDesk=bMoveConsole=bMoveSofa=bMoveChair=bRugMove=bRugEye=false;
             Cue(Vectra::UiConfirm);
         }
         else KeepRug(RugPreview);
+        if(PendingCarton!=INDEX_NONE && !bRugMove) CloseDecor(true);
         return;
     }
     const auto Outline=Fits ? HoverLime : WarnAmber;
@@ -325,18 +348,24 @@ if (bRugMove)
     const TCHAR* RugHints[]={TEXT("Mouse or arrows    Move"),TEXT("Wheel or Q / E    Rotate"),
         TEXT("Shift    Fine       Alt    Freehand"),Freehand ? TEXT("Freehand   /   Alt held") :
         !bRugGrid ? TEXT("G    Grid off") : Fine ? TEXT("G    Grid on   /   1 cm") : TEXT("G    Grid on   /   10 cm"),
-        TEXT("A / D    Orbit       F    Switch view"),(SeatMove || bMoveBay) ? TEXT("Place, then Apply to keep") : bRugNorth ? TEXT("Tab    View living room") : TEXT("Tab    View bedroom")};
+        TEXT("A / D    Orbit       F    Switch view"),(SeatMove || bMoveBay) ? (PendingCarton!=INDEX_NONE ? TEXT("Enter places it here") : TEXT("Place, then Apply to keep")) : bRugNorth ? TEXT("Tab    View living room") : TEXT("Tab    View bedroom")};
     for (int I=0;I<(MovingStation ? 5 : 6);++I) Text(RugHints[I],53,99+31*I,19,MutedUI,0,false,312);
     if (MovingStation)
     {
         Round(46,245,324,35,4,RoomHot ? HoverLime : Hairline);
         Text(bRugNorth ? TEXT("Tab   Move to living room") : TEXT("Tab   Move to bedroom"),
             53,251,19,RoomHot ? Graphite : Lime,0,true,312);
-        Text(InstallingBench ? TEXT("Enter installs the bench here.") :
-            bMoveChair ? TEXT("Face the chair toward the desk.") : bMoveDesk ? TEXT("PC and printer move with the desk.") : TEXT("The card and tools stay on the bench."),
+        if(bMoveChair)
+        {
+            Round(46,286,324,33,4,TuckHot ? HoverLime : Hairline);
+            Text(Aligned && Fits ? TEXT("T   Place under desk") : TEXT("T   Tuck under desk"),
+                53,292,19,TuckHot ? Graphite : Lime,0,true,312);
+        }
+        else Text(InstallingBench ? TEXT("Enter installs the bench here.") :
+            bMoveDesk ? TEXT("PC and printer move with the desk.") : TEXT("The card and tools stay on the bench."),
             53,294,18,White,0,true,312);
         Text(InstallingBench ? TEXT("Esc or Z keeps it in the box.") :
-            bMoveDesk ? TEXT("Move the chair separately.") : TEXT("Place, then Apply to keep."),
+            bMoveDesk ? TEXT("Move the chair separately.") : PendingCarton!=INDEX_NONE ? TEXT("Enter places it here.") : TEXT("Place, then Apply to keep."),
             53,322,18,MutedUI,0,false,312);
     }
     else if (bMoveConsole)
@@ -368,6 +397,7 @@ const bool PotTab=Walker->Bindings.Key(EKeys::B)==EKeys::N;
 const bool ShelfTab=Walker->Bindings.Key(EKeys::B)==EKeys::L;
 if((Click && PotButton) || Pressed(PotTab ? EKeys::Tab : EKeys::N))
 {
+    if(!Home.MoveInReady(6)) return;
     StartPlantMove(0);
     return;
 }
@@ -404,6 +434,7 @@ const bool SofaSelected=(Click && SofaButton) || Pressed(EKeys::C);
 const bool DeskSelected=(Click && DeskPick) || (Pressed(EKeys::M) && Home.DecorRow()==Home.DeskRow);
 if(DeskSelected || CabinetSelected || SofaSelected || (Click && ChairButton) || (Pressed(EKeys::M) && Home.DecorRow()==Home.ChairRow))
 {
+    if(!DeskSelected && !Home.MoveInReady(CabinetSelected ? 1 : SofaSelected ? 0 : 3)) return;
     StartSeatMove(!CabinetSelected && SofaSelected,CabinetSelected,DeskSelected);
     RugMouse=FVector2D(MX,MY);
     Cue(Vectra::UiOpen);
@@ -423,7 +454,33 @@ if(Home.bHasBench && ((Click && BayPick) || (Home.DecorRow()==Home.BenchRow && P
     Cue(Vectra::UiOpen);
     return;
 }
-if (Pressed(EKeys::M) || (Click && (PickOver || (MX>464 && !RotateOver && !SwapButton && MY<780))))
+// The hooks sit on the divider, in world space. Project through the same
+// camera as the print so the hit targets also work in a letterboxed window.
+const auto HookPoint=[&](int32 Index,FVector2D& Out)
+{
+    const auto& Hook=Vectra::WallPrint::Hooks[Index];
+    FVector2D Screen;
+    if(!PlayerOwner->ProjectWorldLocationToScreen(
+        Office->GetActorLocation()+FVector(Hook.X,230.,Hook.Z),Screen)) return false;
+    Out={(Screen.X-Left)/Scale,(Screen.Y-Top)/Scale};
+    return Out.X>485. && Out.X<1575. && Out.Y>150. && Out.Y<765.;
+};
+const auto ShelfX=[](int32 I){return 609.f+287.f*I;};
+int32 SupportPick=INDEX_NONE;
+if(Home.DecorRow()==5)
+{
+    for(int32 I=0;I<Vectra::WallPrint::Count;++I)
+    {
+        FVector2D Center;
+        if(HookPoint(I,Center) && Over(Center.X-32,Center.Y-32,64,64)) SupportPick=I;
+    }
+}
+else if(Home.DecorRow()==7)
+{
+    for(int32 I=0;I<3;++I)
+        if(Over(ShelfX(I),788,272,55)) SupportPick=I;
+}
+if (Home.MoveInReady(2) && (Pressed(EKeys::M) || (Click && (PickOver || (MX>464 && Home.DecorRow()!=5 && Home.DecorRow()!=7 && !RotateOver && !SwapButton && MY<780)))))
 {
     FVector Hit=FVector::ZeroVector;
     const FVector StartPose=RugDraft();
@@ -488,6 +545,7 @@ if (SwapRequested)
         SeatBlock=nullptr;
     }
 }
+else if(Click && !StillPacked(PriorRow) && SupportPick!=INDEX_NONE) Home.PreviewDecor(PriorRow,SupportPick-Home.DecorIndex(PriorRow));
 else if(Pressed(EKeys::Z) || (Click && UndoOver)) Home.UndoDecor();
 else if(CanTurn && (Pressed(EKeys::T) || (Click && RotateOver))) Home.RotateDecor();
 else if(Pressed(EKeys::R) || (Click && ClearOver))
@@ -498,10 +556,10 @@ else if(Click)
     {
         const float Y=DecorY(I);
         if(!Over(52,Y-24,393,48)) continue;
-        Home.PreviewDecor(I,MX>=376 ? 1 : MX>=312 ? -1 : 0);
+        Home.PreviewDecor(I,StillPacked(I) ? 0 : MX>=376 ? 1 : MX>=312 ? -1 : 0);
         break;
     }
-    if(PriorRow==Home.RugRow)
+    if(PriorRow==Home.RugRow && !StillPacked(PriorRow))
         for(int32 I=0;I<UE_ARRAY_COUNT(RugMoves);++I)
             if(RugButtonHot(I)) Home.NudgeRug(RugMoves[I].Forward,RugMoves[I].Right);
 }
@@ -509,8 +567,8 @@ else
 {
     const int32 Move=Pressed(EKeys::Down) ? 1 : Pressed(EKeys::Up) ? -1 : 0;
     const int32 Delta=Pressed(EKeys::Right) ? 1 : Pressed(EKeys::Left) ? -1 : 0;
-    if(Move || Delta) Home.PreviewDecor((PriorRow+Move+Home.DecorRows)%Home.DecorRows,Delta);
-    else if(PriorRow==Home.RugRow)
+    if(Move || Delta) Home.PreviewDecor((PriorRow+Move+Home.DecorRows)%Home.DecorRows,StillPacked(PriorRow) ? 0 : Delta);
+    else if(PriorRow==Home.RugRow && !StillPacked(PriorRow))
         for(const auto& Nudge:RugMoves)
             if(Pressed(Nudge.Code)) Home.NudgeRug(Nudge.Forward,Nudge.Right);
 }
@@ -629,11 +687,11 @@ const auto DecorButton=[&](float X,float Y,float W,float H,bool Hot,const TCHAR*
         Text(Label,X+W*.5f,Y+13.f,20,Hot ? StudioInk : Enabled ? StudioWhite : MutedUI,.5f,true,W-20.f);
     }
 };
-DecorButton(925,106,215,53,PotButton,PotTab ? TEXT("Tab") : TEXT("N"),PotTab ? TEXT("Plants") : TEXT("Move plants"));
+DecorButton(925,106,215,53,PotButton,PotTab ? TEXT("Tab") : TEXT("N"),Home.MoveInReady(6) ? (PotTab ? TEXT("Plants") : TEXT("Move plants")) : TEXT("Plants boxed"),Home.MoveInReady(6));
 DecorButton(692,106,219,53,ShelfButton,ShelfTab ? TEXT("Tab") : TEXT("L"),TEXT("Layouts"));
-DecorButton(485,44,198,53,SofaButton,TEXT("C"),TEXT("Move sofa"));
-DecorButton(692,44,219,53,ChairButton,nullptr,TEXT("Move desk chair"));
-DecorButton(920,44,220,53,CabinetButton,CabinetTab ? TEXT("Tab") : TEXT("V"),TEXT("Move cabinet"));
+DecorButton(485,44,198,53,SofaButton,TEXT("C"),Home.MoveInReady(0) ? (TEXT("Move sofa")) : TEXT("Sofa boxed"),Home.MoveInReady(0));
+DecorButton(692,44,219,53,ChairButton,nullptr,Home.MoveInReady(3) ? (TEXT("Move desk chair")) : TEXT("Chair boxed"),Home.MoveInReady(3));
+DecorButton(920,44,220,53,CabinetButton,CabinetTab ? TEXT("Tab") : TEXT("V"),Home.MoveInReady(1) ? (TEXT("Move cabinet")) : TEXT("TV boxed"),Home.MoveInReady(1));
 DecorButton(1149,44,306,53,SwapButton,SwapTab ? TEXT("Tab") : TEXT("X"),TEXT("Swap desk and bench"),Home.bHasBench);
 if (ShowPrinterMove)
     DecorButton(1149,106,306,53,PrinterButton,PrinterTab ? TEXT("Tab") : TEXT("P"),TEXT("Move printer"));
@@ -652,7 +710,8 @@ if(DirtyDecor && ClearOver) Round(343,52,99,46,4,Hairline);
 if(Home.CanUndoDecor() && UndoOver) Round(237,52,104,46,4,Hairline);
 Text(TEXT("Z  Undo"),247,64,19,Home.CanUndoDecor() ? White : MutedUI,0,true,88);
 Text(TEXT("R  Reset"),350,64,19,DirtyDecor ? White : MutedUI,0,true,88);
-Text(SelectedDecor==Home.DeskRow ? TEXT("M   Move desk     Z   Undo placement") : SelectedDecor==Home.ChairRow ? TEXT("M   Move chair      C   Move sofa") : SelectedDecor==Home.BenchRow && Home.bHasBench ? TEXT("M   Move bench     Z   Undo placement") : SelectedDecor==Home.RugRow ? TEXT("Click the rug or press M to move freely.") :
+Text(StillPacked(SelectedDecor) ? TEXT("Open its box or use Move-In on your phone.") : SelectedDecor==Home.DeskRow ? TEXT("M   Move desk     Z   Undo placement") : SelectedDecor==Home.ChairRow ? TEXT("M   Move chair      C   Move sofa") : SelectedDecor==Home.BenchRow && Home.bHasBench ? TEXT("M   Move bench     Z   Undo placement") : SelectedDecor==Home.RugRow ? TEXT("Click the rug or press M to move freely.") :
+    SelectedDecor==5 ? TEXT("Click a wall hook or use the arrows") : SelectedDecor==7 ? TEXT("Pick a surface or use the arrows") :
     TEXT("Use the arrows to preview changes"),59,100,19,DecorSoft,0,false,374);
 Text(TEXT("FINISHES"),60,128,16,DecorSoft,0,true);
 Box(155,136,284,1,Hairline);
@@ -666,6 +725,11 @@ for(int32 I=0;I<Home.DecorRows;++I)
     if(Selected) Round(52,Y-20,4,40,2,Signal);
     DecorChip(I,66,Y-21);
     Text(DecorLabels[I],125,Y-23,22,White,0,true,I==Home.BenchRow || I==Home.DeskRow?108:181);
+    if(StillPacked(I))
+    {
+        Text(TEXT("Still packed"),125,Y+2,19,DecorSoft,0,false,180);
+        continue;
+    }
     if(I==Home.DeskRow || (I==Home.BenchRow && Home.bHasBench))
     {
         const bool PlaceHot=I==Home.DeskRow ? DeskPick : BayPick;
@@ -720,6 +784,7 @@ Text(TEXT("Apply"),256,798,23,StudioInk,0,true);
 Round(353,795,72,30,5,StudioInk.CopyWithNewOpacity(.14f));
 Text(TEXT("Enter"),389,800,19,StudioInk,.5f,true);
 
+if(StillPacked(SelectedDecor)) return;
 if(CanTurn)
 {
     Round(481,788,110,55,5,RotateOver ? HoverLime : Graphite);
@@ -733,7 +798,28 @@ if(!Home.PlacementIssue().IsEmpty())
     Text(Home.PlacementIssue(),1036,IssueY+17,21,WarnAmber,.5f,true,561);
     if (SelectedDecor!=Home.RugRow) return;
 }
-if(SelectedDecor==Home.RugRow)
+if(SelectedDecor==5)
+{
+    for(int32 I=0;I<Vectra::WallPrint::Count;++I)
+    {
+        FVector2D Center;
+        if(I==Home.DecorIndex(5) || !HookPoint(I,Center)) continue;
+        const bool Hot=I==SupportPick;
+        Round(Center.X-12,Center.Y-12,24,24,12,Hot ? HoverLime : Graphite);
+        Round(Center.X-4,Center.Y-4,8,8,4,Hot ? Graphite : White);
+    }
+}
+else if(SelectedDecor==7)
+{
+    for(int32 I=0;I<3;++I)
+    {
+        const bool Active=I==Home.DecorIndex(7);
+        Round(ShelfX(I),788,272,55,5,Active ? StudioLime : SupportPick==I ? HoverLime : Graphite);
+        Text(Home.DecorName(7,I),ShelfX(I)+136,803,20,Active || SupportPick==I ? Graphite : White,.5f,true,250);
+    }
+    return;
+}
+else if(SelectedDecor==Home.RugRow)
 {
     const FVector RugAt=RugDraft();
     const FVector Offset=RugAt-FVector(-80.,RugAt.Y>220. ? 460. : 0.,0.);
@@ -800,5 +886,5 @@ Round(817,793,428,60,9,StudioInk.CopyWithNewOpacity(.92f));
 Round(827,794,408,1.f,.5f,StudioWhite.CopyWithNewOpacity(.11f));
 Text(DecorPlaces[SelectedDecor],839,811,22,StudioWhite,0,true,304);
 const FString OptionNumber=FString::FromInt(1+Home.DecorIndex(SelectedDecor))+
-    ((SelectedDecor==5 || SelectedDecor==Home.ChairRow) ? TEXT(" / 2") : TEXT(" / 3"));
+    (SelectedDecor==5 ? TEXT(" / 8") : SelectedDecor==Home.ChairRow ? TEXT(" / 2") : TEXT(" / 3"));
 Readout(OptionNumber,1220,812,20,DecorSoft,1.f);

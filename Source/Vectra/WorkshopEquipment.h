@@ -53,13 +53,13 @@ namespace Vectra
             for(int I=0;I<EquipmentCount;++I) if(Has(I)) ++N;
             return N;
         }
-        void Order(int I,double Now)
+        void Order(int I,double Now,double Transit=15.)
         {
             if (I<0 || I>=EquipmentCount || Has(I)) return;
             if (!Mask || Due<=Now)
             {
                 AtDoor=Mask;
-                Due=Now+15.;
+                Due=Now+Transit;
             }
             Mask|=1<<I;
         }
@@ -101,6 +101,7 @@ namespace Vectra
                 (Mask == EquipmentLegacy || (Mask & (1 << Item)));
         }
         constexpr bool Complete() const { return Mask == EquipmentAll || Mask == EquipmentLegacy; }
+        constexpr bool BuildReady() const { return Complete() || Mask == (EquipmentAll & ~(1<<EquipPrinter)); }
         constexpr int Count() const
         {
             int Total = 0;

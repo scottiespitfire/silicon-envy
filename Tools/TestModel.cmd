@@ -26,6 +26,18 @@ set "TEMP=%CD%\Intermediate\Tests"
 set "TMP=%TEMP%"
 call "%vectraVS%\Common7\Tools\VsDevCmd.bat" -no_logo -arch=x64 -host_arch=x64
 if not "%errorlevel%"=="0" exit /b 1
+cl.exe /nologo /W4 /WX /std:c++20 /EHsc /I"Source\Vectra" /Fo"Intermediate\Tests\PowerOnTest.obj" /Fe"Intermediate\Tests\PowerOnTest.exe" "Tests\PowerOnTest.cpp" /link kernel32.lib
+if not "%errorlevel%"=="0" exit /b 1
+"Intermediate\Tests\PowerOnTest.exe"
+if not "%errorlevel%"=="0" exit /b 1
+cl.exe /nologo /W4 /WX /std:c++20 /EHsc /I"Source\Vectra" /Fo"Intermediate\Tests\Seal37Test.obj" /Fe"Intermediate\Tests\Seal37Test.exe" "Tests\Seal37Test.cpp" /link kernel32.lib
+if not "%errorlevel%"=="0" exit /b 1
+"Intermediate\Tests\Seal37Test.exe"
+if not "%errorlevel%"=="0" exit /b 1
+cl.exe /nologo /W4 /WX /std:c++20 /EHsc /I"Source\Vectra" /Fo"Intermediate\Tests\Opening36Test.obj" /Fe"Intermediate\Tests\Opening36Test.exe" "Tests\Opening36Test.cpp" /link kernel32.lib
+if not "%errorlevel%"=="0" exit /b 1
+"Intermediate\Tests\Opening36Test.exe"
+if not "%errorlevel%"=="0" exit /b 1
 cl.exe /nologo /W4 /WX /std:c++20 /EHsc /I"Source\Vectra" /Fo"Intermediate\Tests\FirstWorkshopTest.obj" /Fe"Intermediate\Tests\FirstWorkshopTest.exe" "Tests\FirstWorkshopTest.cpp" /link kernel32.lib
 if not "%errorlevel%"=="0" exit /b 1
 "Intermediate\Tests\FirstWorkshopTest.exe"
@@ -62,7 +74,7 @@ cl.exe /nologo /W4 /WX /std:c++20 /EHsc /I"Source\Vectra" /Fo"Intermediate\Tests
 if not "%errorlevel%"=="0" exit /b 1
 "Intermediate\Tests\EntertainmentTest.exe"
 if not "%errorlevel%"=="0" exit /b 1
-for %%T in (LayoutPresetsScenarios LayoutPresetsSerialization AfterHoursSpeedTest AfterHoursWaterTest AfterHoursStrategyTest AfterHoursTest AfterHoursAimTest AfterHoursBoardTest AfterHoursLeisureTest AfterHoursReefTest AfterHoursComedyTest AfterHoursSportsTest RadioContinuityTest BenchHeatTest CoffeeProfileTest CookingToastTest SecondSpinTest CourtRoundsTest AlbumLensTest AfterHoursCardsTest AfterHoursPaperTest AfterHoursTankTest AfterHoursHouseTest AfterHoursStudioTest) do (
+for %%T in (FoundryScenarios GpuEditionTest FounderProfileTest MovingCartonsTest HomePlacementTest RelayPremiumTest LayoutPresetsScenarios LayoutPresetsSerialization AfterHoursSpeedTest AfterHoursWaterTest AfterHoursStrategyTest AfterHoursTest AfterHoursAimTest AfterHoursBoardTest AfterHoursLeisureTest AfterHoursReefTest AfterHoursComedyTest AfterHoursSportsTest RadioContinuityTest BenchHeatTest CoffeeProfileTest CookingToastTest SecondSpinTest CourtRoundsTest AlbumLensTest AfterHoursCardsTest AfterHoursPaperTest AfterHoursTankTest AfterHoursHouseTest AfterHoursStudioTest) do (
     cl.exe /nologo /utf-8 /W4 /WX /std:c++20 /EHsc /I"Source\Vectra" /Fo"Intermediate\Tests\%%T.obj" /Fe"Intermediate\Tests\%%T.exe" "Tests\%%T.cpp" /link kernel32.lib || exit /b 1
     "Intermediate\Tests\%%T.exe" || exit /b 1
     echo PASS %%T

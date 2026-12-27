@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FounderLook.h"
 
 class AActor;
 class UCameraComponent;
@@ -11,13 +12,28 @@ class UWidgetComponent;
 
 namespace Vectra
 {
-    // Real app-based smartphone OS:
-    // App == 0: Home Screen (2x3 app grid)
-    // App == 1: Mail, 2: Orders, 3: Slice (Pizza), 4: Move-In, 5: Shop (Paid Gear), 6: Goals
+    // Input and Slate share the same logical screen coordinates.
+    namespace PhoneLayout
+    {
+        constexpr int32 AppCount=9;
+        constexpr int32 VisibleEntries=5;
+        constexpr float Left(int32 Index) { return 32.f+(Index%3)*106.f; }
+        constexpr float Top(int32 Index) { return 155.f+(Index/3)*132.f; }
+    }
     struct FPhoneScreenState
     {
         int32 App = 0;
-        int32 HomeCursor = 0; // 0..5 on Home Screen grid
+        int32 HomeCursor = 0;
+        int32 NoticeApp=1, Reply=0, ReplyPick=0, BillPick=-1;
+        int32 Rent=0, Utilities=0, NextBillDay=8;
+        int32 Day=1, CalendarOffset=0, Entries=0, Offset=0;
+        int32 Approved=0, Stars=0;
+        bool Guided=true, HasKeys=false, EliActive=false, EliDone=false;
+        FString Date, Notice, FirstName, EliMessage, Tip;
+        FString Housing, Sky, Forecast, SelectedDate, News;
+        FString LampOrder, Outbound;
+        FString LedgerLine[PhoneLayout::VisibleEntries], LedgerDetail[PhoneLayout::VisibleEntries];
+        int32 Delta[PhoneLayout::VisibleEntries]{}, CashAtEntry[PhoneLayout::VisibleEntries]{};
         int32 PizzaRow = 0; // 0 Cheese, 1 Pepperoni, 2 Veggie
         int32 MoveRow = 0; // 0..6 moving boxes
         int32 ShopRow = 0; // 0 Telescope ($120), 1 Weather Station ($95)
@@ -57,11 +73,15 @@ namespace Vectra
 
     struct FPhone3DRig
     {
+        FFounderMaterials Look;
         AActor* Actor = nullptr;
         UWidgetComponent* Screen = nullptr;
         UPointLightComponent* ScreenGlow = nullptr;
         float ScreenGlowIntensity = 1.35f;
         float Raise = 0.f;
+        // Transient UI state. Only confirmed actions belong to the company.
+        int32 ReplyPick=0, BillPick=-1, LedgerOffset=0, CalendarOffset=0;
+        int32 LastArrivals=0;
 
         void Build(AActor* OwnerOffice, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint);
         void Update(UCameraComponent* Eyes, bool bOpen, double Now, float Delta, bool bReducedMotion, const FPhoneScreenState& State);

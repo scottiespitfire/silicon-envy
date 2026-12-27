@@ -109,7 +109,7 @@ if (bSettings)
                 Vectra::FxGain,Vectra::SetFxGain},
             {TEXT("Environment"),TEXT("Wind, rain and room ambience"),TEXT("Wind through leaves"),
                 Vectra::AmbienceGain,Vectra::SetAmbienceGain},
-            {TEXT("Interface"),TEXT("Menu clicks, messages and the doorbell"),TEXT("Menu confirmation"),
+            {TEXT("Interface"),TEXT("Menus, build rewards, messages and doorbell"),TEXT("Menu confirmation"),
                 Vectra::NoticeGain,Vectra::SetNoticeGain}
         };
         constexpr int32 ChannelCount=UE_ARRAY_COUNT(Channels);
@@ -291,7 +291,7 @@ if (bSettings)
             {TEXT("VSync"),2,{TEXT("Off"),TEXT("On")},
                 TEXT("Sync with the display to avoid"),TEXT("tearing. May increase latency.")},
             {TEXT("Anti-aliasing"),3,{TEXT("Auto"),TEXT("TAA"),TEXT("TSR")},
-                TEXT("Auto uses TSR for Lumen or"),TEXT("upscaling. Otherwise it uses TAA.")},
+                TEXT("Auto uses TAA at native Quality"),TEXT("and TSR when upscaling.")},
             {TEXT("Textures"),3,{TEXT("Low"),TEXT("Medium"),TEXT("Full")},
                 TEXT("Lower levels sample coarser"),TEXT("texture detail across surfaces.")},
             {TEXT("Anisotropy"),4,{TEXT("2x"),TEXT("4x"),TEXT("8x"),TEXT("16x")},

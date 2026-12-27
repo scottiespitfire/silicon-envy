@@ -5,7 +5,7 @@ auto& Controls=Walker->Bindings;
 const int32 Begins[]={0,FControls::Apartment,FControls::BenchStart,FControls::Count};
 const float Columns[]={266.f,630.f,994.f};
 const auto ColumnOf=[](int32 I){return I<FControls::Apartment ? 0 : I<FControls::BenchStart ? 1 : 2;};
-const auto ControlY=[](int32 Row){return 273.f+36.f*Row;};
+const auto ControlY=[&](int32 C,int32 Row){return 273.f+(C==2 && !Controls.bReference ? 26.5f : 36.f)*Row;};
 const bool ReferenceHot=Over(268,713,222,52);
 const bool RestoreHot=Over(506,713,277,52);
 if (Controls.Waiting())
@@ -39,7 +39,7 @@ else if (!Controls.bReference)
         for (int32 I=0;I<FControls::Count;++I)
         {
             const int32 C=ColumnOf(I);
-            if (Over(Columns[C],ControlY(I-Begins[C]),332,34))
+            if (Over(Columns[C],ControlY(C,I-Begins[C]),332,C==2 ? 26.f : 34.f))
             {
                 Controls.Selected=I;
                 Controls.bCapture=true;
@@ -58,15 +58,17 @@ const auto BindingHeading=[&](int32 Column,const TCHAR* Title)
 };
 const auto BindingRowUI=[&](int32 C,int32 Row,const FString& Caption,const FString& Value,int32 Index=INDEX_NONE)
 {
-    const float X=Columns[C],Y=ControlY(Row);
+    const float X=Columns[C],Y=ControlY(C,Row);
+    const bool Dense=C==2 && !Controls.bReference;
+    const float Height=Dense ? 26.f : 34.f, Mid=Y+Height*.5f;
     const bool Focused=Index==Controls.Selected;
-    const bool Hot=Index>=0 && !Controls.Waiting() && Over(X,Y,332,34);
-    if (Hot || Focused) Round(X,Y,332,34,4,Focused ? Lit : Raised);
-    if (Focused) Box(X,Y+3,3,28,Signal);
-    ShellUI.Body(Caption,X+10,Y+17,20,Focused || Hot ? StudioWhite : StudioBody,0,205);
-    Round(X+220,Y+3,106,28,3,Focused ? Signal : Graphite);
+    const bool Hot=Index>=0 && !Controls.Waiting() && Over(X,Y,332,Height);
+    if (Hot || Focused) Round(X,Y,332,Height,4,Focused ? Lit : Raised);
+    if (Focused) Box(X,Y+3,3,Height-6,Signal);
+    ShellUI.Body(Caption,X+10,Mid,Dense ? 18 : 20,Focused || Hot ? StudioWhite : StudioBody,0,205);
+    Round(X+220,Y+3,106,Height-6,3,Focused ? Signal : Graphite);
     ShellUI.Type(Focused && Controls.bCapture ? FString(TEXT("Press key")) : Value,
-        X+273,Y+17,17,Focused ? Graphite : StudioWhite,600,.5f,98);
+        X+273,Mid,Dense ? 16 : 17,Focused ? Graphite : StudioWhite,600,.5f,98);
 };
 if (!Controls.bReference)
 {

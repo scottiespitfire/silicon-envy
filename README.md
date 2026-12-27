@@ -2,22 +2,22 @@
 
 I'm making a first-person tycoon game where you start a graphics card company from your apartment.
 
-Order parts, assemble GPUs by hand, run benchmarks, and ship finished cards to customers. As your business grows, the plan is to move from the apartment into a garage, a lab, and eventually your own manufacturing campus.
+Order parts, assemble GPUs by hand, diagnose faults, tune and benchmark cards, and ship them to customers. As your business grows, the plan is to move into a garage, a lab, and eventually your own manufacturing campus.
 
 ## What's playable
 
-- Buying parts, assembling and testing cards, and fulfilling orders
-- Customizing your apartment and workshop
-- Side activities like cooking, basketball, photography, and caring for plants
-- Early co-op with a friend (still being tested)
+- Move into and customize your apartment and workshop.
+- Build, repair, tune and test graphics cards by hand.
+- Fulfill customer orders and grow your company.
+- Cook, play basketball, take photos and care for plants.
 
-The game is in active development for Windows using Unreal Engine 5.9. I'm using AI-assisted development tools and testing the game as I go. Larger facilities and deeper company progression are still in the works.
+Current development checkpoint: **0.21.37 — First Power-On** (Windows, Unreal Engine 5.9). Solo automated tests are recorded in the studio queue. Co-op development is on hold; this is not a packaged release.
 
 ## Development
 
-This is a private source repository, not a public game download. See [repository setup](REPOSITORY.md) for build requirements and asset handling.
+Private source repository; see [repository setup](REPOSITORY.md) for build requirements and local-only assets.
 
+- [Current milestone and verification](Design/StudioQueue.md)
 - [Game vision](VECTRA-Player-Vision.md)
 - [Playtest notes](Design/PlaytestBrief.md)
 - [Co-op development](Design/Coop.md)
-- [Earlier controls and development notes](https://github.com/scottiespitfire/silicon-envy/blob/1186b0adc7f894eb77c11613f2c58c8ccdf339f4/README.md)

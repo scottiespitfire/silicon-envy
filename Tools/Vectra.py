@@ -485,6 +485,12 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             if test_lab(base, step, uhd, session, preset, scale, res):
                 return 1
         return 0
+    if mode == "arrival":
+        # Both play styles start with empty, disposable companies.
+        for route in ("movingday", "workfirst"):
+            if test_lab(base,route,uhd,None,preset,scale,res):
+                return 1
+        return 0
     if mode == "saves":
         root = ROOT / "Saved/SaveTests"
         root.mkdir(parents=True, exist_ok=True)
@@ -511,10 +517,13 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
     log.parent.mkdir(parents=True, exist_ok=True)
     # Keep simultaneous trial runs in separate profiles. Unreal's multiprocess
     # switch also suppresses the redundant AutoSDK child during offscreen QA.
-    isolated_run = mode in ("starter", "life", "home", "neighborhood")
+    isolated_run = mode in ("starter", "craft", "life", "home", "neighborhood", "movingday", "workfirst")
     if not profiling and not isolated_run:
         log.unlink(missing_ok=True)
-    folder = name + "Profile" if outdoor or mode=="graphics" or order or walking or audio or mode in ("life","home","founder","starter","neighborhood") else "TestProfile"
+    folder = name + "Profile" if outdoor or mode=="graphics" or order or walking or audio or mode in ("life","home","founder","starter","craft","neighborhood") else "TestProfile"
+    arrival = mode in ("movingday", "workfirst")
+    if arrival:
+        folder = "ArrivalTests"
     if mode == "home" and not uhd:
         folder = "Home1080"
     if monitor:
@@ -548,6 +557,15 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         if mode=="graphicsrestart":
             command+=["-VectraGraphicsRestart"]
             views=["TitleSettings","TitleGraphics","TitleReturn"]
+    elif arrival:
+        command += ["-VectraSaveTest","-VectraSaveWrite","-VectraArrival","-UseFixedTimeStep","-fps=45"]
+        views = ["Welcome","NewSlot","Founder","Arrival","MovingMail","FirstPurchase","BenchReceived","Statement"]
+        if mode=="workfirst":
+            command += ["-VectraWorkFirst"]
+        else:
+            views += ["FounderBeard","FounderWaves","FounderChosen","FounderResume","Keys",
+                      "PlantsOpen","PlantPreview","ChairPreview","MoveInPhone","RugOpen",
+                      "OpenDoor","Inside","Calendar","EliText","Wallet","Lease"]
     elif save_profile:
         command += ["-VectraSaveTest", "-VectraRetailFixture"]
         if mode in ("albumwrite","albumread"):
@@ -635,6 +653,18 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         elif seats:
             command += ["-VectraSeats"]
             views = ["SeatMove","SeatChair","SeatRest","TVPower","TVFrames","TVLocal","TVStand","TVWall","ConsoleRadio","SofaRight","CabinetMove","CabinetApplied","QuizWall","QuizReveal","QuizScore","Swivel","QuizTurn"]
+    elif mode == "craft":
+        # Real heat, TIM and protective film using the manual assembly path.
+        # Start from a clean isolated profile. The 8 GB comparison is staged.
+        command += ["-VectraFounderTest", "-VectraStarterTest", "-VectraCraftRoute",
+                    "-UseFixedTimeStep", "-fps=45", "-forcelogflush"]
+        views = ["StarterWorkshop","StarterEquipment","StarterMail","StarterStore",
+                 "CraftCarry","CraftMat","CraftChips","CraftPeel","CraftDriver","CraftWired",
+                 "CraftPass","CraftTunedLive","CraftPeak","CraftTuned","Forecast","NeedPrinter"]
+        if os.environ.get("VECTRA_POWER37")=="1":
+            command.append("-VectraPower37")
+            views=[v for v in views if v not in ("CraftTunedLive","CraftPeak","CraftTuned")]
+            views += ["PowerFault","PowerRepair","NoraLead","NoraStock","NoraTuned","NoraRepeat","NoraPost","NoraBrief","NoraCart","NoraCompare","EliCompare"]
     elif mode == "starter":
         command += ["-VectraFounderTest","-VectraStarterTest"]
         if rooms:
@@ -643,7 +673,7 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             command += ["-VectraTurnedBench"]
         if bench_keys:
             command += ["-VectraBenchKeys"]
-        views = ["StarterHUD","StarterWorkshop","StarterEquipment","StarterDriver","StarterCable","ResearchBefore","ResearchAfter","StarterMail","StarterStore","StarterPlacement","StarterFreeBench","StarterMat","StarterBench","StarterGuide","StarterReflow","StarterPaste","StarterGrip","StarterRig","StarterWrist","StarterAux","StarterFirstSale","StarterReferral","StarterNora"]
+        views = ["StarterHUD","StarterWorkshop","StarterEquipment","StarterDriver","StarterCable","ResearchBefore","ResearchAfter","StarterMail","StarterStore","StarterPlacement","StarterFreeBench","StarterMat","StarterBench","StarterGuide","StarterReflow","StarterPaste","StarterGrip","StarterRig","StarterWrist","StarterAux","StarterFirstSale","StarterReferral","StarterNora","StarterThanks"]
         if not rooms and not turned_bench and not drop:
             views += ["StarterNews"]
         if rooms:
@@ -716,13 +746,15 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         for path in shots:
             path.unlink(missing_ok=True)
         width, height = (1920, 1080) if profiling else (1600, 900)
-        if monitor or mode in ("home","founder"):
+        if arrival or monitor or mode in ("home","founder"):
             width, height = 1920, 1080
         if uhd:
             width, height = 3840, 2160
         if res:
             width, height = map(int,res.split("x"))
         settings = "t.MaxFPS 0,r.VSync 0" if profiling else "t.MaxFPS 45"
+        if arrival or mode=="craft":
+            settings="t.MaxFPS 0"
         if mode=="outdoorprofile":
             settings+=",r.DynamicRes.OperationMode"
             if quality_ssr:
@@ -748,6 +780,14 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             print(f"Unexpected service in local run ({unwanted}). See {log}")
             return 1
     marker = "ORDER" if order else "WALK" if walking else name.upper()
+    if arrival:
+        marker="ARRIVAL"
+        if f"VECTRA_FOUNDER_ROUTE_PASS quick={int(mode=='workfirst')}" not in report:
+            print(f"Missing founder route result. See {log}")
+            return 1
+        if f"VECTRA_ARRIVAL_PASS workFirst={int(mode=='workfirst')}" not in report:
+            print(f"Missing moving-day route result. See {log}")
+            return 1
     if outdoor:
         marker = "OUTDOOR"
     elif monitor:
@@ -874,7 +914,16 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
     if bench_keys and "VECTRA_KEYBOARD_PASS" not in report:
         print(f"Keyboard pass not confirmed. See {log}")
         return 1
-    if result.returncode or f"VECTRA_{marker}_PASS" not in report or "LogEnhancedInput: Error:" in report or "Ensure condition failed" in report or "Save path failed" in report:
+    if mode=="savewrite" and "VECTRA_FOUNDER_SAVE_PASS" not in report:
+        print(f"Missing founder migration and recovery result. See {log}")
+        return 1
+    passed=f"VECTRA_{marker}_PASS" in report
+    if mode=="craft" and os.environ.get("VECTRA_POWER37")=="1":
+        passed="VECTRA_POWER37_PASS" in report
+    elif mode=="craft":
+        passed=all(item in report for item in ("CRAFT_QA STARTER_PASS 1", "CRAFT_QA RESULT 1",
+            "CRAFT_QA earned 24 net 108 cash 461", "CRAFT_QA TUNED score=12150 marks=255 premium=54"))
+    if result.returncode or not passed or "LogEnhancedInput: Error:" in report or "Ensure condition failed" in report or "Save path failed" in report or "Starter path failed" in report:
         for line in report.splitlines():
             if "path failed" in line or "Save file check failed" in line or "Ensure condition failed" in line:
                 print(line[:240])
@@ -969,7 +1018,7 @@ def game_resolution(windowed=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    checks = ("album","outdooraudio","outdoor","outdoorprofile","graphics","smoke", "audio", "render", "order", "skip", "profile", "walk", "walkprofile", "saves", "life", "home", "founder", "starter", "neighborhood", "resume", "monitor", "glass", "kitchen", "garden", "fan", "acoustics", "radio", "monitorprofile", "glassprofile")
+    checks = ("arrival","craft","album","outdooraudio","outdoor","outdoorprofile","graphics","smoke", "audio", "render", "order", "skip", "profile", "walk", "walkprofile", "saves", "life", "home", "founder", "starter", "neighborhood", "resume", "monitor", "glass", "kitchen", "garden", "fan", "acoustics", "radio", "monitorprofile", "glassprofile")
     parser.add_argument("mode", choices=("editor", "play", "lab", "build", "check", *checks))
     parser.add_argument("--engine", default=os.environ.get("UE_ROOT"), help="Path to UE_5.9")
     parser.add_argument("--workspace", action="store_true", help="Use project-local build caches for UE 5.9")

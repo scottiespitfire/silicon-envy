@@ -6,7 +6,7 @@ constexpr FToolDock ToolDocks[]={
     { 82.,222.,73.,91.},  // hot air
     {366.,156.,49.,39.},  // exposed pad on its release liner
     { 54.,446.,44.,95.},  // compound
-    {139.,449.,41.,122.}, // PH1
+    {1040.,449.,47.,171.}, // PH1, clear of the I/O bracket and left of the parts tray
     {107.,668.,98.,43.},  // riser
     {185.,184.,43.,53.}   // auxiliary
 };

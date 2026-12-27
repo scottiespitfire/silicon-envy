@@ -457,6 +457,7 @@ void AVectraLab::CreateStage()
     Neighborhood.Setup(Office,BoxMesh,RoundMesh,SphereMesh,Surface);
     Home.Setup(Office,BoxMesh,RoundMesh,Surface,RadioRig);
     MoveInProps.Build(Office,BoxMesh,Surface);
+    ArrivalKeys.Build(Office,Surface);
     MoveInProps.Sync(MoveInBits);
     Home.SetMoveIn(MoveInBits);
     Phone3D.Build(Office,BoxMesh,RoundMesh,Surface);
@@ -566,6 +567,7 @@ void AVectraLab::UpdateCard()
 void AVectraLab::UpdateEditionPrint()
 {
     if (!Mode) return;
+    UpdateBrandStripe();
     const auto& Sim=Mode->Simulation;
     const int Layout=Sim.GetOrder().Lab.Selection();
     const auto& Spec=Sim.BoardAt(Layout);
@@ -590,29 +592,92 @@ void AVectraLab::UpdateEditionPrint()
         Set(SampleMaker[I].Get(),PrintedMaker,.39f,3.54f);
     }
     Set(BoxMaker.Get(),PrintedMaker,1.53f,11.45f);
+    Vectra::MatchOpenMailer(Shipping,PrintedMaker,PrintedModel,PrintedMemory);
     Set(BoxModel.Get(),PrintedModel+FString::Printf(TEXT("  /  %d GB"),PrintedMemory),1.93f,11.45f);
 }
 
 void AVectraLab::UpdateBrandStripe()
 {
-    if (!Mode || !Shroud) return;
+    if (!Mode || !Shroud || !Shipping.Parcel.IsValid()) return;
     const auto& Sim=Mode->Simulation;
     const int32 Shade=Sim.Brand().Stripe[Sim.GetOrder().Lab.Selection()];
+    const auto& Look=Sim.Foundry();
+    const int32 Layout=Look.Fans(Sim.JobIndex());
+    // The low two bits distinguish tooling from a cheap change of ink.
+    const int32 Style=Layout+4*(Shade+6*(Look.CurrentLook()+27*Look.Generation));
+    if(AppliedLook==Style) return;
+    const bool Recut=(AppliedLook==INDEX_NONE ? 2 : AppliedLook%4)!=Layout;
+    const bool Triple=Layout==3;
     static const FColor Swatches[]={
         {0x76,0xB9,0x00},{0x39,0xC5,0xDC},{0xF4,0x9C,0x45},
         {0xA2,0x8B,0xF5},{0xE6,0x55,0x59},{0xDD,0xE3,0xEA}
     };
-    static const FName Tint(TEXT("Color"));
-    for (USceneComponent* Child : Shroud->GetAttachChildren())
+    using namespace VectraHardware;
+    const FLinearColor Accent=FLinearColor::FromSRGBColor(Swatches[FMath::Clamp(Shade,0,5)]);
+    static const FLinearColor ShellColors[]={{.035f,.044f,.053f},{.67f,.67f,.61f},{.025f,.086f,.146f}};
+    static const FLinearColor StockColors[]={{.43f,.233f,.106f},{.022f,.034f,.046f},{.72f,.72f,.65f}};
+    static const float Sheen[]={.45f,.32f,.28f};
+    static const float Metal[]={.36f,.13f,.69f};
+    for(int32 Copy=0;Copy<2;++Copy)
     {
-        if (!Child->ComponentHasTag(VectraHardware::StripeTag)) continue;
-        auto* Inlay=CastChecked<UProceduralMeshComponent>(Child);
-        auto* Paint=CastChecked<UMaterialInstanceDynamic>(Inlay->GetMaterial(0));
-        const auto Color=FLinearColor::FromSRGBColor(Swatches[FMath::Clamp(Shade,0,5)]);
-        if (Paint->K2_GetVectorParameterValue(Tint)!=Color)
-            Paint->SetVectorParameterValue(Tint,Color);
-        break;
+        auto* Frame=Copy ? (ReferenceRig ? ReferenceRig->FindComponentByTag<USceneComponent>(FrameTag) : nullptr) :
+            Shroud.Get();
+        if(!Frame) continue;
+        if(Recut)
+        {
+            FHardware Dies{Surface.Get()};
+            Dies.Casing(Frame,Layout,true);
+        }
+        for(USceneComponent* Child : Frame->GetAttachChildren())
+        {
+            for(int32 Index=0;Index<3;++Index)
+                if(Child->ComponentHasTag(RotorTags[Index]))
+                {
+                    // Shroud visibility is propagated by assembly and undo.
+                    // Keep inactive rotors hidden independently of that flag.
+                    Child->SetHiddenInGame(Index>=Layout,true);
+                    Child->SetRelativeLocation({0.,FHardware::RotorY(Layout,Index),0.});
+                    const double Factor=FHardware::RotorScale(Layout);
+                    Child->SetRelativeScale3D({Factor,Factor,1.});
+                }
+            const bool Shell=Child->ComponentHasTag(ShellTag);
+            if(!Shell && !Child->ComponentHasTag(StripeTag)) continue;
+            auto* Mesh=CastChecked<UProceduralMeshComponent>(Child);
+            auto* Paint=CastChecked<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+            if(Shell)
+            {
+                Paint->SetVectorParameterValue(TEXT("Color"),ShellColors[Look.CaseFinish]);
+                Paint->SetScalarParameterValue(TEXT("Roughness"),Sheen[Look.CaseFinish]);
+                Paint->SetScalarParameterValue(TEXT("Metallic"),Metal[Look.CaseFinish]);
+                Paint->SetScalarParameterValue(TEXT("MinRoughness"),.22f);
+            }
+            else
+            {
+                Paint->SetVectorParameterValue(TEXT("Color"),Accent);
+                if(Triple) Imprint(Mesh,Look.Logo,Look.Generation,{5.06,-1.68,.517},1.08,{5.06,.21,.517},.82);
+                else Imprint(Mesh,Look.Logo,Look.Generation,{1.79,0,.527},1.24,{-1.79,-.80,.527},.85);
+            }
+        }
+        if(auto* Type=SampleMaker[Copy].Get())
+            Type->SetRelativeLocation(Triple ? FVector(-4.75,0,.52) : FVector(.48,0,.534));
+        if(auto* Type=SampleModel[Copy].Get())
+            Type->SetRelativeLocation(Triple ? FVector(-5.31,0,.52) : FVector(-.23,0,.534));
     }
+    for(AActor* Box : {Shipping.Carton.Get(),Shipping.Parcel.Get()})
+    {
+        if(!Box) continue;
+        for(const auto& Tag : {PackTag,BandTag})
+            if(auto* Paper=Box->FindComponentByTag<UInstancedStaticMeshComponent>(Tag))
+                if(auto* Paint=Cast<UMaterialInstanceDynamic>(Paper->GetMaterial(0)))
+                {
+                    Paint->SetVectorParameterValue(TEXT("Color"),Tag==PackTag ? StockColors[Look.BoxStyle] : Accent);
+                    Paint->SetScalarParameterValue(TEXT("Roughness"),Tag==PackTag ? (Look.BoxStyle==0 ? .8f : .55f) : .37f);
+                }
+        Imprint(Box->FindComponentByTag<UProceduralMeshComponent>(DieTag),Look.Logo,Look.Generation,
+            {0.,-2.86,.047},3.02,{0.,.89,.047},1.86);
+    }
+    Vectra::MatchDeliveryFinish(Stock.Get(),ReferenceRig.Get());
+    AppliedLook=Style;
 }
 
 void AVectraLab::RefreshParts(bool bAnimate)
@@ -679,11 +744,95 @@ void AVectraLab::RefreshParts(bool bAnimate)
     }
     const int32 ActiveIdx=Sim.GetOrder().Lab.Selection();
     const auto& ActiveDef=CurrentAssemblyDefects(ActiveIdx);
-    const bool HasPasteVis=(ActiveDef.bThermalPasteApplied && ActiveDef.ThermalPasteCoverage>0.01f) || Squeezing;
+    // Legacy stock fixtures return clean thermal values even on bare boards.
+    const bool HasPasteVis=(ActiveDef.bThermalPasteApplied && (PrepStage>=3 ||
+        (PrepStage==2 && Sim.Equipment().Mask!=Vectra::EquipmentLegacy && !bAutomated))) || Squeezing;
+    const bool NewDeposit=PasteCanvasDesign!=ActiveIdx || bPasteCanvasDirty;
     if (ThermalPaste && HasPasteVis)
     {
-        if (PasteCanvasDesign != ActiveIdx || bPasteCanvasDirty)
+        if (NewDeposit)
             RefreshPasteCanvasTexture(ActiveIdx);
+    }
+    // Contact details are built once on this rig. They never participate in
+    // traces or alter the temperatures, saved deposit or placement masks.
+    const auto Detail=[](USceneComponent* Parent,FName Tag)->UProceduralMeshComponent*
+    {
+        for(USceneComponent* Child:Parent->GetAttachChildren())
+            if(Child->ComponentHasTag(Tag)) return Cast<UProceduralMeshComponent>(Child);
+        return nullptr;
+    };
+    const VectraHardware::FHardware Finish{Surface.Get()};
+    static const FName JointTag(TEXT("BenchJoint37"));
+    static const FName States[]={TEXT("Dry37"),TEXT("Wetted37"),TEXT("Cold37"),TEXT("Burnt37")};
+    for(int32 Slot=0;Slot<=MemoryBanks.Num();++Slot)
+    {
+        USceneComponent* Package=Slot ? MemoryBanks[Slot-1].Get() : GpuDie.Get();
+        auto* Edge=Detail(Package,JointTag);
+        const bool Seated=Slot<=Chips && Stage>=2 && (Stage==2 || Gap>.01f) &&
+            (!bAnimate || Stage!=2 || Slot!=Chips || Elapsed>=BenchSeatSeconds);
+        if(!Seated)
+        {
+            if(Edge && Edge->IsVisible()) Edge->SetVisibility(false);
+            continue;
+        }
+        if(!Edge)
+        {
+            VectraHardware::FMetalwork Fillets;
+            const double X=Slot ? (Slot<=4 ? .835 : 1.075) : 2.834;
+            const double Y=Slot ? (Slot<=4 ? 1.075 : .835) : 2.834;
+            const int32 N=Slot ? 2 : 7;
+            for(double S:{-1.,1.})
+                for(int32 K=-N;K<=N;++K)
+                {
+                    const double T=double(K)/(N+1);
+                    Fillets.Joint({X*S,T*Y,.155},.13,.14,.053,.022);
+                    Fillets.Joint({T*X,Y*S,.155},.14,.13,.053,.022);
+                }
+            Edge=Finish.Finish(Package,Fillets,{.28f,.29f,.28f},.7f,.45f);
+            Edge->ComponentTags.Add(JointTag);
+            Edge->ComponentTags.Add(NAME_None);
+        }
+        if(!Edge->IsVisible()) Edge->SetVisibility(true);
+        const float Peak=ChipReflowTempC[ActiveIdx][Slot];
+        const int32 State=Peak>250.f ? 3 : (ActiveDef.ColdMask & (1u<<Slot)) ? 2 :
+            Peak>=215.f ? 1 : PrepStage>0 && ActiveDef.bColdSolderJoint ? 2 : 0;
+        if(Edge->ComponentTags[1]!=States[State])
+        {
+            static const FLinearColor Tint[]={{.28f,.29f,.28f},{.62f,.66f,.69f},{.19f,.17f,.136f},{.062f,.022f,.007f}};
+            static constexpr float Rough[]={.69f,.24f,.81f,.94f};
+            auto* MID=CastChecked<UMaterialInstanceDynamic>(Edge->GetMaterial(0));
+            MID->SetVectorParameterValue(TEXT("Color"),Tint[State]);
+            MID->SetScalarParameterValue(TEXT("Roughness"),Rough[State]);
+            MID->SetScalarParameterValue(TEXT("Metallic"),State==1 ? .81f : State==3 ? .035f : .39f);
+            Edge->ComponentTags[1]=States[State];
+        }
+    }
+    const double Separation = bAnimate ? Gap : 0.;
+    Seat(Cooler, Stage>=3, (Stage==2 && PrepStage==3) || (Mat && Stage<2), Stage==3, FVector(0,0,Separation*2.2), 4.5*(1.-Separation));
+    const double Clearance=Stage>=3 ? FMath::Max(0.,Cooler->GetRelativeLocation().Z-Board->GetRelativeLocation().Z-1.9) : 1.;
+    // Same UVs on opposing faces preserve real gaps and mixed compounds.
+    // The exposed underside reads mirrored naturally when the cooler turns.
+    static const FName PrintTag(TEXT("BenchColdPlate37"));
+    auto* Print=Detail(Cooler,PrintTag);
+    const bool Touch=HasPasteVis && ActiveDef.bCoolerFilmRemoved && Clearance<.012;
+    if(!Print && Touch && PasteCanvasMat)
+    {
+        constexpr double H=2.8*82./128., Z=-1.383;
+        VectraHardware::FMetalwork Face;
+        Face.Face({-H,-H,Z},{-H,H,Z},{H,H,Z},{H,-H,Z});
+        for(int32 I=0;I<4;++I)
+            Face.UV[I]=FVector2D(Face.Points[I].X/5.6+.5,Face.Points[I].Y/5.6+.5);
+        Print=Finish.Finish(Cooler,Face,FLinearColor::White,.5f,0.f,false,PasteCanvasMat.Get());
+        Print->ComponentTags.Add(PrintTag);
+        Print->ComponentTags.Add(NAME_None);
+    }
+    if(Print)
+    {
+        const FName Transfer(TEXT("BenchTransfer37"),ActiveIdx+1);
+        if(Touch) Print->ComponentTags[1]=Transfer;
+        else if(NewDeposit || !HasPasteVis || !ActiveDef.bCoolerFilmRemoved) Print->ComponentTags[1]=NAME_None;
+        const bool Exposed=Clearance>.04 && Print->ComponentTags[1]==Transfer && Cooler->IsVisible();
+        if(Print->IsVisible()!=Exposed) Print->SetVisibility(Exposed);
     }
     for (int I=0; I<HeatPads.Num(); ++I)
     {
@@ -699,10 +848,23 @@ void AVectraLab::RefreshParts(bool bAnimate)
                 Motion ? FMath::Clamp(1.-(Now-PadAt-I*.048)/.37,0.,1.) : 0.;
             const FVector2D PlacedXY=(Index>=0 && Index<Vectra::BoardCount) ? PlacedPadOffset[Index][I] : FVector2D::ZeroVector;
             const float PlacedYaw=(Index>=0 && Index<Vectra::BoardCount) ? PlacedPadYaw[Index][I] : 0.f;
-            const FVector Offset=MemoryPad(I)+FVector(PlacedXY.X,PlacedXY.Y,3.6*T*T);
+            // Keep the underside on the package at .415 cm. The free pad
+            // stands .10 cm proud, then compresses to the nickel land at .765.
+            const double Free=FMath::Min(1.,Clearance/.10);
+            const double Height=1.+Free*(.10/.35);
+            const FVector PadScale(1.+.025*(1.-Free),1.+.025*(1.-Free),Height);
+            if(!HeatPads[I]->GetRelativeScale3D().Equals(PadScale,1.e-5))
+                HeatPads[I]->SetRelativeScale3D(PadScale);
+            const FVector Offset=MemoryPad(I)+FVector(PlacedXY.X,PlacedXY.Y,3.6*T*T+.415*(1.-Height));
             const FRotator Rot(0.,PlacedYaw,0.);
             if (!HeatPads[I]->GetRelativeLocation().Equals(Offset,1.e-5)) HeatPads[I]->SetRelativeLocation(Offset);
             if (!HeatPads[I]->GetRelativeRotation().Equals(Rot,1.e-4)) HeatPads[I]->SetRelativeRotation(Rot);
+        }
+        if (auto* PadPrim=Cast<UPrimitiveComponent>(HeatPads[I].Get()))
+        {
+            const ECollisionEnabled::Type WantCol=(Show && bAnimate && Stage==2 && PrepStage<=2)
+                ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision;
+            if (PadPrim->GetCollisionEnabled()!=WantCol) PadPrim->SetCollisionEnabled(WantCol);
         }
     }
     if (ThermalPaste && ThermalPaste->IsVisible()!=HasPasteVis)
@@ -714,16 +876,21 @@ void AVectraLab::RefreshParts(bool bAnimate)
     }
     if (VrmScorchMesh)
     {
-        const bool ShowScorch = (ActiveIdx>=0 && ActiveIdx<Vectra::BoardCount && bVrmScorched[ActiveIdx]) ||
-            ActiveDef.bBoardScorch || ActiveDef.bLiquidMetalShort;
+        // Only an actual regulator failure marks the power bank. A scorched
+        // package is identified by its own joint finish above.
+        const bool ShowScorch = ActiveIdx>=0 && ActiveIdx<Vectra::BoardCount && bVrmScorched[ActiveIdx];
+        if(ShowScorch)
+        {
+            const FVector Size(.28,.17,1.);
+            const FTransform Mark(FQuat::Identity,FVector(1.5,7.46,.37)-FVector(3.85,-1.25,.20)*Size,Size);
+            if(!VrmScorchMesh->GetRelativeTransform().Equals(Mark,1.e-6)) VrmScorchMesh->SetRelativeTransform(Mark);
+        }
         if (VrmScorchMesh->IsVisible()!=ShowScorch) VrmScorchMesh->SetVisibility(ShowScorch,true);
     }
-    const double Separation = bAnimate ? Gap : 0.;
-    Seat(Cooler, Stage>=3, (Stage==2 && PrepStage==3) || (Mat && Stage<2), Stage==3, FVector(0,0,Separation*2.2), 4.5*(1.-Separation));
     if (CoolerPeelFilm)
     {
         const double PeelElapsed = Now - FilmPeelAt;
-        const bool PeelingAnim = ActiveDef.bCoolerFilmRemoved && !bReducedMotion && PeelElapsed >= 0. && PeelElapsed < 0.40;
+        const bool PeelingAnim = ActiveDef.bCoolerFilmRemoved && !bReducedMotion && PeelElapsed >= 0. && PeelElapsed < 0.35;
         const bool OnMatOrTray = (Stage==2 && PrepStage==3) || (Mat && Stage<2);
         const bool ShowFilm = (!ActiveDef.bCoolerFilmRemoved && (OnMatOrTray || (Stage>=3 && Separation>.04))) || PeelingAnim;
         if (CoolerPeelFilm->IsVisible()!=ShowFilm) CoolerPeelFilm->SetVisibility(ShowFilm,true);
@@ -731,11 +898,11 @@ void AVectraLab::RefreshParts(bool bAnimate)
         {
             if (PeelingAnim)
             {
-                const float T = FMath::Clamp(float(PeelElapsed / 0.40), 0.f, 1.f);
+                const float T = FMath::Clamp(float(PeelElapsed / 0.35), 0.f, 1.f);
                 const float Ease = T * T * (3.f - 2.f * T);
-                CoolerPeelFilm->SetRelativeLocation(FVector(Ease * 6.5, Ease * 4.2, Ease * 6.0));
-                CoolerPeelFilm->SetRelativeRotation(FRotator(Ease * 58.f, Ease * 24.f, -Ease * 42.f));
-                CoolerPeelFilm->SetRelativeScale3D(FVector(1.f - Ease * 0.48f, 1.f - Ease * 0.25f, 1.f));
+                CoolerPeelFilm->SetRelativeLocation(FVector(Ease * 5.8, Ease * 3.8, -Ease * 1.2));
+                CoolerPeelFilm->SetRelativeRotation(FRotator(Ease * 38.f, Ease * 18.f, -Ease * 28.f));
+                CoolerPeelFilm->SetRelativeScale3D(FVector(1.f - Ease * 0.52f, 1.f - Ease * 0.30f, 1.f));
             }
             else
             {
@@ -757,20 +924,24 @@ Vectra::FBenchTuningConfig AVectraLab::GetBenchTuningConfig() const
     Cfg.ArtifactTempC = ArtifactStartTempC;
     Cfg.CrashTempC = InstabilityCrashTempC;
     Cfg.ScorchedVrmTempC = ScorchedVrmTempC;
+    if(Mode) Cfg.Product=Mode->Simulation.BuildSpec();
     return Cfg;
 }
 
 void AVectraLab::RollSiliconQuality(int32 DesignIndex)
 {
     if (DesignIndex < 0 || DesignIndex >= Vectra::BoardCount) return;
-    if (bAutomated)
+    if (bAutomated || FParse::Param(FCommandLine::Get(),TEXT("VectraCraftRoute")))
     {
+        // Manual fixtures exercise real tools with automation temporarily off. Roll once per board.
         SiliconQuality[DesignIndex] = 1.f;
         bSiliconRolled[DesignIndex] = true;
         return;
     }
     const auto Cfg = GetBenchTuningConfig();
-    SiliconQuality[DesignIndex] = FMath::FRandRange(Cfg.SiliconQualityMin, Cfg.SiliconQualityMax);
+    const bool Qualified=Mode && Mode->Simulation.Starter() && Mode->Simulation.JobIndex()==1 && DesignIndex==Mode->Simulation.Tier() && Cfg.Product.Buyer==0;
+    const float Floor=Qualified ? 1.f : Cfg.SiliconQualityMin;
+    SiliconQuality[DesignIndex] = FMath::FRandRange(Floor,FMath::Max(Floor,Cfg.SiliconQualityMax));
     bSiliconRolled[DesignIndex] = true;
     bVrmScorched[DesignIndex] = false;
 }
@@ -787,6 +958,8 @@ float AVectraLab::CurrentSiliconQuality(int32 DesignIndex)
             bSiliconRolled[I] = false;
             SiliconQuality[I] = 1.f;
             bVrmScorched[I] = false;
+            BenchRepairSlot[I]=0;
+            bAssemblyDefectsInit[I]=false;
         }
         ResetBenchFailure();
     }
@@ -794,13 +967,15 @@ float AVectraLab::CurrentSiliconQuality(int32 DesignIndex)
     if (Idx < 0 || Idx >= Vectra::BoardCount) return 1.f;
     if (!bSiliconRolled[Idx])
         RollSiliconQuality(Idx);
-    return bAutomated ? 1.f : SiliconQuality[Idx];
+    return SiliconQuality[Idx];
 }
 
 void AVectraLab::ResetAssemblyDefects(int32 DesignIndex, bool bFreshBuild)
 {
     if (DesignIndex < 0 || DesignIndex >= Vectra::BoardCount) return;
-    if (bAutomated || !bFreshBuild)
+    BenchRepairSlot[DesignIndex]=0;
+    const bool FixtureClean=bAutomated && !FParse::Param(FCommandLine::Get(),TEXT("VectraCraftRoute"));
+    if (FixtureClean || !bFreshBuild)
     {
         AssemblyDefects[DesignIndex] = Vectra::FAssemblyDefects::Clean();
     }
@@ -811,6 +986,7 @@ void AVectraLab::ResetAssemblyDefects(int32 DesignIndex, bool bFreshBuild)
         AssemblyDefects[DesignIndex].bThermalPasteApplied = false;
         AssemblyDefects[DesignIndex].ThermalPasteCoverage = 0.f;
     }
+    if(Mode && Mode->Simulation.BuildSpec().Interface==2) AssemblyDefects[DesignIndex].bUseLiquidMetal=true;
     bAssemblyDefectsInit[DesignIndex] = true;
     DiePaintMask[DesignIndex] = 0;
     for (int32 C = 0; C < 9; ++C) ChipReflowTempC[DesignIndex][C] = 25.f;
@@ -824,7 +1000,7 @@ void AVectraLab::ResetAssemblyDefects(int32 DesignIndex, bool bFreshBuild)
         PlacedPadOverhang[DesignIndex][P] = false;
     }
     ClearPasteCanvas(DesignIndex);
-    if (!bFreshBuild || bAutomated)
+    if (!bFreshBuild || FixtureClean)
     {
         if (AssemblyDefects[DesignIndex].bThermalPasteApplied)
             FillPasteCanvas(DesignIndex, AssemblyDefects[DesignIndex].bUseLiquidMetal);
@@ -881,16 +1057,19 @@ void AVectraLab::FillPasteCanvas(int32 DesignIndex, bool bLiquidMetal)
     {
         for (int32 X = 0; X < PasteCanvasRes; ++X)
         {
-            const float DX = (float(X) - 127.5f) / 76.f;
-            const float DY = (float(Y) - 127.5f) / 76.f;
-            const float R = FMath::Sqrt(DX * DX + DY * DY);
-            if (R <= 1.0f)
+            // Smoothly cover the inner silicon die (px 46..209 -> [-1.81, +1.81] cm)
+            // with slightly rounded corners so coverage reaches 100% with zero SMD spill.
+            const float AX = FMath::Max(0.f,FMath::Abs(float(X)-127.5f)-78.f);
+            const float AY = FMath::Max(0.f,FMath::Abs(float(Y)-127.5f)-78.f);
+            const float SuperR = FMath::Sqrt(AX*AX+AY*AY)/6.f;
+            if (SuperR <= 1.0f)
             {
-                const float H = FMath::SmoothStep(1.0f, 0.15f, R);
+                // Keep a solid die interior and feather just the outer edge.
+                const float H = 1.f - FMath::SmoothStep(0.94f, 1.f, SuperR);
                 Mask[Y * PasteCanvasRes + X] = uint8(FMath::Clamp(FMath::RoundToInt(H * 245.f), 0, 255));
                 Kind[Y * PasteCanvasRes + X] = KVal;
             }
-            else
+            else if (!(Kind[Y*PasteCanvasRes+X]==2 && (X<40 || X>215 || Y<40 || Y>215)))
             {
                 Mask[Y * PasteCanvasRes + X] = 0;
                 Kind[Y * PasteCanvasRes + X] = 0;
@@ -900,7 +1079,8 @@ void AVectraLab::FillPasteCanvas(int32 DesignIndex, bool bLiquidMetal)
     DiePaintMask[DesignIndex] = 0xFFFFu;
     AssemblyDefects[DesignIndex].bThermalPasteApplied = true;
     AssemblyDefects[DesignIndex].ThermalPasteCoverage = 1.f;
-    AssemblyDefects[DesignIndex].bLiquidMetalShort = false;
+    AssemblyDefects[DesignIndex].AppliedMetalFraction=bLiquidMetal ? 1.f : 0.f;
+    RecomputePasteStats(DesignIndex);
     bPasteCanvasDirty = true;
 }
 
@@ -931,7 +1111,8 @@ void AVectraLab::StampPasteCanvas(int32 DesignIndex, FVector2D FromUV, FVector2D
             {
                 const float D = FMath::Sqrt(FMath::Square(float(X) - C.X) + FMath::Square(float(Y) - C.Y));
                 if (D > RadiusPx) continue;
-                const float Falloff = FMath::SmoothStep(RadiusPx, RadiusPx * 0.18f, D);
+                // UE SmoothStep requires ascending edges. Invert the ramp for a solid brush centre.
+                const float Falloff = 1.f - FMath::SmoothStep(RadiusPx * 0.18f, RadiusPx, D);
                 const int32 Idx = Y * PasteCanvasRes + X;
                 if (bErase)
                 {
@@ -944,12 +1125,24 @@ void AVectraLab::StampPasteCanvas(int32 DesignIndex, FVector2D FromUV, FVector2D
                 {
                     const uint8 Stamp = uint8(FMath::Clamp(FMath::RoundToInt(Falloff * 245.f), 0, 255));
                     if (Stamp > Mask[Idx]) Mask[Idx] = Stamp;
-                    if (Stamp >= 32) Kind[Idx] = KVal;
+                    // Covering a conductive spill with paste cannot clean the contacts.
+                    if (Stamp >= 32 && (Kind[Idx] != 2 || (X >= 40 && X <= 215 && Y >= 40 && Y <= 215)))
+                        Kind[Idx] = KVal;
                 }
             }
         }
     }
-    // Recompute inner GPU die coverage % and outer SMD collar Liquid Metal spill detection.
+    RecomputePasteStats(DesignIndex);
+    bPasteCanvasDirty = true;
+}
+
+void AVectraLab::RecomputePasteStats(int32 DesignIndex)
+{
+    if (DesignIndex < 0 || DesignIndex >= Vectra::BoardCount) return;
+    const auto& Mask = PasteMask[DesignIndex];
+    const auto& Kind = PasteKindMask[DesignIndex];
+    if (Mask.Num() != PasteCanvasRes * PasteCanvasRes || Kind.Num() != Mask.Num()) return;
+    // The recorded material on the collar determines risk, independent of the selected tool.
     int32 DieTotal = 0, DiePainted = 0, SpillPx = 0, AnyPainted = 0;
     for (int32 Y = 0; Y < PasteCanvasRes; ++Y)
     {
@@ -973,11 +1166,12 @@ void AVectraLab::StampPasteCanvas(int32 DesignIndex, FVector2D FromUV, FVector2D
         }
     }
     auto& Def = AssemblyDefects[DesignIndex];
-    const float Cov = DieTotal > 0 ? FMath::Clamp(float(DiePainted) / float(DieTotal * 0.80f), 0.f, 1.f) : 0.f;
+    // One visible percentage point represents one percent of the die.
+    const float Cov = DieTotal > 0 ? float(DiePainted) / float(DieTotal) : 0.f;
     Def.bThermalPasteApplied = AnyPainted > 12;
     Def.ThermalPasteCoverage = Cov;
     Def.bLiquidMetalShort = (!Def.bBarrierTapeApplied && SpillPx >= 18);
-    bPasteCanvasDirty = true;
+#include "BenchCompoundStats.inl"
 }
 
 void AVectraLab::RefreshPasteCanvasTexture(int32 DesignIndex)
@@ -1008,38 +1202,83 @@ void AVectraLab::RefreshPasteCanvasTexture(int32 DesignIndex)
             const int32 X0 = FMath::Max(0, X - 1), X1 = FMath::Min(PasteCanvasRes - 1, X + 1);
             const float Gx = float(int32(Mask[Y * PasteCanvasRes + X1]) - int32(Mask[Y * PasteCanvasRes + X0])) / 255.f;
             const float Gy = float(int32(Mask[Y1 * PasteCanvasRes + X]) - int32(Mask[Y0 * PasteCanvasRes + X])) / 255.f;
-            const FVector N = FVector(-Gx * 2.4f, -Gy * 2.4f, 1.f).GetSafeNormal();
-            const float AlphaF = FMath::SmoothStep(10.f, 62.f, float(H));
-            const uint8 A = uint8(FMath::Clamp(FMath::RoundToInt(AlphaF * 248.f), 0, 255));
-            const float NDotL = FMath::Max(0.f, FVector::DotProduct(N, LightDir));
-            const float NDotH = FMath::Max(0.f, FVector::DotProduct(N, HalfDir));
-            if (Kind[Idx] == 2)
-            {
-                // Mirror-chrome Liquid Metal stroke (Metallic=1.0, Roughness=0.06 look)
-                const float Env = 0.56f + 0.34f * FMath::Sin(N.X * 5.5f + N.Y * 4.0f + 0.8f) + 0.14f * N.Z;
-                const float Spec = FMath::Pow(NDotH, 34.f);
-                const float Rim = 0.72f + 0.28f * FMath::SmoothStep(10.f, 95.f, float(H));
-                const uint8 R = uint8(FMath::Clamp(FMath::RoundToInt((0.76f * Env * Rim + 0.92f * Spec) * 255.f), 0, 255));
-                const uint8 G = uint8(FMath::Clamp(FMath::RoundToInt((0.82f * Env * Rim + 0.96f * Spec) * 255.f), 0, 255));
-                const uint8 B = uint8(FMath::Clamp(FMath::RoundToInt((0.90f * Env * Rim + 1.00f * Spec) * 255.f), 0, 255));
-                Pixels[Idx] = FColor(R, G, B, A);
-            }
-            else
-            {
-                // Smooth matte-grey viscous thermal paste bead/film
-                const float Diff = 0.58f + 0.42f * NDotL;
-                const float Spec = FMath::Pow(NDotH, 9.f) * 0.20f;
-                const uint8 R = uint8(FMath::Clamp(FMath::RoundToInt((0.46f * Diff + Spec) * 255.f), 0, 255));
-                const uint8 G = uint8(FMath::Clamp(FMath::RoundToInt((0.49f * Diff + Spec) * 255.f), 0, 255));
-                const uint8 B = uint8(FMath::Clamp(FMath::RoundToInt((0.52f * Diff + Spec) * 255.f), 0, 255));
-                Pixels[Idx] = FColor(R, G, B, A);
-            }
+#include "BenchCompoundPixel.inl"
         }
     }
     Mip.BulkData.Unlock();
-    PasteCanvasTex->UpdateResource();
+    if (PasteCanvasTex->GetResource())
+    {
+        static FUpdateTextureRegion2D Region(0, 0, 0, 0, PasteCanvasRes, PasteCanvasRes);
+        const uint32 Pitch = PasteCanvasRes * sizeof(FColor);
+        const uint8* RawSrc = static_cast<const uint8*>(Mip.BulkData.LockReadOnly());
+        if (RawSrc)
+        {
+            TArray<uint8>* CopyBuf = new TArray<uint8>(RawSrc, PasteCanvasRes * PasteCanvasRes * sizeof(FColor));
+            Mip.BulkData.Unlock();
+            PasteCanvasTex->UpdateTextureRegions(0, 1, &Region, Pitch, sizeof(FColor), CopyBuf->GetData(),
+                [CopyBuf](uint8*, const FUpdateTextureRegion2D*) { delete CopyBuf; });
+        }
+    }
+    else
+    {
+        PasteCanvasTex->UpdateResource();
+    }
     PasteCanvasDesign = DesignIndex;
     bPasteCanvasDirty = false;
+}
+
+bool AVectraLab::ShouldBlockOrbitDrag(FVector2D P) const
+{
+    if (!Mode || !ViewCamera || bAutomated) return false;
+    const auto& Sim = Mode->Simulation;
+    if (NeedsStencil())
+    {
+        // Prevent LMB hold during BGA solder dispensing from orbiting the board.
+        return P.X >= 220. && P.X <= 960. && P.Y >= 140. && P.Y <= 720.;
+    }
+    if (!PreparingBoard()) return false;
+    const int32 Design = Sim.GetOrder().Lab.Selection();
+    if (Design < 0 || Design >= Vectra::BoardCount) return false;
+    const int32 Step = Prep[Design];
+    const FTransform Inspection = BenchPose();
+    const FVector Eye = ViewCamera->GetActorLocation();
+    const FQuat Lens = ViewCamera->GetActorQuat();
+    const double Focal = 800. / FMath::Tan(FMath::DegreesToRadians(
+        double(ViewCamera->GetCameraComponent()->FieldOfView) * .5));
+    const FVector Ray = Lens.RotateVector(FVector(Focal, P.X - 800., 450. - P.Y));
+    const FVector LocalEye = Inspection.InverseTransformPosition(Eye);
+    const FVector LocalRay = Inspection.InverseTransformVector(Ray);
+    if (LocalRay.Z >= -.001 || LocalEye.Z <= -1.385) return false;
+    const FVector Hit = LocalEye + LocalRay * ((-1.385 - LocalEye.Z) / LocalRay.Z);
+    if (Step == 2)
+    {
+        // Block orbit drag over the GPU die + SMD collar using the exact Board plane (Z = 0.515).
+        const FTransform DieXform = Board ? Board->GetComponentTransform() : (FTransform(FVector(0.,0.,-1.9)) * Inspection);
+        const FVector DieOrigin = DieXform.InverseTransformPosition(Eye);
+        const FVector DieDir = DieXform.InverseTransformVectorNoScale(Ray);
+        if (DieDir.Z < -1.e-4 && DieOrigin.Z > 0.515)
+        {
+            const FVector DieHit = DieOrigin + DieDir * ((0.515 - DieOrigin.Z) / DieDir.Z);
+            if (FMath::Abs(DieHit.X) <= 4.0 && FMath::Abs(DieHit.Y) <= 4.0) return true;
+        }
+    }
+    if (Step == 1 || Step == 2)
+    {
+        // Block orbit drag when clicking directly on any already-placed thermal pad so tweezers can pick it up.
+        const FVector PadHit = LocalEye + LocalRay * ((-1.31 - LocalEye.Z) / LocalRay.Z);
+        const int32 Chips = Sim.GetOrder().Lab.ChipsFitted();
+        for (int32 I = 0; I < Chips && I < 8; ++I)
+        {
+            if (!PlacedPads[Design].Has(I)) continue;
+            const FVector PadCenter = MemoryPad(I) + FVector(PlacedPadOffset[Design][I].X, PlacedPadOffset[Design][I].Y, 0.);
+            const FVector2D D = FVector2D(PadHit.X - PadCenter.X, PadHit.Y - PadCenter.Y).GetRotated(-PlacedPadYaw[Design][I]);
+            const double HX = (I < 4 ? 0.90 : 1.12);
+            const double HY = (I < 4 ? 1.12 : 0.90);
+            if (FMath::Abs(D.X) <= HX && FMath::Abs(D.Y) <= HY)
+                return true;
+        }
+    }
+    return false;
 }
 
 bool AVectraLab::CoolerFilmBlocksDrag() const
@@ -1049,10 +1288,11 @@ bool AVectraLab::CoolerFilmBlocksDrag() const
     if (Sim.Fitted() != 2 || PreparingBoard()) return false;
     const int32 Design = Sim.GetOrder().Lab.Selection();
     if (Design < 0 || Design >= Vectra::BoardCount) return false;
-    const bool FilmOn = bAssemblyDefectsInit[Design] && !AssemblyDefects[Design].bCoolerFilmRemoved;
     const double PeelElapsed = GetWorld() ? (GetWorld()->GetTimeSeconds() - FilmPeelAt) : 10.0;
-    const bool Peeling = !bReducedMotion && PeelElapsed >= 0.0 && PeelElapsed < 0.40;
-    return FilmOn || Peeling;
+    const bool Peeling = !bReducedMotion && PeelElapsed >= 0.0 && PeelElapsed < 0.35;
+    // A player can miss the liner. Only the brief peel motion locks the
+    // cooler. Unpeeled installations keep the physical film and heat penalty.
+    return Peeling;
 }
 
 Vectra::FAssemblyDefects AVectraLab::CurrentAssemblyDefects(int32 DesignIndex)
@@ -1068,6 +1308,7 @@ Vectra::FAssemblyDefects AVectraLab::CurrentAssemblyDefects(int32 DesignIndex)
             SiliconQuality[I] = 1.f;
             bVrmScorched[I] = false;
             bAssemblyDefectsInit[I] = false;
+            BenchRepairSlot[I]=0;
             AssemblyDefects[I] = Vectra::FAssemblyDefects::Clean();
         }
         ResetBenchFailure();
@@ -1077,10 +1318,10 @@ Vectra::FAssemblyDefects AVectraLab::CurrentAssemblyDefects(int32 DesignIndex)
     if (!bAssemblyDefectsInit[Idx])
     {
         // Fresh unmounted boards start with protective peel-film on; already-assembled loaded saves default clean.
-        const bool bFresh = !bAutomated && Sim.GetOrder().Lab.Fitted() < 3;
+        const bool bFresh = Sim.GetOrder().Lab.Fitted() < 3;
         ResetAssemblyDefects(Idx, bFresh);
     }
-    return bAutomated ? Vectra::FAssemblyDefects::Clean() : AssemblyDefects[Idx];
+    return bAutomated && !FParse::Param(FCommandLine::Get(),TEXT("VectraCraftRoute")) ? Vectra::FAssemblyDefects::Clean() : AssemblyDefects[Idx];
 }
 
 void AVectraLab::ResetBenchFailure()
@@ -1092,95 +1333,14 @@ void AVectraLab::ResetBenchFailure()
     BenchFailDetail.Empty();
 }
 
+#include "FaultSound37.inl"
+#include "Relay37.inl"
+
 void AVectraLab::TickLiveBenchmarkSafety()
 {
-    if (!Mode || bTitle) return;
-    auto& Sim = Mode->Simulation;
-    const int32 Design = Sim.GetOrder().Lab.Selection();
-    const auto& Spec = Sim.GetOrder().Lab.Board();
-    const float SQ = CurrentSiliconQuality(Design);
-    const auto Cfg = GetBenchTuningConfig();
-    const auto Defects = CurrentAssemblyDefects(Design);
-
-    if (Sim.IsRunning())
-    {
-        const float P = Sim.Progress();
-        const auto Sample = Vectra::ReadBenchmarkTuned(Spec, P, LastTestedTuning, SQ, Cfg, Defects);
-        if (Defects.bLiquidMetalShort && P >= Sample.Metrics.CrashProgress)
-        {
-            Sim.AbortBenchmark();
-            bEvalPendingAfterRun = false;
-            BenchFailState = Vectra::EBenchFailReason::LiquidMetalShort;
-            BenchFailProgress = P;
-            BenchFailTempC = Sample.Reading.Celsius;
-            BenchFailClockMHz = 0.f;
-            BenchFailDetail = TEXT("Electrical short-circuit! Conductive liquid metal bridged unprotected SMDs.");
-            if (Design >= 0 && Design < Vectra::BoardCount) bVrmScorched[Design] = true;
-            SparkFlashAt = GetWorld() ? GetWorld()->GetTimeSeconds() : -10.;
-            if (!bMuted) Vectra::PlayThermalPrep(GetWorld(), true, 3, true);
-            Cue(Vectra::UiMiss);
-            ShowToast(TEXT("SHORT CIRCUIT! Liquid metal spilled on SMDs — rework at bench & apply barrier tape!"), 5.0f);
-            return;
-        }
-        if (Sample.Reading.Celsius > Cfg.ScorchedVrmTempC)
-        {
-            Sim.AbortBenchmark();
-            bEvalPendingAfterRun = false;
-            BenchFailState = Vectra::EBenchFailReason::ScorchedVRM;
-            BenchFailProgress = P;
-            BenchFailTempC = Sample.Reading.Celsius;
-            BenchFailClockMHz = Sample.Reading.ClockMHz;
-            BenchFailDetail = !Defects.bCoolerFilmRemoved
-                ? FString::Printf(TEXT("Thermal shutdown (%.1f \u00B0C) — plastic peel-film left on heatsink coldplate!"), Sample.Reading.Celsius)
-                : !Defects.bThermalPasteApplied
-                ? FString::Printf(TEXT("Thermal shutdown (%.1f \u00B0C) — missing GPU thermal paste!"), Sample.Reading.Celsius)
-                : FString::Printf(TEXT("VRM thermal failure at %.1f \u00B0C (>%.0f \u00B0C limit)"),
-                    Sample.Reading.Celsius, Cfg.ScorchedVrmTempC);
-            if (Design >= 0 && Design < Vectra::BoardCount) bVrmScorched[Design] = true;
-            SparkFlashAt = GetWorld() ? GetWorld()->GetTimeSeconds() : -10.;
-            if (!bMuted) Vectra::PlayThermalPrep(GetWorld(), true, 3, true);
-            Cue(Vectra::UiMiss);
-            ShowToast(!Defects.bCoolerFilmRemoved
-                ? TEXT("THERMAL SHUTDOWN (>102 \u00B0C)! You left the plastic peel-film on the cooler!")
-                : !Defects.bThermalPasteApplied
-                ? TEXT("THERMAL SHUTDOWN (>102 \u00B0C)! Missing GPU thermal paste — rework at bench!")
-                : TEXT("SCORCHED VRM! Thermal runaway exceeded 102 \u00B0C — reset tuning or rework."), 4.8f);
-            return;
-        }
-        if (Sample.Reading.Celsius > Cfg.CrashTempC || Sample.Metrics.VramTempC > 108.f ||
-            (Sample.Metrics.FailReason == Vectra::EBenchFailReason::DriverTimeout && P >= Sample.Metrics.CrashProgress))
-        {
-            Sim.AbortBenchmark();
-            bEvalPendingAfterRun = false;
-            BenchFailState = Vectra::EBenchFailReason::DriverTimeout;
-            BenchFailProgress = P;
-            BenchFailTempC = Sample.Reading.Celsius;
-            BenchFailClockMHz = Sample.Reading.ClockMHz;
-            BenchFailDetail = !Defects.bCoolerFilmRemoved && Sample.Reading.Celsius > Cfg.CrashTempC
-                ? FString::Printf(TEXT("Thermal shutdown at %.1f \u00B0C — plastic peel-film left on coldplate!"), Sample.Reading.Celsius)
-                : !Defects.bThermalPasteApplied && Sample.Reading.Celsius > Cfg.CrashTempC
-                ? FString::Printf(TEXT("Thermal shutdown at %.1f \u00B0C — missing GPU thermal paste!"), Sample.Reading.Celsius)
-                : Sample.Metrics.VramTempC > 108.f
-                ? FString::Printf(TEXT("VRAM thermal crash at %.1f \u00B0C — %d missing VRAM thermal pad(s)!"), Sample.Metrics.VramTempC, int32(Defects.MissingVramPads))
-                : Defects.bColdSolderJoint
-                ? FString::Printf(TEXT("Cold Solder Joint fault at %.1f s — dropped VRAM channel / artifacts (reflow <215 \u00B0C)"), P * Vectra::FCompanySimulation::BenchmarkSeconds)
-                : Sample.Reading.Celsius > Cfg.CrashTempC
-                ? FString::Printf(TEXT("Thermal shutdown at %.1f \u00B0C (>%.0f \u00B0C)"), Sample.Reading.Celsius, Cfg.CrashTempC)
-                : FString::Printf(TEXT("Clock instability at %.1f s (Core %+d / Mem %+d MHz exceeded die limit)"),
-                    P * Vectra::FCompanySimulation::BenchmarkSeconds,
-                    LastTestedTuning.ClockOffsetMHz(), LastTestedTuning.MemClockOffsetMHz());
-            Cue(Vectra::UiMiss);
-            ShowToast(TEXT("Driver Timeout / Instability Crash — check thermals, assembly, or dial back clocks."), 4.2f);
-            return;
-        }
-    }
-    else if (bEvalPendingAfterRun && Sim.HasResult())
-    {
-        // Apply the actual tuned + silicon-lottery score as soon as the 12s run completes cleanly.
-        const auto EndSample = Vectra::ReadBenchmarkTuned(Spec, 1.f, LastTestedTuning, SQ, Cfg, Defects);
-        if (Sim.GetOrder().Lab.LastScore() != EndSample.Metrics.TunedScore)
-            Sim.OverrideBenchmarkScore(EndSample.Metrics.TunedScore);
-    }
+    if(!Mode || bTitle) return;
+    if(Runs37.Active.Id && !Mode->Simulation.IsRunning())
+        RecordRelay37(Outcome37.FirstFaultTick>=0);
     // Update blue-white electric spark flash decay on short-circuit / VRM failure.
     if (BenchSparkLight)
     {
@@ -1203,21 +1363,21 @@ void AVectraLab::TickLiveBenchmarkSafety()
 
 void AVectraLab::UpdateFans()
 {
-    float TargetRPM = 0.f;
+    float TargetRPM = 0.f, AudioUsage=0.f;
     const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
     if (!bTitle && Mode)
     {
         const auto& Sim = Mode->Simulation;
         if (Sim.IsRunning())
         {
-            const float SQ = CurrentSiliconQuality();
-            TargetRPM = Vectra::ReadBenchmarkTuned(
-                Sim.GetOrder().Lab.Board(), Sim.Progress(), LastTestedTuning, SQ, GetBenchTuningConfig(), CurrentAssemblyDefects()).Reading.FanRPM;
+            const auto FanSample = Runs37.Active.Id ? Runs37.Active.Sample(Sim.Progress()).Reading : Vectra::ReadBenchmarkTuned(
+                Sim.GetOrder().Lab.Board(), Sim.Progress(), LastTestedTuning, CurrentSiliconQuality(), GetBenchTuningConfig(), CurrentAssemblyDefects()).Reading;
+            TargetRPM=FanSample.FanRPM; AudioUsage=FanSample.Usage;
         }
-        else if (View == EView::Test && Sim.Assembled() && bRigConnected && BenchFailState == Vectra::EBenchFailReason::None)
+        else if (Sim.HasResult() && Sim.Assembled() && bRigConnected && BenchFailState == Vectra::EBenchFailReason::None)
         {
             // Gentle idle spin on the test bench responding to the selected Fan Curve.
-            const auto Curve = ActiveTuning.FanCurveMode();
+            const auto Curve = LastTestedTuning.FanCurveMode();
             TargetRPM = (Curve == Vectra::EFanCurveMode::Quiet) ? 620.f :
                         (Curve == Vectra::EFanCurveMode::Aggressive) ? 1180.f : 820.f;
         }
@@ -1235,11 +1395,11 @@ void AVectraLab::UpdateFans()
         FanAngle = FMath::Fmod(FanAngle + Degrees, 360.f);
         for (auto& Fan : Fans)
         {
-            if (Fan) Fan->SetRelativeRotation(FRotator(0, FanAngle, 0));
+            if (Fan && !Fan->bHiddenInGame) Fan->SetRelativeRotation(FRotator(0, FanAngle, 0));
         }
     }
 
-    const float AudioRPM = (!bTitle && Mode && Mode->Simulation.IsRunning()) ? TargetRPM : 0.f;
+    const float AudioRPM = (!bTitle && Mode) ? CurrentFanRPM : 0.f;
     if ((!bAutomated || bRouteAudio) && (AudioRPM > 0.f || BenchVoice))
     {
         UAudioComponent* Voice = BenchVoice.Get();
@@ -1252,7 +1412,7 @@ void AVectraLab::UpdateFans()
                 FRotator(0., Base.Z, 0.).RotateVector(Home.ToolDelta(Home.Seats, Vectra::EquipMat));
         }
         Vectra::UpdateBenchFan(GetWorld(), Voice, Source,
-            bMuted || bSettings ? 0.f : AudioRPM);
+            bMuted || bSettings ? 0.f : AudioRPM,AudioUsage);
         BenchVoice = Voice;
     }
 }
@@ -1346,6 +1506,11 @@ void AVectraLab::CreateCard()
             Pad.Housing({0.,0.,.590},
                 I<4 ? FVector(1.65,2.09,.35) : FVector(2.09,1.65,.35),.08);
             auto* PadMesh=Hardware.Finish(Board,Pad,{.26f,.54f,.82f},.90f,0.f);
+            PadMesh->bUseComplexAsSimpleCollision = true;
+            PadMesh->SetCollisionObjectType(ECC_WorldDynamic);
+            PadMesh->CreateMeshSection(0,Pad.Points,Pad.Indices,Pad.Normals,Pad.UV,TArray<FColor>(),Pad.Tangents,true);
+            PadMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+            PadMesh->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
             PadMesh->SetRelativeLocation(MemoryPad(I));
             HeatPads.Add(PadMesh);
         }
@@ -1358,6 +1523,15 @@ void AVectraLab::CreateCard()
             PasteCanvasTex->Filter = TF_Bilinear;
             PasteCanvasTex->AddressX = TA_Clamp;
             PasteCanvasTex->AddressY = TA_Clamp;
+            if (PasteCanvasTex->GetPlatformData() && !PasteCanvasTex->GetPlatformData()->Mips.IsEmpty())
+            {
+                auto& InitMip = PasteCanvasTex->GetPlatformData()->Mips[0];
+                if (void* InitPtr = InitMip.BulkData.Lock(LOCK_READ_WRITE))
+                {
+                    FMemory::Memzero(InitPtr, PasteCanvasRes * PasteCanvasRes * sizeof(FColor));
+                    InitMip.BulkData.Unlock();
+                }
+            }
             PasteCanvasTex->UpdateResource();
         }
         auto* CanvasMesh = NewObject<UProceduralMeshComponent>(Board->GetOwner());
@@ -1372,7 +1546,8 @@ void AVectraLab::CreateCard()
             {-HalfCM, -HalfCM, 0.515}, { HalfCM, -HalfCM, 0.515},
             { HalfCM,  HalfCM, 0.515}, {-HalfCM,  HalfCM, 0.515}
         };
-        const TArray<int32> Tris = { 0, 1, 2, 0, 2, 3 };
+        // Clockwise winding in UE left-handed coordinates so the upward (+Z) face is NOT backface-culled!
+        const TArray<int32> Tris = { 0, 2, 1, 0, 3, 2 };
         const TArray<FVector> Norms = { FVector::UpVector, FVector::UpVector, FVector::UpVector, FVector::UpVector };
         const TArray<FVector2D> UVs = { {0.,0.}, {1.,0.}, {1.,1.}, {0.,1.} };
         CanvasMesh->CreateMeshSection(0, Verts, Tris, Norms, UVs, {}, {}, false);
@@ -1384,6 +1559,7 @@ void AVectraLab::CreateCard()
             {
                 PasteCanvasMat->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor::White);
                 PasteCanvasMat->SetVectorParameterValue(TEXT("BackColor"), FLinearColor(0.f, 0.f, 0.f, 0.f));
+                PasteCanvasMat->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
                 PasteCanvasMat->SetTextureParameterValue(TEXT("SlateUI"), PasteCanvasTex);
                 CanvasMesh->SetMaterial(0, PasteCanvasMat);
             }
@@ -1416,31 +1592,30 @@ void AVectraLab::CreateCard()
     if (Board->GetOwner()!=ReferenceRig.Get())
     {
         // Glossy translucent-blue protective plastic sheet covering the heatsink coldplate
-        // plus a crisp folded corner PEEL pull-tab visible on the mat, tray, and in Show Layers (E).
+        // (clean low-profile coldplate film with no protruding white tab block through the fins).
         CoolerPeelFilm = MakeLayer(Cooler->GetOwner(), Cooler);
-        VectraHardware::FMetalwork FilmBody, FilmBorder, FilmTab;
-        FilmBody.Housing({0., 0., -0.58}, {5.4, 5.4, 0.06}, 0.03);
-        FilmBorder.Housing({0., 0., -0.55}, {5.55, 5.55, 0.025}, 0.02);
-        FilmTab.Housing({2.95, 1.75, -0.40}, {1.85, 1.30, 0.42}, 0.04);
-        FilmTab.Housing({3.65, 2.25, 0.30}, {1.50, 1.15, 0.08}, 0.03);
+        VectraHardware::FMetalwork FilmBody, FilmBorder;
+        FilmBody.Housing({0., 0., -0.58}, {5.4, 5.4, 0.05}, 0.02);
+        FilmBorder.Housing({0., 0., -0.55}, {5.55, 5.55, 0.02}, 0.02);
         Hardware.Finish(CoolerPeelFilm, FilmBody, {.14f, .70f, 1.0f}, .08f, .14f);
         Hardware.Finish(CoolerPeelFilm, FilmBorder, {.48f, .90f, 1.0f}, .12f, .10f);
-        Hardware.Finish(CoolerPeelFilm, FilmTab, {.88f, .97f, 1.0f}, .16f, .08f);
         CoolerPeelFilm->SetVisibility(false, true);
     }
     Hardware.Casing(Shroud);
-    UpdateBrandStripe();
-    for (double Center : {-8.15, 8.15})
+    Shroud->ComponentTags.Add(VectraHardware::FrameTag);
+    for (int32 Index=0;Index<3;++Index)
     {
         auto* Fan = MakeLayer(Shroud->GetOwner(), Shroud);
-        Fan->SetRelativeLocation(FVector(0,Center,0));
+        Fan->ComponentTags.Add(VectraHardware::RotorTags[Index]);
+        Fan->SetRelativeLocation(FVector(0,VectraHardware::FHardware::RotorY(2,Index),0));
         Fans.Add(Fan);
         Hardware.Impeller(Fan);
+        if(Index==2) Fan->SetHiddenInGame(true,true);
     }
     if (Pivot->GetOwner()!=ReferenceRig)
     {
         BenchDriver=MakeLayer(Pivot->GetOwner(),Pivot);
-        Hardware.Driver(BenchDriver);
+        BenchToolMeshes::Build(BenchDriver,4,Hardware);
         BenchDriver->SetVisibility(false,true);
 
         // The controlled head clears the entire package field. The central
@@ -1466,17 +1641,7 @@ void AVectraLab::CreateCard()
         ReflowHead->SetVisibility(false,true);
 
         PasteTool=MakeLayer(Pivot->GetOwner(),Pivot);
-        auto* Barrel=Batch(PasteTool,RoundMesh,{.63f,.66f,.63f});
-        auto* Collar=Batch(PasteTool,RoundMesh,Ink);
-        auto* Print=Batch(PasteTool,RoundMesh,{.37f,.74f,.12f});
-        Part(Barrel,{0,0,.53},{.18,.18,1.06});
-        Part(Collar,{0,0,1.25},{.57,.57,.46});
-        Part(Barrel,{0,0,3.69},{1.29,1.29,4.54});
-        Part(Collar,{0,0,3.62},{1.32,1.32,2.8});
-        Part(Print,{0,0,2.35},{1.35,1.35,.24});
-        Part(Barrel,{0,0,5.96},{2.22,2.22,.24});
-        Part(Collar,{0,0,7.24},{.77,.77,2.55});
-        Part(Collar,{0,0,8.65},{1.82,1.82,.28});
+        BenchToolMeshes::Build(PasteTool,3,Hardware);
         PasteTool->SetVisibility(false,true);
     }
 }

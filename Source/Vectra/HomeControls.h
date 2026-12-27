@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "WorkshopMovement.h"
+#include "PrintPlacement.h"
 #include "WorkshopAudio.h"
 
 class AActor;
@@ -149,7 +150,7 @@ namespace Vectra
         uint32 Pack() const { return Choices; }
         static constexpr bool Valid(uint32 Bits)
         {
-            if((Bits>>29) || ((Bits>>20)&7u)==7u) return false;
+            if((Bits&(1u<<29)) || ((Bits>>20)&7u)==7u) return false;
             for(int I : {5,7,9,12,14,16,18})
                 if(((Bits>>I)&3u)==3u) return false;
             return true;

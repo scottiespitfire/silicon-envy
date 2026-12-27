@@ -4,12 +4,15 @@
 #include "WorkshopMovement.h"
 #include "InteriorJoinery.h"
 #include "TimberTop.h"
+#include "GPUHardware.h"
+#include "BenchToolMeshes.h"
 
 #include "CoreMinimal.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -21,6 +24,7 @@ namespace
     const FName GearTag[] = {TEXT("EquipBench"),TEXT("EquipPC"),TEXT("EquipMat"),TEXT("EquipDriver"),
         TEXT("EquipPaste"),TEXT("EquipIron"),TEXT("EquipHeat")};
     static_assert(UE_ARRAY_COUNT(GearTag)==int32(Vectra::EquipPrinter));
+    const FName RestTag(TEXT("BenchParkedTools")),DockTag(TEXT("BenchMatActive"));
     const FName DriverTag(TEXT("BenchDriverAtRest"));
     const FName TaskLightTag(TEXT("WorkshopTaskLight")),TaskFillTag(TEXT("WorkshopTaskFill"));
     const FName InsetTag(TEXT("WorkshopBayInset"));
@@ -82,7 +86,8 @@ namespace
         // Shared room finishes need individual draw groups only for furnishings
         // that can be removed. Keep the original material, mesh and channels.
         int32 Group=INDEX_NONE;
-        TMap<FBatch*,FBatch*> ItemBatches[Vectra::EquipPrinter+1];
+        static constexpr int32 EntryGroup=Vectra::EquipPrinter+1;
+        TMap<FBatch*,FBatch*> ItemBatches[EntryGroup+1];
 
         FBatch* Finish(FLinearColor Tint, FRoomFinish Surface = {}, UStaticMesh* Shape = nullptr, bool Shadows = true)
         {
@@ -171,7 +176,8 @@ namespace
                     Batch->SetCastShadow(M->CastShadow);
                     Batch->SetLightingChannels(true,true,false);
                     Batch->ComponentTags=M->ComponentTags;
-                    Batch->ComponentTags.Add(Group==Vectra::EquipPrinter ? FName(TEXT("HomeOfficeGroup")) : GearTag[Group]);
+                    Batch->ComponentTags.Add(Group==EntryGroup ? FName(TEXT("Entry36Closed")) :
+                        Group==Vectra::EquipPrinter ? FName(TEXT("HomeOfficeGroup")) : GearTag[Group]);
                     Batches.Add(Batch);
                 }
                 M=Batch;
@@ -310,7 +316,11 @@ namespace
             Plaster->ComponentTags.Add(TEXT("LivingWalls"));
             Putty->ComponentTags.Add(TEXT("BedroomWalls"));
             Part(Plaster,{-435,0,142},{10,440,290});
-            Part(Plaster,{-190,-225,142},{520,10,290});
+            // Clear opening to the landing. The closed panel fills the reveal
+            // outside the one-time walk through the front door.
+            Part(Plaster,{-367,-225,142},{166,10,290});
+            Part(Plaster,{-43,-225,142},{226,10,290});
+            Part(Plaster,{-220,-225,253.5},{128,10,67});
             Part(Putty,{-435,460,142},{10,480,290});
             // Real window opening behind the operable sash.
             Part(Putty,{-371.5,705,142},{137,10,290});
@@ -357,7 +367,12 @@ namespace
             }
             for(double Y : {-217.,697.})
             {
-                Part(Casement,{-185,Y,5},{487,6,10});
+                if(Y<0.)
+                {
+                    Part(Casement,{-356.25,Y,5},{144.5,6,10});
+                    Part(Casement,{-48.75,Y,5},{214.5,6,10});
+                }
+                else Part(Casement,{-185,Y,5},{487,6,10});
                 Part(Casement,{-185,Y,281},{487,6,8});
             }
 
@@ -781,7 +796,8 @@ namespace
         {
             // Entry door. The peephole, lock, lever and two recessed panels
             // leave the floor clear for the delivery and the outgoing parcel.
-            Part(Casement,{-220,-216,113},{142,8,227});
+            for(double X : {-287.5,-152.5}) Part(Casement,{X,-221,110},{7,18,220});
+            Part(Casement,{-220,-221,223.5},{142,18,7});
             for(double X : {-288.,-152.})
             {
                 Part(Casement,{X,-211,112},{6,3,224});
@@ -792,6 +808,8 @@ namespace
             Part(Linen,{-220,-209,224},{141,1,2});
             Part(Casement,{-220,-211,229},{148,8,2.5});
             Part(Nickel,{-220,-210,.6},{128,5,.9});
+            Group=EntryGroup;
+            Part(Casement,{-220,-216,110},{128,8,220});
             Part(Wood,{-220,-211,110},{128,3,218});
             for(double Z : {23.,110.,197.})
             {
@@ -827,6 +845,7 @@ namespace
             Part(Copper,{-164,-204,117},{1.8,2,4.3});
             Part(Copper,{-164,-202,95},{3,7,3});
             Part(Copper,{-170,-199,95},{14,2.6,2.8});
+            Group=INDEX_NONE;
             // The switch beside the door is built with its movable rocker.
 
             MediaConsole();
@@ -1147,7 +1166,8 @@ namespace
             KbDeck.Install(Owner,BrushedStand->GetMaterial(0),true,GearTag[Vectra::EquipComputer]);
             Part(Ink,{-15.2,389.,81.05},{12.2,33.8,.22});
 
-            InteriorJoinery::FSurface AlphaCaps, ModCaps, AccentCaps, KeyLegends;
+            InteriorJoinery::FSurface AlphaCaps, ModCaps, AccentCaps;
+            VectraHardware::FMetalwork KeyLegends;
             const double UnitY = 2.12;
             const double OriginY = 372.55;
             // Clean crisp vector-stroke glyph renderer for every keycap (no blocky pixels).
@@ -1155,15 +1175,11 @@ namespace
             {
                 const auto Seg = [&](double X0, double Y0, double X1, double Y1)
                 {
-                    const FVector2D A(X0, Y0), B(X1, Y1);
-                    const FVector2D D = B - A;
-                    const double Len = D.Size();
-                    if (Len < 1e-4) return;
-                    const FVector2D Mid = (A + B) * 0.5;
-                    const double Ang = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
-                    const int32 Base = KeyLegends.Points.Num();
-                    KeyLegends.Housing({0., 0., 0.}, {Len + 0.065, 0.075, 0.032}, 0.012);
-                    KeyLegends.Pose(Base, {CX + Mid.X, CY + Mid.Y, CZ}, {0., Ang, 0.});
+                    // Printed legends use one planar quad per stroke instead
+                    // of hundreds of bevelled triangles above the key.
+                    const FVector A(CX+X0,CY+Y0,CZ),B(CX+X1,CY+Y1,CZ);
+                    const FVector Ext=(B-A).GetSafeNormal()*.033;
+                    if (!Ext.IsNearlyZero()) KeyLegends.Line(A-Ext,B+Ext,.074);
                 };
                 // Local glyph coords: +X = up toward top row, +Y = right along row, normalized [-0.5..0.5].
                 const auto L = [&](double R0, double C0, double R1, double C1)
@@ -1282,7 +1298,7 @@ namespace
             AlphaCaps.Install(Owner,KeyAlpha->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
             ModCaps.Install(Owner,KeyMod->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
             AccentCaps.Install(Owner,Lime->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
-            KeyLegends.Install(Owner,Linen->GetMaterial(0),false,GearTag[Vectra::EquipComputer]);
+            KitchenGeometry::FBuilder{Owner,Paint,nullptr}.Skin(Owner->GetRootComponent(),Linen->GetMaterial(0),KeyLegends)->ComponentTags.Add(GearTag[Vectra::EquipComputer]);
 
             // Braided USB-C keyboard cable routed cleanly toward the BACK of the desk behind the mini-PC.
             Part(Nickel,{-8.2,389.,80.58},{.9,.75,.48});
@@ -1323,14 +1339,40 @@ namespace
                 Part(Slate,{-10.95+FMath::Cos(Ang)*.73,413.,82.48+FMath::Sin(Ang)*.73},{.10,.66,.12},{0,0,90});
             }
             for(double Side : {-.39,.39})
-                Part(BrushedStand,{-10.95,413.+Side,82.48},{1.38,1.38,.09},{0,0,90});
+                Part(Hub,{-10.95,413.+Side,82.48},{1.38,1.38,.09},{0,0,90});
         }
 
         void TaskLamp()
         {
-            // Small jointed desk light with a stamped metal shade.
-            Part(Black,{25,541,81.2},{17,17,2.4});
+            // Powder-coated sprung task lamp with a spun-steel counterweight,
+            // recessed switch, arm pivots and extension springs.
+            InteriorJoinery::FSurface Shoe,Knob,Springs;
+            const FVector Foot(25.,541.,80.055);
+            Shoe.Revolve(Foot,{{0.,0.},{7.92,0.},{8.32,.14},{8.37,.47},{8.19,.72},{7.48,1.15},
+                {5.83,1.53},{3.78,1.74},{2.03,1.76},{1.93,1.97},{1.74,2.92},{1.50,3.45},{0.,3.45}},48);
+            Knob.Ring(Foot+FVector(0.,0.,.49),8.29,.055,48);
+            Knob.Revolve(Foot+FVector(-5.9,0.,1.39),{{.89,0.},{.95,.21},{.91,.46},{.76,.54},{0.,.54}},24);
+            Shoe.Install(Owner,Black->GetMaterial(0),true,GearTag[0]);
+            Knob.Install(Owner,Steel->GetMaterial(0),true,GearTag[0]);
             const FVector Base(25,541,84), Elbow(28,548,114), Head(10,524,132);
+            for(double S:{-1.,1.})
+            {
+                const FVector Offset(S*.73,-.81,0.);
+                const FVector From=Base+Offset+FVector(0.,0.,3.);
+                const FVector To=Elbow+Offset-FVector(0.,.8,6.);
+                const FVector Along=(To-From).GetSafeNormal();
+                const FVector U=(Along^FVector::ForwardVector).GetSafeNormal(),V=Along^U;
+                TArray<FVector> Points={Base+Offset,From-Along*.95};
+                for(int I=0;I<=160;++I)
+                {
+                    const double A=I*.25*UE_DOUBLE_PI;
+                    Points.Add(FMath::Lerp(From,To,I/160.)+.405*(U*FMath::Cos(A)+V*FMath::Sin(A)));
+                }
+                Points.Add(To+Along*.85);
+                Points.Add(Elbow+Offset);
+                Springs.Tube(Points,.075,(U+V+Along).GetSafeNormal(),5);
+            }
+            Springs.Install(Owner,Steel->GetMaterial(0),false,GearTag[0]);
             for(double S : {-1.,1.})
             {
                 const FVector Offset(S*1.6,0,0);
@@ -1367,135 +1409,298 @@ namespace
             Rod(TaskDiffuser,Head+Axis*13,Head+Axis*13.6,12.5);
         }
 
-        void Tools()
+        // Nestable ESD sorters. Sweep a drafted shell from the foot, over
+        // the rolled lip, down to the continuous interior floor.
+        void SortingTrays()
         {
-            // A pair of small sorting trays, loose fasteners and salvage chips.
-            Group=Vectra::EquipBench;
-            constexpr double FastenersY = 518., SalvageY = 539.;
+            using InteriorJoinery::FSurface;
+            FSurface Shell,Feet,NickelParts,Sockets,Gold,Insulator,Pad,Liner,Ticket,Marking;
+            constexpr double FastenersY=518.,SalvageY=539.;
+            constexpr double Floor=80.74;
+            const auto Tray=[&](double Y)
+            {
+                struct FEdge { double X,Y,Z,R; };
+                constexpr FEdge Section[]={
+                    {8.24,8.8,80.16,1.21},{8.47,8.98,80.21,1.32},{8.57,9.05,80.38,1.38},
+                    {8.82,9.32,83.39,1.48},{8.88,9.39,83.53,1.53},{9.,9.5,83.61,1.59},
+                    {9.02,9.52,83.81,1.61},{8.94,9.44,83.91,1.54},{8.56,9.06,83.91,1.29},
+                    {8.45,8.95,83.80,1.22},{8.39,8.89,83.55,1.18},{8.13,8.61,81.18,1.07},
+                    {8.03,8.51,80.95,.97},{7.77,8.25,80.78,.71},{7.45,7.93,Floor,.47}};
+                constexpr int32 N=9;
+                for(int32 I=0;I<int32(UE_ARRAY_COUNT(Section));++I)
+                {
+                    const auto& P=Section[I];
+                    const auto& A=Section[FMath::Max(0,I-1)];
+                    const auto& B=Section[FMath::Min(int32(UE_ARRAY_COUNT(Section))-1,I+1)];
+                    for(int32 J=0;J<=4*N;++J)
+                    {
+                        const int32 Q=J%(4*N)/N;
+                        const double Angle=(Q+double(J%N)/(N-1))*.5*UE_DOUBLE_PI;
+                        const FVector Out(FMath::Cos(Angle),FMath::Sin(Angle),0);
+                        const FVector Pos(-3.+(Q==0||Q==3 ? 1.:-1.)*(P.X-P.R),
+                            Y+(Q<2 ? 1.:-1.)*(P.Y-P.R),P.Z);
+                        const FVector Normal=(Out*(B.Z-A.Z)-FVector::UpVector*(B.X-A.X)).GetSafeNormal();
+                        Shell.Vertex(Pos+Out*P.R,Normal,{-Out.Y,Out.X,0},J,4*N,I);
+                    }
+                }
+                Shell.Housing({-3,Y,80.45},{16.61,17.65,.54},1.08);
+                Feet.Housing({-3,Y,80.11},{16.45,17.46,.16},1.24);
+                Feet.Housing({-3,Y,80.678},{15.70,16.68,.124},.81);
+                Shell.Housing({-3,Y,82.03},{16.48,.36,2.67},.17);
+                for(double S:{-1.,1.})
+                {
+                    Shell.Housing({-3+8.14*S,Y,82.05},{.57,.84,2.77},.23);
+                    Shell.Housing({-3+8.53*S,Y,83.46},{.76,3.34,.57},.32);
+                }
+                // Recessed front badge with a small colour key and moulded ribs.
+                Feet.Housing({-11.84,Y,82.24},{.32,10.2,2.04},.14);
+                Ticket.Housing({-12.015,Y,82.24},{.064,9.52,1.60},.03);
+                for(int Sign : {-1,1})for(int I=0;I<3;++I)
+                    Shell.Housing({-11.67,Y+Sign*(5.82+.46*I),82.12},{.38,.17,2.68},.08);
+            };
+            Tray(FastenersY); Tray(SalvageY);
+
+            // Lathed screw heads, rolled threads, recessed cross drives and
+            // captive return springs. Shafts lie along the storage channels.
+            for(int I=0;I<12;++I)
+            {
+                const bool Spring=I>=6;
+                const double Radius=Spring?.43:.36;
+                const FVector End(-9.1+(I%6)*1.91,FastenersY-7.05+(I/6)*3.5,Floor+Radius);
+                const FRotator Lay(0.,(I%4)*3.5-4.,90.);
+                const int32 N0=NickelParts.Points.Num(), S0=Sockets.Points.Num();
+                auto& Alloy=Spring ? Sockets : NickelParts;
+                Alloy.Revolve({},{{0.,0.},{.11,.02},{.159,.10},{.159,1.65},{Radius-.04,1.67},
+                    {Radius,1.72},{Radius,1.91},{Radius-.065,2.01},{.13,2.06},{.09,2.02},{0.,2.02}},14);
+                TArray<FVector> Coil;
+                for(int J=0;J<=60;++J)
+                {
+                    const double A=2.*UE_DOUBLE_PI*J/10.;
+                    const double R=Spring?.266:.16;
+                    Coil.Emplace(R*FMath::Cos(A),R*FMath::Sin(A),.18+J*.023);
+                }
+                NickelParts.Tube(Coil,Spring?.046:.024,FVector::UpVector,5);
+                for(double S : {0.,90.})
+                {
+                    const int32 First=Sockets.Points.Num();
+                    Sockets.Housing({0,0,2.06},{.39,.085,.021},.035);
+                    Sockets.Pose(First,{},{0.,S,0.});
+                }
+                NickelParts.Pose(N0,End,Lay); Sockets.Pose(S0,End,Lay);
+            }
+            for(int I=0;I<4;++I)
+            {
+                const FVector P(2.25+(I%2)*1.62,FastenersY-6.+(I/2)*3.,Floor);
+                Gold.Revolve(P,{{0.,0.},{.42,0.},{.5,.07},{.5,1.30},{.43,1.37},{.21,1.37},{.16,1.28},{.16,1.04}},6);
+                Sockets.Revolve(P,{{0.,1.14},{.17,1.14}},10);
+            }
+            // Protective liner with separated precut pad strips.
+            for(int I=0;I<3;++I)
+            {
+                int32 K=Pad.Points.Num();
+                Pad.Housing({},{8.5,6.,.18},.12);
+                Pad.Pose(K,{-4.75+.13*I,FastenersY+4.12,Floor+.09+.18*I},{0.,-6.+I*3.,0.});
+            }
+            for(int I=-1;I<=1;++I)
+                Marking.Housing({-4.49+I*2.09,FastenersY+4.12,Floor+.55},{.049,5.89,.02},.02);
+            Liner.Housing({-1.2,FastenersY+6.56,Floor+.57},{1.28,1.04,.06},.22);
+            for(int I=0;I<3;++I)
+                Pad.Housing({1.44+I*1.01,FastenersY+4.18,Floor+.15},{.89,6.08,.3},.085);
+
+            // Rolled aluminium cans with a crimped neck, scored vent,
+            // insulating sleeve, polarity stripe and paired tinned leads.
+            for(int I=0;I<6;++I)
+            {
+                const bool Flat=I>=4;
+                const FVector Base(Flat?-1.13:-8.45+(I%2)*3.2,SalvageY-6.1+(I%2)*3.12,Floor+(Flat?.84:0.));
+                const FVector Where=Flat?Base:FVector(-8.45+(I/2)*3.2,Base.Y,Floor);
+                const FRotator Pose=Flat?FRotator(-90.,I==4?-5.:7.,0.):FRotator(0.,28.*I,0.);
+                const int32 N0=NickelParts.Points.Num(),S0=Sockets.Points.Num(),I0=Insulator.Points.Num(),M0=Marking.Points.Num();
+                Sockets.Revolve({},{{0.,0.},{.69,0.},{.74,.09},{.73,.24}},24);
+                NickelParts.Revolve({},{{.71,.09},{.8,.12},{.82,.19},{.73,.28},{.74,.39},{.82,.47},
+                    {.82,2.27},{.81,2.32},{.73,2.37},{.66,2.33},{.59,2.305},{0.,2.305}},28);
+                Insulator.Revolve({},{{.81,.47},{.842,.52},{.842,2.22},{.81,2.28},{.74,2.30}},28);
+                for(int J=0;J<3;++J)
+                {
+                    const int32 T=Sockets.Points.Num();
+                    Sockets.Housing({.26,0.,2.317},{.533,.037,.019},.015);
+                    Sockets.Pose(T,{},{0.,120.*J,0.});
+                    Marking.Housing({-.842,0.,.85+J*.5},{.02,.28,.062},.009);
+                }
+                if(Flat)for(int Sign:{-1,1})
+                    NickelParts.Tube({{.28*Sign,0.,.035},{.28*Sign,0.,-.57},{.41*Sign,0.,-1.45+Sign*.18}},.046,FVector::RightVector,7);
+                NickelParts.Pose(N0,Where,Pose);Sockets.Pose(S0,Where,Pose);
+                Insulator.Pose(I0,Where,Pose);Marking.Pose(M0,Where,Pose);
+            }
+            // A cut strip of carrier tape plus a few offcuts of copper shim.
+            Sockets.Housing({-5.9,SalvageY+4.08,Floor+.095},{8.18,5.65,.19},.27);
+            for(int I=0;I<5;++I)
+            {
+                const double X=-8.99+I*1.52;
+                Feet.Housing({X,SalvageY+3.04,Floor+.58},{1.19,1.28,.81},.12);
+                NickelParts.Housing({X,SalvageY+5.46,Floor+.27},{.49,1.10,.19},.05);
+                Gold.Housing({X,SalvageY+5.46,Floor+.31},{.50,.69,.20},.06);
+            }
+            for(int I=0;I<3;++I){
+                int32 First=Gold.Points.Num();
+                Gold.Housing({},{3.48,4.35,.11},.19);
+                Gold.Pose(First,{1.58,SalvageY+4.31,Floor+.055+.11*I},{0.,-9.+I*7.,0.});
+            }
+            const auto Install=[&](const FSurface& S,FBatch* M,bool Cast=true){
+                S.Install(Owner,M->GetMaterial(0),Cast,GearTag[Vectra::EquipBench]);
+            };
+            Install(Shell,Finish({.025f,.084f,.093f},{.Roughness=.43f,.Detail=.73f,.MinRoughness=.23f,.DetailTier=1.f}));
+            Install(Feet,Ink);Install(Sockets,Steel,false);Install(NickelParts,Nickel);
+            Install(Insulator,Finish({.021f,.059f,.15f},{.Roughness=.29f,.Detail=.23f,.Metallic=.22f}));
+            Install(Gold,Finish({.68f,.39f,.126f},{.Roughness=.29f,.Detail=.27f,.Metallic=.91f}));
+            Install(Pad,Finish({.161f,.395f,.58f},{.Roughness=.68f,.Detail=.6f}));
+            Install(Liner,Linen,false);Install(Marking,Putty,false);
+            KitchenGeometry::FBuilder Maker{Owner,Paint,nullptr};
+            auto* Badge=Maker.Skin(Owner->GetRootComponent(),Linen->GetMaterial(0),Ticket);
+            Badge->ComponentTags.Add(GearTag[Vectra::EquipBench]);
             for(double Y : {FastenersY,SalvageY})
             {
-                Part(Slate,{-3,Y,80.52},{18,19,1});
-                for(double Sign : {-1.,1.})
+                auto* Label=NewObject<UTextRenderComponent>(Owner);
+                Label->SetMobility(EComponentMobility::Movable);
+                Label->SetupAttachment(Badge);
+                Label->SetRelativeLocationAndRotation(FVector(-12.055,Y,82.25),FRotator(0.,180.,0.));
+                Label->SetHorizontalAlignment(EHTA_Center);
+                Label->SetVerticalAlignment(EVRTA_TextCenter);
+                Label->SetCanEverAffectNavigation(false);
+                Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Label->SetCastShadow(false);
+                Label->SetWorldSize(.9f);
+                Label->SetTextRenderColor(FColor(19,27,31));
+                Label->SetText(FText::FromString(Y==FastenersY ? TEXT("M3  /  PADS") : TEXT("CAPS  /  SMD")));
+                Label->RegisterComponent();
+            }
+        }
+        // Use the same Blender exports as the pickup and screw animation.
+        // Bake each rest pose into the vertices. Applying a layout replaces
+        // the component transform, so it must not contain the tool's pose.
+        void RestTool(int32 Kind,int32 Item,FVector Tip,FVector Axis,double Scale,bool Spare=false)
+        {
+            const FTransform Pose(FQuat::FindBetweenNormals(FVector::UpVector,Axis.GetSafeNormal()),Tip,FVector(Scale));
+            VectraHardware::FHardware Hardware{Paint};
+            const int32 Sections=BenchToolMeshes::Sections(Kind);
+            for(int32 I=0;I<Sections;++I)
+            {
+                VectraHardware::FMetalwork Shape;
+                FLinearColor Tint=FLinearColor::White;
+                float Roughness=.5f,Metallic=0.f;
+                BenchToolMeshes::Append(Shape,Kind,I,Pose,Tint,Roughness,Metallic);
+                if(Spare && Kind==4 && I==3) Tint=FLinearColor(.046f,.072f,.087f);
+                auto* M=Hardware.Finish(Owner->GetRootComponent(),Shape,Tint,Roughness,Metallic,true);
+                M->SetLightingChannels(true,true,false);
+                M->ComponentTags.Add(GearTag[Item]);
+                if(!Spare) M->ComponentTags.Add(RestTag);
+                if(Kind==4 && !Spare) M->ComponentTags.Add(DriverTag);
+            }
+        }
+
+        void Tools()
+        {
+            SortingTrays();
+            for(int I=0;I<2;++I)
+            {
+                const FVector Axis=FRotator(0,81.+I*17.,0.).Vector();
+                const FVector End(-32.+I*6.,510.+I*16.,81.34);
+                RestTool(4,Vectra::EquipDriver,End+Axis*17.7,-Axis,1.,I==1);
+            }
+        }
+
+        void CompoundStand()
+        {
+            // An injection-moulded cradle with two U-shaped reliefs and
+            // rubber feet. The centre line matches the 13 mm barrel.
+            const auto Tag=GearTag[Vectra::EquipPaste];
+            InteriorJoinery::FSurface Stand,Insert;
+            Stand.Housing({10.,515.8,80.41},{4.36,10.6,.51},.64);
+            Insert.Housing({10.,515.8,80.12},{3.97,10.12,.14},.55);
+            Insert.Housing({10.,515.8,80.68},{3.8,10.0,.052},.48);
+            for(double Y:{514.,516.72})
+            {
+                Stand.Housing({10.,Y,80.9},{3.66,.82,.48},.39);
+                TArray<FVector> Arc;
+                for(int J=0;J<=18;++J)
                 {
-                    Part(Enamel,{-3+8.5*Sign,Y,82.2},{1,19,4.15});
-                    Part(Enamel,{-3,Y+9*Sign,82},{16,1,3.75});
+                    const double A=UE_DOUBLE_PI*J/18.;
+                    Arc.Emplace(10.+.85*FMath::Cos(A),Y,81.92-.85*FMath::Sin(A));
                 }
-                Part(Enamel,{-3,Y,82},{16,.6,3.7});
-                Part(Tape,{-12.15,Y,82},{.35,9,1.8});
+                Stand.Tube(Arc,.197,FVector::RightVector,10);
+                for(double S:{-1.,1.}) Stand.Housing({10.+S*1.09,Y,81.49},{.49,.81,1.23},.21);
             }
-            // Detailed spare hardware inside the turquoise organizer bins:
-            // Bin 1 (FastenersY front): sorted screw assortment (chrome Phillips, black-oxide spring screws, brass standoffs).
-            UStaticMesh* RoundMesh = Hub->GetStaticMesh();
-            auto* BrassOrg = Finish({.78f,.58f,.18f},{.Roughness=.24f,.Detail=.14f,.Metallic=.92f});
-            auto* BrassRound = Finish({.78f,.58f,.18f},{.Roughness=.24f,.Detail=.14f,.Metallic=.92f},RoundMesh);
-            auto* NickelRound = Finish({.64f,.68f,.72f},{.Roughness=.20f,.Detail=.16f,.Metallic=1.f},RoundMesh);
-            auto* PadSheetBlue = Finish({.24f,.56f,.86f},{.Roughness=.58f,.Detail=.25f});
-            auto* PadSheetPink = Finish({.78f,.44f,.54f},{.Roughness=.58f,.Detail=.25f});
-            auto* CapBlue = Finish({.12f,.36f,.78f},{.Roughness=.26f,.Detail=.12f,.Metallic=.22f});
-            auto* CapBlueRound = Finish({.12f,.36f,.78f},{.Roughness=.26f,.Detail=.12f,.Metallic=.22f},RoundMesh);
-            auto* LinerFilm = Finish({.84f,.92f,.96f},{.Roughness=.14f,.Detail=.08f,.Metallic=.08f});
+            Stand.Install(Owner,Steel->GetMaterial(0),true,Tag);
+            Insert.Install(Owner,Ink->GetMaterial(0),false,Tag);
+            // Clean applicators beside the cradle, clear of the latch.
+            for(int I=0;I<2;++I)
+                RestTool(7,Vectra::EquipPaste,{13.1+I*1.06,511.2+I*.52,80.43},FVector::RightVector,1.,true);
+            RestTool(3,Vectra::EquipPaste,{10.,511.63,81.92},FVector::RightVector,1.);
+        }
 
-            // Row A: 6 gleaming chrome M2.5 Phillips-head screws lying neatly sorted
-            for(int I=0; I<6; ++I)
+        void IronStation()
+        {
+            using InteriorJoinery::FSurface;
+            const auto Tag=GearTag[Vectra::EquipIron];
+            FSurface Base,Tray,Coil,SteelTip,BlackGrip,Stripe,Wire,Sponge;
+            Base.Housing({-16.,529.,80.21},{5.98,16.7,.32},.72);
+            Tray.Housing({-16.,529.,80.64},{6.36,17.1,.65},.84);
+            Base.Housing({-16.,529.,81.01},{5.92,16.5,.14},.57);
+            Tray.Housing({-16.,524.05,81.13},{4.97,5.9,.28},.64);
+            Sponge.Housing({-16.,524.05,81.41},{4.44,5.34,.48},.54);
+            Base.Housing({-16.,524.05,81.654},{.25,3.88,.02},.12);
+            for(double Sign:{-1.,1.})
             {
-                const double X = -9.6 + (I%3)*1.85;
-                const double Y = FastenersY - 6.8 + (I/3)*3.2;
-                Rod(NickelRound,{X,Y-1.0,81.32},{X,Y+0.65,81.32},.38);
-                Rod(NickelRound,{X,Y+0.65,81.32},{X,Y+1.0,81.32},.86);
-                Part(Ink,{X,Y+1.01,81.32},{.46,.05,.12});
-                Part(Ink,{X,Y+1.01,81.32},{.12,.05,.46});
+                Base.Housing({-16.+Sign*2.05,531.94,81.36},{.95,7.54,.63},.38);
+                for(double Y:{529.,534.96})
+                    SteelTip.Revolve({-16.+Sign*2.05,Y,81.68},{{.245,0.},{.25,.045},{.19,.11},{0.,.11}},12);
             }
-            // Row B: 6 dark black-oxide GPU spring-loaded captive screws
-            for(int I=0; I<6; ++I)
+            // Both basis vectors must be orthogonal to the iron axis. A
+            // second vector parallel to X collapses a coil into a zigzag.
+            const FVector Axis=FVector(0.,.85,.527).GetSafeNormal();
+            const FVector Side=FVector::ForwardVector, Perp=Axis^Side;
+            const FVector Origin(-16.,528.18,82.47);
+            TArray<FVector> Path;
+            for(int I=0;I<=144;++I)
             {
-                const double X = -3.4 + (I%3)*1.85;
-                const double Y = FastenersY - 6.8 + (I/3)*3.2;
-                Rod(Hub,{X,Y-1.05,81.34},{X,Y+0.55,81.34},.36);
-                Rod(NickelRound,{X,Y-0.35,81.34},{X,Y+0.35,81.34},.62);
-                Rod(Black,{X,Y+0.55,81.34},{X,Y+0.98,81.34},.94);
+                const double T=I/144.,A=12.*UE_DOUBLE_PI*T;
+                const double Radius=.71+T*.79;
+                Path.Add(Origin+Axis*(7.23*T)+(Side*FMath::Cos(A)+Perp*FMath::Sin(A))*Radius);
             }
-            // Row C: 4 hexagonal brass PCB standoffs standing neatly upright
-            for(int I=0; I<4; ++I)
-            {
-                const double X = 2.0 + (I%2)*1.85;
-                const double Y = FastenersY - 6.2 + (I/2)*3.0;
-                Part(BrassOrg,{X,Y,81.85},{.88,.88,1.55},{0,0,30});
-                Rod(BrassRound,{X,Y,82.62},{X,Y,83.22},.42);
-            }
-
-            // Bin 2 (FastenersY rear): fanned stack of sky-blue & pink silicone thermal pad sheets with peel liner
-            for(int S=0; S<3; ++S)
-            {
-                const double Yaw = -4.0 + S*4.5;
-                const double Z = 81.18 + S*0.28;
-                Part(PadSheetBlue,{-4.8+S*0.22,FastenersY+4.3-S*0.12,Z},{8.6,6.2,.22},{0,0,Yaw});
-            }
-            // Pre-scored thermal pad grid lines + translucent peel-liner tab on top sheet
-            for(int G=-1; G<=1; ++G)
-                Part(Slate,{-4.4+G*2.2,FastenersY+4.1,81.87},{.07,5.8,.03},{0,0,5.0});
-            Part(LinerFilm,{-1.6,FastenersY+5.5,81.94},{2.8,2.2,.05},{0,8,14});
-            // High-conductivity pink VRM thermal pad strip beside the blue sheets
-            Part(PadSheetPink,{2.6,FastenersY+4.3,81.22},{3.2,6.4,.28},{0,0,-3});
-            Part(LinerFilm,{2.6,FastenersY+4.3,81.38},{2.9,6.0,.04},{0,0,-3});
-
-            // Bin 3 (SalvageY front): detailed spare radial aluminum solid-polymer capacitors
-            for(int I=0; I<4; ++I)
-            {
-                const double X = -8.4 + (I%2)*3.4;
-                const double Y = SalvageY - 6.3 + (I/2)*3.4;
-                Rod(Black,{X,Y,81.04},{X,Y,81.26},1.72);
-                Rod(NickelRound,{X,Y,81.26},{X,Y,83.48},1.82);
-                Part(CapBlue,{X-.48,Y,83.50},{.72,1.28,.06});
-                Part(Ink,{X+.18,Y,83.51},{.88,.08,.04});
-                Part(Ink,{X+.18,Y,83.51},{.08,.88,.04});
-            }
-            // Two spare capacitors lying horizontally with visible twin silver wire leads
-            for(int I=0; I<2; ++I)
-            {
-                const double Y = SalvageY - 6.1 + I*3.2;
-                Rod(NickelRound,{-1.2,Y,81.88},{1.1,Y,81.88},1.76);
-                Rod(CapBlueRound,{0.35,Y,81.88},{1.02,Y,81.88},1.80);
-                Rod(Black,{-1.45,Y,81.88},{-1.18,Y,81.88},1.64);
-                Rod(Hub,{-1.45,Y-0.34,81.88},{-3.05,Y-0.34,81.88},.16);
-                Rod(Hub,{-1.45,Y+0.34,81.88},{-2.85,Y+0.34,81.88},.16);
-            }
-
-            // Bin 4 (SalvageY rear): spare SMD power inductors, ceramic MLCC caps & thin brushed-copper GPU shims
-            Part(Slate,{-6.2,SalvageY+4.3,81.14},{7.6,6.4,.22});
-            for(int I=0; I<4; ++I)
-            {
-                const double X = -8.8 + I*1.75;
-                Part(Ink,{X,SalvageY+2.7,81.62},{1.25,1.25,.76});
-                Part(Nickel,{X,SalvageY+2.05,81.46},{1.10,.14,.42});
-                Part(Nickel,{X,SalvageY+3.35,81.46},{1.10,.14,.42});
-            }
-            for(int I=0; I<6; ++I)
-            {
-                const double X = -9.1 + I*1.16;
-                Part(Copper,{X,SalvageY+5.5,81.42},{.72,.44,.34});
-                Part(Nickel,{X-.32,SalvageY+5.5,81.42},{.14,.45,.36});
-                Part(Nickel,{X+.32,SalvageY+5.5,81.42},{.14,.45,.36});
-            }
-            // Thin stacked brushed-copper thermal shims
-            Part(Copper,{1.6,SalvageY+4.1,81.16},{4.2,4.2,.24},{0,0,6});
-            Part(Copper,{1.9,SalvageY+4.4,81.42},{3.8,3.8,.22},{0,0,-8});
-            // Both drivers belong to the same movable set. Only the first
-            // leaves its rest to appear in the player's hand during use.
-            Group=Vectra::EquipDriver;
-            auto* GripFinish = Finish({.66f,.115f,.039f},{.Roughness=.49f,.Detail=.28f},Handle->GetStaticMesh());
-            auto* ShaftFinish = Finish({.57f,.60f,.63f},{.Roughness=.46f,.Metallic=1.f},Hub->GetStaticMesh());
-            for(int I=0; I<2; ++I)
-            {
-                const FVector Grip(-32.+6*I,510+I*16.,81.6);
-                const FVector Axis = FRotator(0,81.+I*17,0).Vector();
-                Rod(I ? Black : GripFinish,Grip,Grip+Axis*9,I ? 3.2 : 2.4);
-                Rod(I ? Hub : ShaftFinish,Grip+Axis*9,Grip+Axis*17,.57);
-                Rod(I ? Black : ShaftFinish,Grip+Axis*17,Grip+Axis*18,.32);
-            }
-            // Only the populated batches travel with the bay. Leave the two
-            // empty material templates out of the driver's visibility query.
-            ItemBatches[Group].FindChecked(GripFinish)->ComponentTags.Add(DriverTag);
-            ItemBatches[Group].FindChecked(ShaftFinish)->ComponentTags.Add(DriverTag);
+            Coil.Tube(Path,.134,Axis,8);
+            for(double Sign:{-1.,1.})
+                Coil.Tube({{-16.+Sign*2.,534.2,81.65},{-16.+Sign*2.,534.3,84.65},
+                    {-16.+Sign*1.78,534.29,85.81},Origin+Axis*7.23+Side*(Sign*1.49)},.17,Perp,10);
+            Tray.Housing({-16.,528.66,81.57},{3.,1.66,.95},.40);
+            // Spin a stepped nickel ferrule, insulated handle and flexible
+            // strain relief around the actual axis of the wire stand.
+            const FVector Tip=Origin+Axis*.12;
+            const FRotator Aim=FRotator(Axis.Rotation().Pitch-90.,90.,0.);
+            const int32 ToolStart=SteelTip.Points.Num();
+            SteelTip.Revolve({},{{0.,0.},{.075,.28},{.184,1.06},{.18,1.46},{.30,1.53},
+                {.32,2.78},{.37,2.86},{.37,6.92},{.51,7.06},{.53,7.53},{.47,7.65}},24);
+            SteelTip.Pose(ToolStart,Tip,Aim);
+            for(int K=0;K<4;++K) BlackGrip.Ring({0.,0.,3.52+K*.75},.365,.046,20);
+            BlackGrip.Revolve({},{{.45,7.55},{.59,7.65},{.8,8.09},{1.08,8.22},{1.09,8.53},
+                {.89,8.74},{.84,9.07},{.84,13.02},{.89,13.31},{.88,15.88},{.71,16.38},{.42,16.56},
+                {.32,17.84},{.21,18.05}},32);
+            for(int K=0;K<11;++K) BlackGrip.Ring({0.,0.,9.16+K*.324},.842,.047,24);
+            for(int K=0;K<5;++K) BlackGrip.Ring({0.,0.,16.69+K*.243},.405-K*.019,.054,20);
+            Stripe.Revolve({},{{.87,13.34},{.909,13.41},{.91,14.39},{.878,14.46}},32);
+            Stripe.Ring({0.,0.,8.28},1.06,.05,28);
+            BlackGrip.Pose(0,Tip,Aim); Stripe.Pose(0,Tip,Aim);
+            const FVector End=Tip+Axis*17.96;
+            Wire.Lead(End,End+Axis*6.,{-9.,551.,82.},{-6.,551.,80.33},.24,FVector::ForwardVector);
+            Wire.Lead({-6.,551.,80.33},{4.,552.,80.33},{29.,552.,80.32},{39.4,551.2,80.32},.24,FVector::UpVector);
+            Wire.Lead({39.4,551.2,80.32},{42.,551.,80.26},{41.,550.,70.},{36.,546.,69.},.24,FVector::RightVector);
+            Base.Install(Owner,Ink->GetMaterial(0),true,Tag);
+            Tray.Install(Owner,Steel->GetMaterial(0),true,Tag);
+            Coil.Install(Owner,Nickel->GetMaterial(0),true,Tag);
+            SteelTip.Install(Owner,Nickel->GetMaterial(0),false,Tag);
+            BlackGrip.Install(Owner,Black->GetMaterial(0),true,Tag);
+            Stripe.Install(Owner,Handle->GetMaterial(0),false,Tag);
+            Wire.Install(Owner,Black->GetMaterial(0),false,Tag);
+            Sponge.Install(Owner,Finish({.48f,.295f,.053f},{.Roughness=.93f,.Detail=1.f,.Cloth=.45f})->GetMaterial(0),false,Tag);
         }
 
         void Bench()
@@ -1507,7 +1712,7 @@ namespace
             Vectra::InstallTimberTop(Owner,Paint,GearTag[0],{.15,460.,78.03},{79.7,190.,4.06},1.9,
                 {.328f,.163f,.083f},.67f,.54f,.37f,true);
             constexpr double MatY = 465.;
-            auto* Rubber = Finish({.022f,.033f,.038f},{.Roughness=.86f,.Detail=1.0f});
+            auto* Rubber = Finish({.019f,.031f,.034f},{.Roughness=.76f,.Detail=1.0f,.MinRoughness=.51f,.DetailTier=1.f});
             Mat.Housing({0.,MatY,80.5},{73.,86.,1.},2.1);
             Mat.Install(Owner,Rubber->GetMaterial(0),true,GearTag[Vectra::EquipMat]);
             // Subtle speckled technical ESD grid etched across the anti-static mat surface.
@@ -1519,31 +1724,37 @@ namespace
                 EsdGrid.Housing({0.,MatY+GY*5.,81.015},{64.,.07,.02},.01);
             EsdGrid.Install(Owner,GridInk->GetMaterial(0),false,GearTag[Vectra::EquipMat]);
 
-            // Grounded brass ESD snap-stud clipped to the far corner + coiled grounding wire.
-            auto* BrassStud = Finish({.76f,.54f,.18f},{.Roughness=.26f,.Detail=.15f,.Metallic=.92f});
-            Group=Vectra::EquipMat;
-            Part(BrassStud,{31.8,MatY-38.5,81.14},{1.65,1.65,.28});
-            Part(Black,{31.8,MatY-38.5,81.34},{1.15,1.15,.26});
-            Part(BrassStud,{31.8,MatY-38.5,81.48},{.46,.46,.10});
-            // Coiled black grounding cord trailing off the back edge of the ESD mat.
-            for(int Coil=0; Coil<11; ++Coil)
+            // Machined stud, moulded button and helical ESD lead. The lead and
+            // the roll belong to the removable mat, never to the bare table.
+            const FName MatTag=GearTag[Vectra::EquipMat];
+            InteriorJoinery::FSurface BrassSnap,Coiled,Collar;
+            const FVector Button(31.8,MatY-38.5,81.04);
+            BrassSnap.Revolve(Button,{{0.,0.},{.94,0.},{.97,.08},{.86,.19},{.63,.21},{.60,.37},{0.,.37}},32);
+            Coiled.Revolve(Button,{{.64,.17},{.7,.22},{.70,.41},{.58,.56},{.24,.58},{.22,.51},{0.,.51}},32);
+            BrassSnap.Revolve(Button,{{.20,.52},{.18,.57},{0.,.57}},16);
+            TArray<FVector> LeadPath={{32.26,426.5,81.38},{33.,426.5,81.52}};
+            for(int I=0;I<=128;++I)
             {
-                const double CX=32.4+Coil*.58;
-                const double CY=MatY-38.5-Coil*.32;
-                Part(Black,{CX,CY,81.25},{.26,1.15,1.15},{0,0,90});
+                const double A=I*UE_DOUBLE_PI/8.;
+                LeadPath.Emplace(33.12+I*.027,426.5+.461*FMath::Sin(A),81.62+.461*FMath::Cos(A));
             }
-            Rod(Black,{38.6,MatY-41.8,81.15},{40.5,MatY-43.0,77.5},.36);
-
-            // Roll of amber Kapton polyimide tape (upper-right mat border, clear of work zone).
-            Group=Vectra::EquipBench;
-            auto* KaptonAmber = Finish({.78f,.44f,.04f},{.Roughness=.28f,.Detail=.12f,.Metallic=.12f});
-            InteriorJoinery::FSurface TapeRoll;
-            TapeRoll.Revolve({28.2,502.5,81.02},{{2.15,0.},{3.35,0.},{3.35,1.85},{2.15,1.85},{2.15,0.}},32);
-            TapeRoll.Install(Owner,KaptonAmber->GetMaterial(0),true,GearTag[Vectra::EquipBench]);
-            InteriorJoinery::FSurface TapeCore;
-            TapeCore.Revolve({28.2,502.5,81.02},{{1.88,0.},{2.16,0.},{2.16,1.86},{1.88,1.86},{1.88,0.}},28);
-            TapeCore.Install(Owner,Kraft->GetMaterial(0),false,GearTag[Vectra::EquipBench]);
-
+            LeadPath.Append({{36.84,426.5,81.74},{37.41,426.5,81.04},{38.14,426.5,80.25},
+                {39.86,426.5,80.24},{40.32,426.5,79.9},{40.46,426.5,78.7},{40.5,426.5,76.6}});
+            Coiled.Tube(LeadPath,.142,FVector(1.,.2,.3).GetSafeNormal(),9);
+            Collar.Housing({40.34,426.5,76.71},{1.38,1.36,1.39},.28);
+            BrassSnap.Install(Owner,Copper->GetMaterial(0),true,MatTag);
+            Coiled.Install(Owner,Ink->GetMaterial(0),true,MatTag);
+            Collar.Install(Owner,Steel->GetMaterial(0),true,MatTag);
+            // Keep the amber roll outside the loaded 44 x 30 cm parts tray.
+            auto* KaptonAmber = Finish({.54f,.196f,.016f},{.Roughness=.23f,.Detail=.18f,.Metallic=.08f});
+            InteriorJoinery::FSurface TapeRoll,TapeCore;
+            const FVector Roll(-26.8,495.3,81.035);
+            TapeRoll.Revolve(Roll,{{2.12,.0},{3.29,0.},{3.35,.05},{3.35,1.77},{3.29,1.83},{2.12,1.83},{2.12,0.}},48);
+            for(double R : {2.31,2.61,2.86,3.11}) TapeRoll.Ring(Roll+FVector(0,0,1.832),R,.016,48);
+            TapeRoll.Housing(Roll+FVector(-3.35,1.46,.901),{.036,2.95,1.78},.017);
+            TapeRoll.Install(Owner,KaptonAmber->GetMaterial(0),true,MatTag);
+            TapeCore.Revolve(Roll,{{1.88,0.},{2.16,0.},{2.16,1.86},{1.88,1.86},{1.88,0.}},48);
+            TapeCore.Install(Owner,Kraft->GetMaterial(0),false,MatTag);
             // A faded centimeter scale on the near lip keeps the area under
             // the PCB, jig and parts tray uninterrupted.
             auto* Scale = Finish({.12f,.155f,.157f},{.Roughness=.82f,.Detail=.5f},nullptr,false);
@@ -1584,63 +1795,40 @@ namespace
             Group=Vectra::EquipBench;
             TaskLamp();
             Tools();
-            // Sleek precision thermal-paste syringe resting cleanly on a molded tool stand
-            // beside the turquoise parts organizer (clear graduated barrel, plunger rod, tapered needle tip).
-            Group=Vectra::EquipPaste;
-            UStaticMesh* CylMesh = Hub->GetStaticMesh();
-            auto* ClearBarrel = Finish({.82f,.91f,.95f},{.Roughness=.08f,.Detail=.04f,.Metallic=.14f},CylMesh);
-            auto* PasteCore   = Finish({.24f,.27f,.30f},{.Roughness=.36f,.Detail=.12f,.Metallic=.16f},CylMesh);
-            auto* LuerAccent  = Finish({.28f,.74f,.10f},{.Roughness=.26f,.Detail=.10f,.Metallic=.24f},CylMesh);
-            auto* NeedleSteel = Finish({.74f,.78f,.82f},{.Roughness=.14f,.Detail=.08f,.Metallic=1.f},CylMesh);
-            auto* StandMat    = Finish({.09f,.11f,.13f},{.Roughness=.46f,.Detail=.24f,.Metallic=.12f});
-
-            // Molded matte-graphite tool stand with twin sculpted U-cradle saddles
-            Part(StandMat,{10.,515.6,80.32},{4.6,13.6,.64});
-            Part(Steel,{10.,515.6,80.66},{3.8,12.8,.08});
-            for(double SaddleY : {511.2, 519.2})
+            CompoundStand();
+            IronStation();
+            // Same vented handpiece on the counter and in the player's hand.
+            // Keep the hose on wood, outside the organizer and the mat lip.
+            RestTool(1,Vectra::EquipHeatGun,{26.,529.,81.92},-FVector::RightVector,1.);
+            InteriorJoinery::FSurface AirHose;
+            const TArray<FVector> HoseCtrl={
+                {26.,517.10,81.92},{26.02,515.45,81.85},{26.75,513.42,81.32},
+                {29.,512.06,80.71},{32.5,512.34,80.52},{36.9,515.1,80.52},
+                {39.2,519.,80.52},{40.37,521.18,80.24},{40.83,522.55,78.86},
+                {40.96,524.,74.28},{40.75,524.7,69.24}
+            };
+            TArray<FVector> SmoothHose;
+            const int32 N=HoseCtrl.Num();
+            for(int32 S=0; S<N-1; ++S)
             {
-                Part(StandMat,{10.,SaddleY,80.86},{3.6,1.4,.52});
-                for(double Side : {-1.,1.})
-                    Part(StandMat,{10.+Side*1.32,SaddleY,81.58},{.92,1.4,1.35});
+                const FVector P0=HoseCtrl[FMath::Max(0,S-1)];
+                const FVector P1=HoseCtrl[S];
+                const FVector P2=HoseCtrl[S+1];
+                const FVector P3=HoseCtrl[FMath::Min(N-1,S+2)];
+                for(int32 Sub=0; Sub<4; ++Sub)
+                {
+                    const double T=double(Sub)/4.;
+                    const double T2=T*T, T3=T2*T;
+                    const FVector Pt=0.5*((2.*P1)+(-P0+P2)*T+(2.*P0-5.*P1+4.*P2-P3)*T2+(-P0+3.*P1-3.*P2+P3)*T3);
+                    SmoothHose.Add(Pt);
+                }
             }
-
-            // Clear graduated syringe barrel + dark thermal compound core + finger flange
-            Rod(ClearBarrel,{10.,510.2,82.12},{10.,519.8,82.12},1.98);
-            Rod(PasteCore,{10.,510.5,82.12},{10.,515.3,82.12},1.62);
-            Rod(Black,{10.,515.3,82.12},{10.,516.2,82.12},1.76);
-            // Finger flange ring at the rear of the barrel
-            Rod(ClearBarrel,{10.,519.65,82.12},{10.,520.05,82.12},3.10);
-            // Crisp black graduation tick marks along the top of the clear barrel
-            for(int T=0; T<9; ++T)
-            {
-                const double TY = 511.2 + T*0.92;
-                const bool Major = (T%4 == 0);
-                Part(Ink,{10.,TY,83.12},{Major ? .96 : .52, .11, .05});
-            }
-            // Sleek plunger rod + circular thumb-rest pad
-            Rod(Hub,{10.,516.2,82.12},{10.,523.8,82.12},.68);
-            Rod(Black,{10.,523.8,82.12},{10.,524.25,82.12},2.08);
-            // Anodized Luer-lock collar + tapered brushed-stainless dispensing needle tip
-            Rod(LuerAccent,{10.,509.2,82.12},{10.,510.2,82.12},1.18);
-            Rod(LuerAccent,{10.,508.8,82.12},{10.,509.2,82.12},.82);
-            Rod(NeedleSteel,{10.,507.5,82.12},{10.,508.8,82.12},.44);
-            Rod(NeedleSteel,{10.,506.4,82.12},{10.,507.5,82.12},.20);
-            Group=Vectra::EquipIron;
-            Part(Steel,{-16.,529.,80.8},{5.,26.,1.6});
-            for (double Y:{522.,535.}) Part(Nickel,{-16.,Y,82.1},{4.,1.2,1.});
-            Rod(Handle,{-16.,540.,84.},{-16.,528.,84.},3.);
-            for(int K=0; K<5; ++K) Rod(Black,{-16.,530.+K*1.7,84.},{-16.,530.5+K*1.7,84.},3.12);
-            Rod(Hub,{-16.,528.,84.},{-16.,519.,84.},1.16);
-            Rod(Hub,{-16.,519.,84.},{-16.,516.3,84.},.4);
-            Group=Vectra::EquipHeatGun;
-            // The grip clears the paste syringe and the fixed tray lip at
-            // zero offset. The nozzle ends just short of the lamp foot.
-            Rod(Black,{26.,510.,83.2},{26.,524.,83.2},6.4);
-            Rod(Handle,{26.,513.,83.2},{26.,521.,83.2},6.54);
-            Rod(Hub,{26.,524.,83.2},{26.,530.,83.2},3.9);
-            Rod(Black,{26.,529.98,83.2},{26.,530.08,83.2},3.15);
-            Rod(Black,{25.,513.,83.2},{14.,516.,85.6},3.8);
-            Part(Enamel,{21.8,515.55,85.7},{2.,2.,1.});
+            SmoothHose.Add(HoseCtrl.Last());
+            AirHose.Tube(SmoothHose,0.44,FVector::UpVector,16);
+            auto* Hose=KitchenGeometry::FBuilder{Owner,Paint,nullptr}.Skin(Owner->GetRootComponent(),Black->GetMaterial(0),AirHose);
+            Hose->SetCastShadow(true);
+            Hose->ComponentTags.Add(GearTag[Vectra::EquipHeatGun]);
+            Hose->ComponentTags.Add(RestTag);
             Group=INDEX_NONE;
         }
 
@@ -1788,7 +1976,10 @@ namespace
             // Soft unswitched moonlight floor so rooms stay readable with wall switches off.
             Light({-196,-18,196},{.48f,.62f,.88f},.52f,420,false,true);
             Light({-211,472,190},{.48f,.62f,.88f},.48f,400,false,true);
-            Light({-81,424,152},{1,.91f,.81f},3.64f,268,true,false,17.f);
+            auto* BenchKey=Light({-81,424,152},{1,.91f,.81f},3.64f,268,true,false,17.f);
+            // Restrict the screen-space contact pass to the existing shadowed key light.
+            BenchKey->ContactShadowLengthInWS=true;
+            BenchKey->ContactShadowLength=3.5f;
             Light(BayPoint(Vectra::Bay::Original.At(Vectra::Bay::TaskLight)),{.72f,.84f,1},1.97f,158)->ComponentTags.Add(TaskLightTag);
             Light(BayPoint(Vectra::Bay::Original.At(Vectra::Bay::TaskFill)),{.87f,.94f,1},1.57f,144)->ComponentTags.Add(TaskFillTag);
         }
@@ -1894,7 +2085,7 @@ void Vectra::SetWorkshopEquipment(AActor* Rig,const FWorkshopEquipment& Gear)
         {
             auto* Mesh=CastChecked<UPrimitiveComponent>(Part);
             // A pose refresh must not put a held driver back on the mat.
-            if(Item==EquipDriver && Mesh->bHiddenInGame && Gear.Has(Item) && Mesh->ComponentHasTag(DriverTag))
+            if(Item==EquipDriver && Mesh->bHiddenInGame && Gear.Has(Item) && Mesh->ComponentHasTag(DriverTag) && !Rig->ActorHasTag(DockTag))
                 Mesh->SetVisibility(true);
             Mesh->SetHiddenInGame(!Gear.Has(Item));
         }
@@ -1988,11 +2179,22 @@ void Vectra::SetPatioDoor(AActor* Rig, float Fraction)
             Panel->SetRelativeLocation(FVector(0,-108.*FMath::Clamp(Fraction,0.f,1.f),0));
 }
 
+// Switch between the stowed tool and its live counterpart only on view
+// transitions. An equipment purchase still controls HiddenInGame separately.
+void Vectra::UseToolDocks(AActor* Rig, bool Active)
+{
+    if(!Rig || Rig->ActorHasTag(DockTag)==Active) return;
+    if(Active) Rig->Tags.Add(DockTag);
+    else Rig->Tags.Remove(DockTag);
+    for(auto* Part:Rig->GetComponentsByTag(UPrimitiveComponent::StaticClass(),RestTag))
+        CastChecked<UPrimitiveComponent>(Part)->SetVisibility(!Active);
+}
+
 void Vectra::SetDriverAtRest(AActor* Rig, bool AtRest)
 {
-    if (Rig)
-        for (UActorComponent* Part : Rig->GetComponentsByTag(UInstancedStaticMeshComponent::StaticClass(),DriverTag))
-            CastChecked<UInstancedStaticMeshComponent>(Part)->SetVisibility(AtRest);
+    if (Rig && !Rig->ActorHasTag(DockTag))
+        for (UActorComponent* Part : Rig->GetComponentsByTag(UPrimitiveComponent::StaticClass(),DriverTag))
+            CastChecked<UPrimitiveComponent>(Part)->SetVisibility(AtRest);
 }
 
 void Vectra::SetLabWindow(AActor* Rig, float Fraction)

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GPUHardware.h"
+#include "ESDTray.h"
 #include "PartsCatalog.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -40,13 +41,79 @@ namespace
         return FName(TEXT("TrayComponent"),Index+1);
     }
 
+    const FName TrayCoolerTag(TEXT("SupplierCooler"));
+
+    // All four loose copies share the same die. Keep the original organizer
+    // rails and captive screws fixed, including the same slot visibility tag.
+    struct FTrayCooler
+    {
+        VectraHardware::FMetalwork Blades,Accent,Print,Dark,Metal;
+
+        explicit FTrayCooler(int32 Layout)
+        {
+            const bool Triple=Layout==3;
+            const double Factor=Triple ? .76 : .88;
+            for(int32 I=0;I<Layout;++I)
+            {
+                const double Y=Triple ? (I-1)*9.15 : (I ? 7.02 : -7.02);
+                const FVector Center(0.,Y,0.);
+                const int32 First=Blades.Points.Num();
+                Blades.Rotor();
+                for(int32 J=First;J<Blades.Points.Num();++J)
+                    Blades.Points[J]=Blades.Points[J]*Factor+FVector(0.,Y,.92);
+                const double Radius=5.30*Factor;
+                // Bridge the blade housing to the two carrier rails, including
+                // the narrower rotor diameter of the three-fan assembly.
+                Metal.Block({0.,Y,.39},{9.55,.64,.65});
+                Metal.Revolve(Center,{{Radius,.03},{Radius,.87},{Radius-.14,.91}},48);
+                Dark.PadFace(Center+FVector(0.,0.,.91),Radius-.14,48);
+                Metal.Revolve(Center,{{1.45*Factor,.87},{1.70*Factor,1.75},{1.46*Factor,1.86}},32);
+                Dark.Revolve(Center,{{1.46*Factor,1.86},{1.40*Factor,1.985}},32);
+                Dark.PadFace(Center+FVector(0.,0.,1.985),1.40*Factor,32);
+                const int32 L=Accent.Points.Num(),W=Print.Points.Num(),K=Dark.Points.Num();
+                VectraHardware::FHardware::ProcessorPrint(Accent,Print,Dark);
+                const auto OnCap=[Y](VectraHardware::FMetalwork& Shape,int32 Start)
+                {
+                    for(int32 J=Start;J<Shape.Points.Num();++J)
+                        Shape.Points[J]+=FVector(0.,Y,.85);
+                };
+                OnCap(Accent,L);
+                OnCap(Print,W);
+                OnCap(Dark,K);
+            }
+            if(!Triple)
+            {
+                Dark.Block({0,0,.75},{9.49,2.85,1.5});
+                Accent.Block({0,0,1.60},{9.98,.28,.183},-12.);
+            }
+            if(Layout==1)
+            {
+                // Match the open grille on the unpowered end of the assembled case.
+                for(int32 I=-8;I<=8;++I)
+                    Metal.Block({0.,7.02+I*.58,.90},{9.55,.21,.70},6.);
+            }
+        }
+
+        void Write(UProceduralMeshComponent* Mesh) const
+        {
+            const VectraHardware::FMetalwork* Sections[]={&Blades,&Accent,&Print,&Dark,&Metal};
+            for(int32 I=0;I<5;++I)
+            {
+                const auto& Shape=*Sections[I];
+                Mesh->CreateMeshSection(I,Shape.Points,Shape.Indices,Shape.Normals,Shape.UV,
+                    TArray<FColor>(),Shape.Tangents,false);
+            }
+        }
+    };
+
     // Each visibility state gets independent geometry. Finishes are shared.
     struct FDeliveryBuilder
     {
-        enum ETone { Card, Tape, Paper, Steel, Ink, Alloy, Green, Gold, Lime, Copper, Foil, Blue, Oak, Fin, Impeller, Count };
+        enum ETone { Card, Tape, Paper, Steel, Ink, Alloy, Green, Gold, Lime, Copper, Foil, Blue, Oak, Fin, Impeller, EsdFoam, Blister, Cavity, EsdRim, Case, Stripe, Count };
         UMaterialInstanceDynamic* Finish[Count]{};
         UInstancedStaticMeshComponent* Parts[2][Count]{};
-        VectraHardware::FMetalwork FanPair;
+        FTrayCooler DefaultCooler{2};
+        Vectra::ESD::FInsert OrganizerMesh,CassetteMesh;
         UProceduralMeshComponent* PendingFans = nullptr;
         UStaticMesh* Box;
         UStaticMesh* Round;
@@ -62,7 +129,9 @@ namespace
                 {.084f,.114f,.135f}, {.012f,.017f,.022f}, {.38f,.424f,.46f},
                 {.022f,.127f,.089f}, {.73f,.353f,.091f}, {.56f,.91f,.017f},
                 {.63f,.219f,.065f}, {.165f,.244f,.284f}, {.059f,.31f,.44f}, {.245f,.125f,.06f},
-                {.119f,.133f,.148f}, {.046f,.055f,.067f}
+                {.119f,.133f,.148f}, {.046f,.055f,.067f},
+                {.030f,.034f,.040f}, {.054f,.060f,.068f}, {.019f,.022f,.027f}, {.098f,.108f,.122f},
+                {.035f,.044f,.053f}, {.56f,.91f,.017f}
             };
             for(int I=0; I<Count; ++I)
             {
@@ -80,6 +149,19 @@ namespace
             Finish[Impeller]->SetScalarParameterValue(TEXT("Roughness"),.30f);
             Finish[Impeller]->SetScalarParameterValue(TEXT("Metallic"),.19f);
             Finish[Impeller]->SetScalarParameterValue(TEXT("Detail"),.14f);
+            Finish[EsdFoam]->SetScalarParameterValue(TEXT("Roughness"),.91f);
+            Finish[EsdFoam]->SetScalarParameterValue(TEXT("Metallic"),.04f);
+            Finish[EsdFoam]->SetScalarParameterValue(TEXT("Detail"),.94f);
+            Finish[Blister]->SetScalarParameterValue(TEXT("Roughness"),.63f);
+            Finish[Blister]->SetScalarParameterValue(TEXT("Metallic"),.015f);
+            Finish[Blister]->SetScalarParameterValue(TEXT("Detail"),.49f);
+            Finish[Cavity]->SetScalarParameterValue(TEXT("Roughness"),.94f);
+            Finish[Cavity]->SetScalarParameterValue(TEXT("Metallic"),.02f);
+            Finish[Cavity]->SetScalarParameterValue(TEXT("Detail"),.86f);
+            Finish[EsdRim]->SetVectorParameterValue(TEXT("Color"),FLinearColor(.056f,.127f,.134f));
+            Finish[EsdRim]->SetScalarParameterValue(TEXT("Roughness"),.76f);
+            Finish[EsdRim]->SetScalarParameterValue(TEXT("Metallic"),.01f);
+            Finish[EsdRim]->SetScalarParameterValue(TEXT("Detail"),.38f);
         }
 
         void Put(ETone Tone, FVector P, FVector Size, FRotator Rot = FRotator::ZeroRotator, bool Cylinder = false)
@@ -102,11 +184,12 @@ namespace
 
         void Register(int32 Slot = -1)
         {
-            // Give both rotors exactly the same slot as their frame and hubs.
+            // Give all rotors exactly the same slot as their frame and hubs.
             // The loose moving package and full trays use actor visibility.
             if(PendingFans)
             {
                 if(Slot>=0) PendingFans->ComponentTags.Add(BenchTag(Slot));
+                PendingFans->ComponentTags.Add(TrayCoolerTag);
                 PendingFans->RegisterComponent();
                 PendingFans=nullptr;
             }
@@ -276,35 +359,16 @@ namespace
             }
             else
             {
-                // Molded ESD anti-static parts organizer with rounded corner bumpers,
-                // beveled top rim, and recessed compartment label plates.
-                Put(Steel,{0,0,-3.83},{29.8,43.2,.42});
-                for(double S : {-1.,1.})
-                {
-                    Put(Steel,{S*14.5,0,-.44},{.88,42.2,6.46});
-                    Put(Steel,{0,S*21.18,-.44},{27.6,.90,6.46});
-                    Put(Ink,{S*14.5,0,2.80},{1.02,42.4,.22});
-                    Put(Ink,{0,S*21.18,2.80},{27.8,1.02,.22});
-                    Put(Lime,{S*14.5,0,2.92},{.76,14.2,.12});
-                    Put(Ink,{0,S*21.2,2.92},{7.4,.85,.14});
-                    for(double End : {-1.,1.})
-                    {
-                        // Rounded corner posts + recessed stainless fasteners
-                        Put(Steel,{S*14.35,End*21.02,-.44},{1.35,1.35,6.52},FRotator::ZeroRotator,true);
-                        Put(Alloy,{S*14.35,End*21.02,2.88},{.52,.52,.10},FRotator::ZeroRotator,true);
-                    }
-                }
-                // Recessed front inventory label plate + compartment micro-labels
-                Put(Ink,{-14.97,0,-.27},{.18,17.4,4.8});
-                Put(Paper,{-15.08,0,-.35},{.12,14.2,3.1});
-                for(int I=0; I<15; ++I)
-                    Put(Ink,{-15.17,-5.8+I*.6,-.29},{.08,I%3 ? .2 : .34,2.4});
-                Put(Lime,{-15.18,4.93,-.35},{.10,2.81,2.48});
-                for(double LY : {-15.4, 5.2})
-                    Put(Paper,{-13.8,LY,.82},{1.6,4.2,.08});
+                // One mould shared by the partial unpack, shelf, hands and mat.
+                // The carrier and each part keep their own visibility and origin.
+                if(OrganizerMesh.Body.Points.IsEmpty())
+                    OrganizerMesh.Organizer(Pocket(0),Pocket(1),ChipTrayCenter(),Pocket(10),Pocket(11));
+                OrganizerMesh.Install(Owner,Offset,Shadows,Finish[Blister],Finish[EsdFoam],
+                    Finish[EsdRim],Finish[Alloy],Finish[Paper]);
+                return;
             }
 
-            // Dark cutouts are visible in the foam after each item is removed.
+            // Cardboard shipping insert retains its original deep dark foam cutouts.
             Put(Ink,{-1.83,0,-1.84},{24.31,41.4,4.32});
             Put(Ink,{12.15,-15.47,-1.84},{3.59,10.42,4.32});
             Put(Ink,{12.17,5.28,-3.44},{3.6,30.93,.4});
@@ -406,19 +470,10 @@ namespace
         // the tray, so empty pockets remain when individual chips are fitted.
         void ChipTray()
         {
-            Put(Foil,{0,0,-.19},{14.16,8.93,.23});
-            Put(Ink,{0,0,-.04},{13.82,8.59,.08});
-            for(double S : {-1.,1.})
-            {
-                Put(Steel,{S*6.99,0,.22},{.18,8.93,.59});
-                Put(Steel,{0,S*4.37,.22},{13.81,.19,.59});
-            }
-            Put(Steel,{0,0,.18},{13.81,.22,.38});
-            for(int I=-1; I<=1; ++I)
-                Put(Steel,{3.61*I,0,.18},{.21,8.57,.39});
-            Put(Lime,{7.63,0,.056},{1.18,3.28,.23});
-            for(int I=-1; I<=1; ++I)
-                Put(Ink,{7.69,.49*I,.187},{.61,.13,.05});
+            if(CassetteMesh.Body.Points.IsEmpty())
+                CassetteMesh.Cassette(Pocket(FirstChip)-ChipTrayCenter(),Pocket(LastChip)-ChipTrayCenter());
+            CassetteMesh.Install(Owner,Offset,Shadows,Finish[Steel],Finish[Cavity],Finish[Lime],
+                Finish[Alloy],Finish[Paper]);
         }
 
         void MemoryChip()
@@ -448,18 +503,6 @@ namespace
 
         void Shroud()
         {
-            // Reuse the actual swept blades at the smaller well spacing. Bake
-            // both stationary rotors once and upload one section per carrier.
-            if(FanPair.Points.IsEmpty())
-            {
-                for(double Y : {-7.02,7.02})
-                {
-                    const int32 First=FanPair.Points.Num();
-                    FanPair.Rotor();
-                    for(int32 I=First;I<FanPair.Points.Num();++I)
-                        FanPair.Points[I]=FanPair.Points[I]*.88+FVector(0,Y,.92);
-                }
-            }
             PendingFans=NewObject<UProceduralMeshComponent>(Owner);
             PendingFans->SetupAttachment(Owner->GetRootComponent());
             PendingFans->SetMobility(EComponentMobility::Movable);
@@ -470,26 +513,19 @@ namespace
             PendingFans->SetCastShadow(false);
             PendingFans->SetVisibleInRayTracing(false);
             PendingFans->SetMaterial(0,Finish[Impeller]);
-            FanPair.Write(PendingFans);
+            PendingFans->SetMaterial(1,Finish[Stripe]);
+            PendingFans->SetMaterial(2,Finish[Paper]);
+            PendingFans->SetMaterial(3,Finish[Ink]);
+            PendingFans->SetMaterial(4,Finish[Case]);
+            DefaultCooler.Write(PendingFans);
             for(double S : {-1.,1.})
             {
-                Put(Steel,{S*5.05,0,.774},{.69,29.52,1.52});
-                Put(Steel,{0,S*14.18,.774},{9.42,1.16,1.52});
+                Put(Case,{S*5.05,0,.774},{.69,29.52,1.52});
+                Put(Case,{0,S*14.18,.774},{9.42,1.16,1.52});
                 Put(Alloy,{S*5.05,0,1.60},{.53,29.41,.13});
-                Put(Lime,{0,S*14.2,1.6},{5.9,.44,.14});
+                Put(Stripe,{0,S*14.2,1.6},{5.9,.44,.14});
                 for(double End : {-1.,1.})
                     Put(Ink,{S*4.31,End*14.16,1.578},{.64,.64,.13},FRotator::ZeroRotator,true);
-            }
-            Put(Steel,{0,0,.75},{9.49,2.85,1.5});
-            Put(Lime,{0,0,1.60},{9.98,.28,.183},{0,-12,0});
-            for(double Y : {-7.02,7.02})
-            {
-                Put(Alloy,{0,Y,.47},{9.37,9.37,.88},FRotator::ZeroRotator,true);
-                Put(Ink,{0,Y,.905},{9.10,9.10,.07},FRotator::ZeroRotator,true);
-                Put(Alloy,{0,Y,1.35},{3.12,3.12,.98},FRotator::ZeroRotator,true);
-                Put(Ink,{0,Y,1.91},{2.6,2.6,.15},FRotator::ZeroRotator,true);
-                for(double S : {-1.,1.})
-                    Put(Lime,{S*.25,Y,2.032},{1.14,.17,.10},{0,S*27,0});
             }
         }
 
@@ -517,7 +553,8 @@ namespace
                 if(Bench && I==0) continue;
                 Offset=Pocket(I);
                 Item(I);
-                if(Bench || I==1 || I==5 || I==7 || I==9) Register(I);
+                // Starter orders use only two chips. Keep each pair independently visible in transit.
+                if(Bench || I==1 || I==3 || I==5 || I==7 || I==9) Register(I);
             }
             Offset=FVector::ZeroVector;
             if(!Bench) Register();
@@ -596,7 +633,7 @@ Vectra::FDeliveryProps Vectra::BuildDelivery(AActor* Office, UStaticMesh* Cube, 
                 {
                     Builder.Offset=Pocket(Chip)-ChipTrayCenter();
                     Builder.MemoryChip();
-                    if(Chip==5 || Chip==7 || Chip==9) Builder.Register(Chip);
+                    if(Chip==3 || Chip==5 || Chip==7 || Chip==9) Builder.Register(Chip);
                 }
                 Builder.Offset=FVector::ZeroVector;
             }
@@ -663,12 +700,41 @@ void Vectra::UpdateDeliveryPieces(const FDeliveryPieces& Pieces, bool bOpen, int
     }
 }
 
+void Vectra::MatchDeliveryFinish(AActor* Stock,AActor* ReferenceRig)
+{
+    // Only the loose shroud uses these two shared finishes. Changing an
+    // edition must never repaint the cassette latch or the organizer.
+    if(!Stock || !ReferenceRig) return;
+    auto* Tray=Stock->FindComponentByTag<UProceduralMeshComponent>(TrayCoolerTag);
+    if(!Tray) return;
+    for(const int32 Slot : {1,4})
+    {
+        const FName Tag=Slot==1 ? VectraHardware::StripeTag : VectraHardware::ShellTag;
+        auto* OnCard=ReferenceRig->FindComponentByTag<UProceduralMeshComponent>(Tag);
+        auto* From=OnCard ? Cast<UMaterialInstanceDynamic>(OnCard->GetMaterial(0)) : nullptr;
+        auto* To=Cast<UMaterialInstanceDynamic>(Tray->GetMaterial(Slot));
+        if(From && To) To->CopyMaterialUniformParameters(From);
+    }
+}
+
+void Vectra::UpdateDeliveryCoolers(FDeliveryPieces& Pieces,AActor* Stock,AActor* Carry,AActor* BenchKit,int32 Layout)
+{
+    if(Layout<1 || Layout>3) Layout=2;
+    if(Pieces.CoolerLayout==Layout) return;
+    const FTrayCooler Cooler(Layout);
+    for(AActor* Owner : {Stock,Carry,BenchKit,Pieces.Items[4].Get()})
+        if(Owner)
+            if(auto* Mesh=Owner->FindComponentByTag<UProceduralMeshComponent>(TrayCoolerTag))
+                Cooler.Write(Mesh);
+    Pieces.CoolerLayout=Layout;
+}
+
 void Vectra::UpdateBenchKit(AActor* BenchKit, int32 Fitted, int32 ChipsFitted, int32 PurchasedChips)
 {
     if(!BenchKit) return;
     // Only run on changes to fitted state, never while dragging the board.
     // The shroud's tagged slot includes an instanced frame and a procedural
-    // rotor pair. Fitting, undoing or restoring a save must toggle both.
+    // rotor assembly. Fitting, undoing or restoring a save must toggle both.
     TInlineComponentArray<UPrimitiveComponent*> Components(BenchKit);
     for(auto* Mesh : Components)
     {

@@ -1,10 +1,13 @@
-"""Rebuild VXR1 from the private source cache. Requires NumPy and FFmpeg."""
+"""Offline VXR1 rebuild and EVC1 provenance check. Requires NumPy and FFmpeg."""
 from pathlib import Path
-import csv, hashlib, io, json, re, struct, subprocess, sys
+import argparse, csv, hashlib, io, json, re, runpy, struct, subprocess
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT/'Saved/Audio23'
+# The AGY worktree shares the original private recordings, read-only.
+if not CACHE.exists() and (ROOT.parent/'VectraReal/Saved/Audio23').is_dir():
+    CACHE = ROOT.parent/'VectraReal/Saved/Audio23'
 OUT = ROOT/'Content/WorkshopAudio'
 RATE = 48000
 # key, source number, in, duration, high-pass, speed
@@ -138,8 +141,36 @@ ROOM_USES = {
     'Cloth': '0.21.2 apple B and cat tin contact',
 }
 
+def craft_bank(register):
+    # The original interface edits are archived as PCM in Craft. Verify both
+    # sides against the six independently recorded hashes in playback order.
+    order=('Seat2','Seat3','Seat0','Seat1','Settle2','Settle3')
+    trims={r[0]:r for r in register if r[0].startswith('SE-Craft-')}
+    if set(trims)!={'SE-Craft-'+key for key in order}:
+        raise SystemExit('Missing or unexpected Craft take')
+    data=(OUT/'Craft.pcm').read_bytes()
+    if len(data)!=4+len(order)*14400 or data[:4]!=b'EVC1':
+        raise SystemExit('Invalid Craft header or length')
+    for i,key in enumerate(order):
+        row=trims['SE-Craft-'+key]
+        start=4+i*14400
+        if (len(row)!=14 or row[3]!=key+'.mp3' or row[6]!='150' or not row[8] or
+                sha((ROOT/'Saved/Craft32'/row[3]).read_bytes())!=row[12] or
+                sha(data[start:start+14400])!=row[13]):
+            raise SystemExit('Craft master or edit differs for '+key)
+    return ['SE-Craft','Silicon Envy via ElevenLabs','WorkshopAudio','Craft.pcm','Interface',
+            'PCM16 mono 48 kHz',900,'Starter paid plan, integrated game use only',
+            'SE-Craft rows and Source/Vectra/CraftChime.h','Studio register',
+            'Six trims for three fits, correction, Relay and payment',
+            'EVC1, six 150 ms edits in playback order',sha(data),'']
+
 def main():
-    b=bytearray(struct.pack('<4sII',b'VXR1',RATE,len(TAKES)))
+    parser=argparse.ArgumentParser(description=__doc__)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--check',action='store_true',help='Verify both banks and the register without writing')
+    mode.add_argument('--register-only',action='store_true',help='Update only the register after byte comparison')
+    args=parser.parse_args()
+    b=bytearray(struct.pack('<4sII',b'VXR1',RATE,0))
     rows=[]
     credits=['','Apartment, workshop and outdoors | Rooms.pcm',
              'Edited 48 kHz mono excerpts. Sources and authors follow.',
@@ -160,40 +191,54 @@ def main():
         rows.append(['SE-ROOM-'+k,author,site,raw.name,k,fmt+' to mono 48k PCM16',int(round(d*1000)),rights,
                      url,'Credit supplied in WorkshopAudio/Credits.txt',usage,
                      f'In {t}s, HP {hp} Hz, speed {rate}, edge fades, {db} dBFS RMS',sha(raw.read_bytes()),sha(data)])
+    # Only call the cached renderer. Neither verification nor rebuilding
+    # requests new takes, checks a subscription or needs service credentials.
+    agy=runpy.run_path(str(ROOT/'Tools/GenerateElevenLabsSFX.py'))
+    for k,data,row in agy['render_cached']():
+        if len(k)>15 or any(r[4]==k for r in rows):
+            raise SystemExit('Duplicate or invalid recording name: '+k)
+        b+=struct.pack('<16sI',k.encode('ascii'),len(data)//2)+data
+        seen.add(row[3])
+        rows.append(row)
+    struct.pack_into('<I',b,8,len(rows))
     bank=OUT/'Rooms.pcm'
-    if '--check' in sys.argv:
-        if bank.read_bytes()!=b:raise SystemExit('Rooms bank differs')
-        with (ROOT/'Design/AudioAssets.csv').open(encoding='utf-8-sig',newline='') as f:
-            register=list(csv.reader(f))
-        if any(len(r)!=14 for r in register) or len({r[0] for r in register})!=len(register):
-            raise SystemExit('Invalid or duplicate audio register entry')
+    reg=ROOT/'Design/AudioAssets.csv'
+    with reg.open(encoding='utf-8-sig',newline='') as f:
+        register=list(csv.reader(f))
+    if any(len(r)!=14 for r in register) or len({r[0] for r in register})!=len(register):
+        raise SystemExit('Invalid or duplicate audio register entry')
+    if (args.check or args.register_only) and bank.read_bytes()!=b:
+        raise SystemExit('Rooms bank differs')
+    craft=craft_bank(register)
+    rooms=['SE-Rooms','See Credits.txt and SE-AGY rows','WorkshopAudio','Rooms.pcm','World interactions','PCM16 mono 48 kHz','',
+           'CC0 recordings and paid ElevenLabs game effects. Embedded game use only.',
+           'Content/WorkshopAudio/Credits.txt and SE-ROOM and SE-AGY rows','Credits included',
+           f'{len(rows)} edited room, kitchen, weather, fan, sports and interface takes',
+           'Tools/PrepareRoomAudio.py',sha(b),'']
+    if args.check:
         by_id={r[0]:r for r in register}
-        if by_id.get('SE-Rooms',['',''])[-2]!=sha(b):
-            raise SystemExit('Rooms bank digest differs from register')
-        for row in rows:
+        for row in [rooms,craft,*rows]:
             if by_id.get(row[0])!=[str(v) for v in row]:
                 raise SystemExit('Source, take or rights entry differs for '+row[0])
-        if sum(r[0].startswith('SE-ROOM-') for r in register)!=len(rows):
+        if sum(r[0].startswith(('SE-ROOM-','SE-AGY-')) for r in register)!=len(rows):
             raise SystemExit('Stale recording entries')
     else:
-        bank.write_bytes(b)
-        note=OUT/'Credits.txt'
-        tag=credits[1]
-        note.write_text(note.read_text(encoding='utf8').split(tag)[0].rstrip()+'\n'+'\n'.join(credits)+'\n',encoding='utf8')
-        reg=ROOT/'Design/AudioAssets.csv'
-        original=reg.read_bytes()
-        old=b''.join(line for line in original.splitlines(keepends=True)
-                     if not line.startswith((b'SE-ROOM-',b'SE-Rooms,'))).rstrip(b'\r\n')
-        rows.insert(0,['SE-Rooms','See Credits.txt','WorkshopAudio','Rooms.pcm','World interactions','PCM16 mono 48 kHz','',
-                     'CC0 recordings and paid ElevenLabs game effects. Embedded game use only.',
-                     'Content/WorkshopAudio/Credits.txt and SE-ROOM rows','Credits included',
-                     f'{len(TAKES)} edited room, kitchen, weather, fan, sports and interface takes',
-                     'Tools/PrepareRoomAudio.py',sha(b),''])
-        sep='\r\n' if b'\r\n' in old else '\n'
+        if not args.register_only:
+            bank.write_bytes(b)
+            note=OUT/'Credits.txt'
+            tag=credits[1]
+            note.write_text(note.read_text(encoding='utf8').split(tag)[0].rstrip()+'\n'+'\n'.join(credits)+'\n',encoding='utf8')
+        # Preserve unrelated credits and private source annotations verbatim.
+        original=reg.read_bytes().splitlines(keepends=True)
+        sep='\r\n' if original[0].endswith(b'\r\n') else '\n'
         lines=io.StringIO()
-        csv.writer(lines,lineterminator=sep).writerows(rows)
-        reg.write_bytes(old+(sep+lines.getvalue()).encode('utf8'))
-    print('Rooms',len(TAKES),'takes',len(seen),'sources',len(b),'bytes',sha(b))
+        csv.writer(lines,lineterminator=sep).writerows([rooms,*rows,craft])
+        keep=[line for line in original if not line.startswith((b'SE-ROOM-',b'SE-AGY-',b'SE-Rooms,',b'SE-Craft,'))]
+        insert=next(i for i,line in enumerate(keep) if line.startswith(b'SE-Craft-'))
+        keep.insert(insert,lines.getvalue().encode('utf8'))
+        reg.write_bytes(b''.join(keep))
+    print('Rooms',len(rows),'takes',len(seen),'sources',len(b),'bytes',sha(b))
+    print('Craft 6 sources and 6 archived trims',craft[12])
 
 if __name__=='__main__':
     main()

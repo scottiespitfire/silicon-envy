@@ -1,12 +1,15 @@
 #pragma once
 
 #include "FirstOrder.h"
+#include "CraftFeedback.h"
+#include "Foundry.h"
 #include "WorkshopEquipment.h"
 #include "Household.h"
 #include "ProductIdentity.h"
 #include "PairOrders.h"
 #include "PartsCatalog.h"
 #include <cmath>
+#include <algorithm>
 #include <cstring>
 
 namespace Vectra
@@ -106,9 +109,12 @@ namespace Vectra
         FProductIdentity Brand{};
         char FirstSeller[21]{};
         char LaterSellers[StarterCount+BoardCount-1][21]{};
+        int LeasePaid=0;
         int SecondSpin=0;
-        uint8 RailPaid=0; // Bit 0: Balcony Telescope ($120), Bit 1: Weather Station ($95).
-        uint16 TuningBonusCash=0; // V31: real spendable cash earned from tuning bonus badges (0..165).
+        std::uint8_t RailPaid=0; // Bit 0: Balcony Telescope ($120), Bit 1: Weather Station ($95).
+        FFoundry Product{};
+        std::uint8_t CraftMarks[StarterCount+BoardCount]{};
+        std::uint16_t TuningBonusCash=0; // V31: real spendable cash earned from tuning bonus badges (0..165).
 
         bool operator==(const FCompanySnapshot&) const = default;
     };
@@ -168,10 +174,136 @@ namespace Vectra
             return !Campaign ? Boards[I] : I<StarterCount ? StarterBoards[I] : Boards[I-StarterCount];
         }
         const FBoardSpec& NextBoard() const { return BoardAt(CurrentTier+1<BoardCount ? CurrentTier+1 : CurrentTier); }
+        int CraftMarksForJob(int Job) const
+        {
+            return Job>=0 && Job<JobCount() ? Marks[Job] : 0;
+        }
+        int CraftPremium(int Job) const
+        {
+            return Craft::Value(CraftMarksForJob(Job));
+        }
+        int CertifiedPremium() const
+        {
+            return MeetsSpec() && Order.Lab.Selection()==CurrentTier ? CraftPremium(JobIndex()) : 0;
+        }
+        // Host-side snapshots keep the marks through packing, reloading and collection.
+        // Edits never touch the wallet. Only CreditSale settles a particular order.
+        bool SetCraft(int Mask,unsigned Expected)
+        {
+            if (!CanUseBench(Expected) || Order.Lab.Selection()!=CurrentTier || IsRunning() ||
+                Fitted()<2 || !Craft::Valid(Mask,Capacity(JobIndex())) || Marks[JobIndex()]==Mask ||
+                ((Mask & Craft::Stable) && !MeetsSpec()) ||
+                ((Mask & Craft::Fast) && Order.Lab.LastScore()*10LL<RequiredScore()*11LL)) return false;
+            Marks[JobIndex()]=std::uint8_t(Mask);
+            ++Version;
+            return true;
+        }
+        const FFoundry& Foundry() const { return Venture; }
+        const FEdition& BuildSpec() const {return Venture.Cards[JobIndex()];}
+        int ApprovedCount() const {return JobIndex()+int(AtDestination());}
+        int RatingFor(int I) const
+        {
+            const auto& E=Venture.Cards[I];
+            // Entry cards have no tuning awards. Every customer rates their stability instead.
+            return FFoundry::Stars(I,Capacity(I)<8 ? 0 : E.Buyer,Marks[I]);
+        }
+        int Reputation(int N) const
+        {
+            if(N<=0 || N>5) return 0;
+            int Stars=0; for(int I=0;I<N;++I) Stars+=RatingFor(I);
+            return (Stars+N/2)/N;
+        }
+        int Capacity(int I) const
+        {
+            const auto& Card=JobBoard(I);
+            return Card.MemoryGB + 2*Card.PackageGB*Venture.Cards[I].Extra;
+        }
+        bool SetCapacity(bool Expand,unsigned Expected)
+        {
+            if(Expected!=Version || KitState!=EKit::Empty || bool(BuildSpec().Extra)==Expand ||
+               (Expand && JobBoard(JobIndex()).ChipsRequired()>6) ||
+               (!Expand && CartCount(MemoryItem)>JobBoard(JobIndex()).ChipsRequired())) return false;
+            Venture.Cards[JobIndex()].Extra=int(Expand);
+            RefreshCapacity();
+            if(GroceryBudget()<0 || PartsCost()>=PriceFor(JobIndex())-10)
+            {
+                Venture.Cards[JobIndex()].Extra=int(!Expand); RefreshCapacity(); return false;
+            }
+            ++Version; return true;
+        }
+        int ProductCost(int I) const
+        {
+            const auto& Card=JobBoard(I);
+            const auto& E=Venture.Cards[I];
+            const int ChipPrice=Card.PackageGB==2 ? 15 : 22;
+            return Card.CostUSD+E.Cost(Card.ChipsRequired()+2*E.Extra)+2*ChipPrice*E.Extra;
+        }
+        int PriceFor(int I) const
+        {
+            const auto& E=Venture.Cards[I];
+            return FFirstOrder::UnitPrice(JobBoard(I).Score)+E.QuoteDelta()+
+                (E.Extra ? (E.Buyer==2 ? (JobBoard(I).PackageGB==2 ? 42 : 58) : 12) : 0);
+        }
+        int DealNet(int I) const {return PriceFor(I)-ProductCost(I)+CraftPremium(I);}
+        int PriceLimit(int Buyer) const {return FFoundry::Ceiling(Buyer,Reputation(JobIndex()),BuildSpec().Tech);}
+        bool SetLook(int Look,bool Pending)
+        {
+            if (Look<0 || Look>26) return false;
+            if(Pending) {
+                if(DispatchState<EDispatch::Packed || JobIndex()+1>=JobCount()) return false;
+                Venture.PendingLook=Look;
+            } else {
+                if(DispatchState>=EDispatch::Packed) return false;
+                Venture.Apply(Look); Venture.Cards[JobIndex()].Look=Look;
+            }
+            ++Version; return true;
+        }
+        bool SetOption(int Row,int Option,unsigned Expected)
+        {
+            if(Expected!=Version || KitState!=EKit::Empty || Row<0 || Row>=6 || Option<0 || Option>2) return false;
+            auto& E=Venture.Cards[JobIndex()];
+            const auto Old=E;
+            E.Choice(Row)=Option;
+            if(E==Old || GroceryBudget()<0 || ProductCost(JobIndex())>=PriceFor(JobIndex())-10) { E=Old; return false; }
+            RefreshCapacity(); ++Version; return true;
+        }
+        bool Offer(int Buyer,int Extra,bool Decline,unsigned Expected)
+        {
+            if(Expected!=Version || KitState!=EKit::Empty || Buyer<0 || Buyer>2 || Extra<0 ||
+               Extra>PriceLimit(Buyer) || Extra%5) return false;
+            auto& E=Venture.Cards[JobIndex()];
+            if(E.Declined&(1<<Buyer)) return false;
+            const auto Old=E;
+            if(Decline) {
+                E.Declined|=1<<Buyer;
+                if(E.Declined==7){ E=Old; return false; }
+                if(E.Buyer==Buyer) {
+                    for(int I=0;I<3;++I) if(!(E.Declined&(1<<I))) { E.Buyer=I; break; }
+                    E.Bid=0;
+                }
+            } else { E.Buyer=Buyer; E.Bid=Extra; }
+            if(E==Old || GroceryBudget()<0 || ProductCost(JobIndex())>=PriceFor(JobIndex())-10) { E=Old; return false; }
+            ++Version; return true;
+        }
+        int Credits() const {return 2*ApprovedCount()-Venture.Studied();}
+        bool Study(int Node,unsigned Expected)
+        {
+            if(Expected!=Version || Node<0 || Node>=10 || Credits()<=0 || (Venture.Research&(1<<Node)) ||
+                (Node>=5 && !(Venture.Research&(1<<(Node-5))))) return false;
+            Venture.Research|=1<<Node;
+            if(KitState==EKit::Empty) { Venture.Cards[JobIndex()].Tech=Venture.Research; RefreshCapacity(); }
+            ++Version; return true;
+        }
+        void RecordPeak(int Watts,int Temp,int RPM)
+        {
+            if(!HasResult() || Order.Lab.Selection()!=CurrentTier || DispatchState!=EDispatch::Bench) return;
+            auto& E=Venture.Cards[JobIndex()];
+            E.Watts=Watts; E.Temp=Temp; E.RPM=RPM;
+        }
         int JobCash(int Paid) const
         {
             int Total=StartingCash;
-            for(int I=0; I<Paid; ++I) Total+=FFirstOrder::Profit(JobBoard(I));
+            for(int I=0; I<Paid; ++I) Total+=DealNet(I);
             return Total;
         }
         int ReserveAt(int Job) const
@@ -186,14 +318,20 @@ namespace Vectra
             }
             return Needed;
         }
-        const FPart& Catalog(int Item) const { return (Starter() ? StarterParts : Parts)[Item]; }
+        FPart Catalog(int Item) const {
+            FPart Part=(Starter() ? StarterParts : Parts)[Item];
+            Part.Price+=BuildSpec().UnitExtra(Item);
+            if(Item==4 && BuildSpec().Cooler) Part.Name=BuildSpec().Cooler==1 ? "Single fan" : "Triple fan";
+            if(Item==3 && BuildSpec().Interface) Part.Name=BuildSpec().Interface==1 ? "Sink + Pro TIM" : "Sink + LM";
+            return Part;
+        }
         int Required(int Item) const { return PartQuantity(Item, BoardAt(CurrentTier).ChipsRequired()); }
         int Pieces() const { return PieceCount - Parts[MemoryItem].Required + Required(MemoryItem); }
         int PieceAt(int Index) const { return PieceType(Index, Required(MemoryItem)); }
-        int PartsCost() const { return BoardAt(CurrentTier).CostUSD; }
+        int PartsCost() const { return ProductCost(JobIndex()); }
         int ProjectedProfit(int Index) const
         {
-            return Index >= 0 && Index < FamilySize() ? FFirstOrder::UnitPrice(BoardAt(Index).Score) - PartsCost() : 0;
+            return Index >= 0 && Index < FamilySize() ? (Index==CurrentTier ? PriceFor(JobIndex()) : FFirstOrder::UnitPrice(BoardAt(Index).Score)) - PartsCost() + (Index==CurrentTier ? CertifiedPremium() : 0) : 0;
         }
         int RequiredScore() const
         {
@@ -217,20 +355,19 @@ namespace Vectra
             FCompanyStatement Report;
             Report.Opening=StartingCash;
             Report.Equipment=Gear.Spent();
-            Report.Household=HomeSpend()+RailSpend();
+            Report.Household=HomeSpend()+RailSpend()+LeasePaid;
             // Pickup pays immediately. The buyer's transit and review do not
             // defer that sale, and an unsubmitted parts cart moves no cash.
             Report.Orders=JobIndex();
             for(int I=0; I<JobIndex(); ++I)
             {
-                const auto& Board=JobBoard(I);
-                Report.Revenue+=FFirstOrder::UnitPrice(Board.Score);
-                Report.CostOfSales+=Board.CostUSD;
+                    Report.Revenue+=PriceFor(I)+CraftPremium(I);
+                Report.CostOfSales+=ProductCost(I);
             }
             if(Order.IsShipped())
             {
                 ++Report.Orders;
-                Report.Revenue+=FFirstOrder::UnitPrice(Order.ShippedBoard().Score);
+                Report.Revenue+=PriceFor(JobIndex())+CraftPremium(JobIndex());
                 Report.CostOfSales+=CartTotal();
             }
             else if(KitState!=EKit::Empty) Report.InProgress=CartTotal();
@@ -309,7 +446,7 @@ namespace Vectra
                     const auto& Edition=Gamer ? FirstEdition() : Brand();
                     const auto& Card=JobBoard(Job);
                     return {Job ? LaterSellers[Job-1] : FirstSeller,Edition.Models[Layout],
-                        Card.MemoryGB,Edition.Stripe[Layout],Card.Score,When};
+                        Capacity(Job),Edition.Stripe[Layout],Venture.Cards[Job].Score ? Venture.Cards[Job].Score : Card.Score,When};
                 }
                 Previous=I;
             }
@@ -349,7 +486,7 @@ namespace Vectra
             if (KitState == EKit::Empty || Order.IsShipped()) return Capital;
             const int Assets = Capital + PartsCost();
             if (!QualifyingScore()) return Assets;
-            return Assets + ExpectedGain(Order.Lab.Board(), DispatchState == EDispatch::Scheduled);
+            return Assets + ExpectedGain(JobIndex(), DispatchState == EDispatch::Scheduled);
         }
         double ElapsedSeconds() const { return History.Elapsed; }
         // Household purchases in transit may follow settlement. Only collection
@@ -375,7 +512,8 @@ namespace Vectra
         int PartsReserve() const
         {
             if (Order.IsShipped()) return ReserveAt(JobIndex()+1);
-            return ReserveAt(JobIndex())-(KitState==EKit::Empty ? 0 : PartsCost());
+            const int Extra=ReserveAt(JobIndex()+1)-PriceFor(JobIndex());
+            return (KitState==EKit::Empty ? PartsCost() : 0)+(Extra>0 ? Extra : 0);
         }
         static constexpr int ScopePrice = 120;
         static constexpr int StationPrice = 95;
@@ -386,7 +524,7 @@ namespace Vectra
             const int Price = Bit == 1 ? ScopePrice : Bit == 2 ? StationPrice : 0;
             if (Expected != Version || !Price || (RailPaidBits & Bit) || Price > GroceryBudget()) return false;
             Balance -= Price;
-            RailPaidBits |= uint8(Bit);
+            RailPaidBits |= std::uint8_t(Bit);
             ++Version;
             return true;
         }
@@ -396,6 +534,14 @@ namespace Vectra
             if (Expected != Version || Amount <= 0 || BonusPaidUSD + Amount > 165) return false;
             BonusPaidUSD += Amount;
             Balance += Amount;
+            ++Version;
+            return true;
+        }
+        bool PayLease(int Amount, unsigned Expected)
+        {
+            if (Expected!=Version || Amount<=0 || Amount%5 || Amount>GroceryBudget()) return false;
+            Balance-=Amount;
+            LeasePaid+=Amount;
             ++Version;
             return true;
         }
@@ -481,8 +627,11 @@ namespace Vectra
             Saved.History = History;
             Saved.Household = Pantry;
             Saved.SecondSpin = LampCost;
+            Saved.LeasePaid=LeasePaid;
             Saved.RailPaid = RailPaidBits;
-            Saved.TuningBonusCash = static_cast<uint16>(BonusPaidUSD);
+            Saved.Product=Venture;
+            std::memcpy(Saved.CraftMarks,Marks,sizeof(Marks));
+            Saved.TuningBonusCash = static_cast<std::uint16_t>(BonusPaidUSD);
             Saved.Equipment = Gear;
             Saved.Pairs=Jobs;
             Saved.Brand=Identity;
@@ -495,7 +644,7 @@ namespace Vectra
                 Saved.Chips[I] = Sample.Chips;
                 Saved.Scores[I] = Sample.Score;
                 Saved.ResultValid[I] = Sample.ResultValid;
-                if (Order.HasReference() && Order.Reference().MemoryGB == BoardAt(I).MemoryGB)
+                if (I<=CurrentTier && Order.Lab.WasTested(I) && Order.HasReference() && Order.Reference().MemoryGB == BoardAt(I).MemoryGB)
                     Saved.ReferenceIndex = I;
             }
             return Saved;
@@ -542,19 +691,36 @@ namespace Vectra
             std::memcpy(Next.FirstSeller, Saved.FirstSeller, sizeof(Next.FirstSeller));
             std::memcpy(Next.LaterSellers, Saved.LaterSellers, sizeof(Next.LaterSellers));
             Next.Identity=Saved.Brand;
+            Next.Venture=Saved.Product;
+            if(!Next.Venture.Valid(Next.JobIndex(),Next.JobIndex()+int(Saved.Dispatch==EDispatch::Collected))) return false;
             Next.Jobs=Saved.Pairs;
             if (Saved.SecondSpin!=0 && Saved.SecondSpin!=9 && Saved.SecondSpin!=12 && Saved.SecondSpin!=15) return false;
             Next.LampCost=Saved.SecondSpin;
+            for(int I=0;I<StarterCount+BoardCount;++I)
+            {
+                const int M=Saved.CraftMarks[I];
+                if(M && (I>Next.JobIndex() || !Craft::Valid(M,Next.Capacity(I)))) return false;
+                Next.Marks[I]=std::uint8_t(M);
+            }
+            for(int I=0;I<=Next.JobIndex();++I)
+            {
+                const auto& E=Next.Venture.Cards[I];
+                if (E.Bid>FFoundry::Ceiling(E.Buyer,Next.Reputation(I),E.Tech) ||
+                    (E.Extra && Next.JobBoard(I).ChipsRequired()>6) || Next.ProductCost(I)>=Next.PriceFor(I)-10 || (I==Next.JobIndex() && E.Look!=Next.Venture.CurrentLook())) return false;
+            }
+            Next.RefreshCapacity();
             if (Saved.TuningBonusCash > 165) return false;
             if (!Saved.Household.Valid(Saved.History.Elapsed, Next.JobCash(Next.JobCount())+Next.Jobs.Profit()+Saved.TuningBonusCash-Next.LampCost)) return false;
             Next.Gear = Saved.Equipment;
             if (!Next.Gear.Valid() || (!Next.Gear.Complete() &&
-                (Saved.Campaign!=1 || Saved.Tier!=0 || Saved.Kit!=EKit::Empty))) return false;
+                (Saved.Campaign!=1 || Saved.Tier!=0 || (Saved.Kit!=EKit::Empty && !Next.Gear.BuildReady()) || Saved.Dispatch>EDispatch::Packed))) return false;
             Next.Pantry = Saved.Household;
             if (Saved.RailPaid > 3) return false;
             Next.RailPaidBits = Saved.RailPaid;
+            if (Saved.LeasePaid<0 || Saved.LeasePaid>1000000 || Saved.LeasePaid%5) return false;
+            Next.LeasePaid=Saved.LeasePaid;
             Next.BonusPaidUSD = Saved.TuningBonusCash;
-            Next.Balance = Next.JobCash(Next.JobIndex()) + Next.BonusPaidUSD - Next.HomeSpend() - Next.Gear.Spent() - Next.RailSpend();
+            Next.Balance = Next.JobCash(Next.JobIndex()) + Next.BonusPaidUSD - Next.HomeSpend() - Next.Gear.Spent() - Next.RailSpend() - Next.LeasePaid;
             Next.KitState = Saved.Kit;
             // Unpaid baskets can be partial. A paid order has a fixed manifest.
             for (int Item = 0; Item < PartCount; ++Item)
@@ -604,6 +770,12 @@ namespace Vectra
             }
             if (Saved.Kit != EKit::Empty) Next.Balance -= Next.CartTotal();
             if (Saved.Dispatch != EDispatch::Bench && !Next.MeetsSpec()) return false;
+            const int ActiveMarks=Next.Marks[Next.JobIndex()];
+            if ((ActiveMarks && Saved.Stages[Saved.Tier]<2) ||
+                ((ActiveMarks & Craft::Stable) && (!Saved.ResultValid[Saved.Tier] ||
+                Saved.Scores[Saved.Tier]<Next.RequiredScore() ||
+                ((ActiveMarks & Craft::Fast) && Saved.Scores[Saved.Tier]*10LL<Next.RequiredScore()*11LL) ||
+                (Saved.Selection==Saved.Tier && Saved.BenchmarkRemaining>0.)))) return false;
             Next.DispatchState = Saved.Dispatch;
             Next.PickupRemaining = Saved.PickupRemaining;
             if (Saved.Dispatch == EDispatch::Collected) Next.CreditSale();
@@ -611,6 +783,7 @@ namespace Vectra
             if (Saved.Cash != Next.Balance || Next.GroceryBudget() < 0 ||
                 !Next.ValidHistory(Saved.History, Next.PickupPeriod)) return false;
             Next.History = Saved.History;
+            if(Next.Credits()<0) return false;
             if (!(Next.Jobs==FPairOrders{}))
             {
                 if (!Next.PairUnlocked()) return false;
@@ -702,7 +875,7 @@ namespace Vectra
 
         bool Checkout(unsigned Expected)
         {
-            if (!Gear.Complete() || !CartReady() || !MoveKit(Expected, EKit::Empty, EKit::Ordered)) return false;
+            if (!Gear.BuildReady() || !CartReady() || !MoveKit(Expected, EKit::Empty, EKit::Ordered)) return false;
             Balance -= CartTotal();
             return true;
         }
@@ -717,7 +890,7 @@ namespace Vectra
         // Shortcuts for direct-to-bench development and regression test fixtures.
         bool BuyKit(unsigned Expected)
         {
-            if (Expected != Version || !Gear.Complete() || KitState != EKit::Empty || Balance < PartsCost()) return false;
+            if (Expected != Version || !Gear.BuildReady() || KitState != EKit::Empty || Balance < PartsCost()) return false;
             for (int Item = 0; Item < PartCount; ++Item) Quantities[Item] = Required(Item);
             return Checkout(Expected);
         }
@@ -751,26 +924,47 @@ namespace Vectra
         {
             if (!CanUseBench(Expected) || IsRunning() || !Order.Lab.UndoFit())
                 return false;
+            if(Order.Lab.Selection()==CurrentTier)
+                Marks[JobIndex()] &= Fitted()<2 ? 0 : Fitted()==2 ? (Craft::Joints|Craft::Film) : Craft::Prep;
             RecordValue();
             ++Version;
             return true;
+        }
+
+        void BreakSeal()
+        {
+            if(IsRunning() || !HasResult() || DispatchState!=EDispatch::Bench) return;
+            Order.Lab.InvalidateResult();
+            if(Order.Lab.Selection()==CurrentTier) Marks[JobIndex()] &= Craft::Prep;
+            RecordValue();
+            ++Version;
         }
 
         bool StartBenchmark(unsigned Expected)
         {
             if (!CanUseBench(Expected) || IsRunning() || !Assembled())
                 return false;
+            if (Order.Lab.Selection()==CurrentTier) Marks[JobIndex()] &= Craft::Prep;
+            PendingFaultTick=-1;
+            PendingScore=0;
             Remaining = BenchmarkSeconds;
             ++Version;
             return true;
         }
 
+        void ScheduleBenchmark(int Tick,int Score)
+        {
+            if(!IsRunning()) return;
+            PendingFaultTick=Tick;
+            PendingScore=Score;
+        }
         void AbortBenchmark()
         {
             if (!IsRunning())
                 return;
             Remaining = 0.;
             Order.Lab.InvalidateResult();
+            RecordValue();
             ++Version;
         }
 
@@ -779,6 +973,7 @@ namespace Vectra
             if (!HasResult() || RecordedScore <= 0)
                 return;
             Order.Lab.Benchmark(RecordedScore);
+            RecordValue();
             ++Version;
         }
 
@@ -818,20 +1013,26 @@ namespace Vectra
                 return;
             // Sum frame deltas in double precision. Compare elapsed time once at
             // the input clock's precision so 12 s at 60 Hz and 144 Hz finish alike.
+            if(PendingFaultTick>=0 && (BenchmarkSeconds-Remaining+Seconds)*20.+.0001>=PendingFaultTick)
+            {
+                AbortBenchmark();
+                return;
+            }
             Remaining -= Seconds;
             if (static_cast<float>(BenchmarkSeconds - Remaining) < BenchmarkSeconds)
                 return;
             const double Overshoot = Remaining < 0. ? -Remaining : 0.;
             Remaining = 0.f;
-            Order.Lab.Benchmark();
+            if(PendingScore>0) Order.Lab.Benchmark(PendingScore);
+            else Order.Lab.Benchmark();
             RecordValue(Overshoot);
             ++Version;
         }
 
-        bool Mount(unsigned Expected)
+        bool Mount(unsigned Expected,bool ReplaceRun=false)
         {
             if (!CanUseBench(Expected) || !HasResult() ||
-                (Order.HasReference() && Order.Reference().MemoryGB == Order.Lab.Board().MemoryGB) ||
+                (!ReplaceRun && Order.HasReference() && Order.Reference().MemoryGB == Order.Lab.Board().MemoryGB) ||
                 !Order.Mount())
                 return false;
             ++Version;
@@ -858,9 +1059,12 @@ namespace Vectra
         bool UnpackCard(unsigned Expected)
         {
             // Allow taking a packed GPU back out before a shipping label is printed.
-            return MoveCard(Expected, EDispatch::Packed, EDispatch::Carrying);
+            if(!MoveCard(Expected, EDispatch::Packed, EDispatch::Carrying)) return false;
+            auto& FormerSeller=JobIndex() ? LaterSellers[JobIndex()-1] : FirstSeller;
+            std::memset(FormerSeller,0,sizeof(FormerSeller));
+            return true;
         }
-        bool PrintLabel(unsigned Expected) { return MoveCard(Expected, EDispatch::Packed, EDispatch::Printed); }
+        bool PrintLabel(unsigned Expected) { return Gear.Has(EquipPrinter) && MoveCard(Expected, EDispatch::Packed, EDispatch::Printed); }
         bool TakeLabel(unsigned Expected) { return MoveCard(Expected, EDispatch::Printed, EDispatch::LabelInHand); }
         bool ApplyLabel(unsigned Expected) { return MoveCard(Expected, EDispatch::LabelInHand, EDispatch::Sealed); }
         bool TakeParcel(unsigned Expected) { return MoveCard(Expected, EDispatch::Sealed, EDispatch::Labelled); }
@@ -890,6 +1094,8 @@ namespace Vectra
             Next.Pantry = Pantry;
             Next.LampCost=LampCost;
             Next.RailPaidBits=RailPaidBits;
+            Next.LeasePaid=LeasePaid;
+            std::memcpy(Next.Marks,Marks,sizeof(Marks));
             Next.BonusPaidUSD=BonusPaidUSD;
             Next.LampRow=LampRow;
             Next.Gear = Gear;
@@ -898,6 +1104,12 @@ namespace Vectra
                 for(int I=0;I<21;++I) Next.Identity.Company[I]=Identity.Company[I];
             }
             else Next.Identity = Identity;
+            Next.Venture=Venture;
+            if(Next.Venture.PendingLook>=0) Next.Venture.Apply(Next.Venture.PendingLook);
+            Next.Venture.PendingLook=-1;
+            Next.Venture.Generation=Next.JobIndex()+1;
+            Next.Venture.Cards[Next.JobIndex()].Look=Next.Venture.CurrentLook();
+            Next.Venture.Cards[Next.JobIndex()].Tech=Next.Venture.Research;
             Next.Balance = Balance;
             Next.Version = Version + 1;
             *this = Next;
@@ -914,6 +1126,16 @@ namespace Vectra
         }
 
     private:
+        void RefreshCapacity()
+        {
+            auto& Lab=Order.Lab;
+            Lab.ExpandedIndex=-1;
+            if(!BuildSpec().Extra) return;
+            Lab.Expanded=Lab.BoardAt(CurrentTier);
+            Lab.Expanded.MemoryGB=Capacity(JobIndex());
+            Lab.Expanded.CostUSD=PartsCost();
+            Lab.ExpandedIndex=CurrentTier;
+        }
         int HomeSpend() const { return FHousehold::Cost(Pantry.Purchased)+LampCost; }
         static int LampPriceAt(double Seconds)
         {
@@ -927,15 +1149,15 @@ namespace Vectra
                    Order.Lab.LastScore() >= RequiredScore();
         }
 
-        static int ExpectedGain(const FBoardSpec& Board, bool Scheduled)
+        int ExpectedGain(int I, bool Scheduled) const
         {
-            const int Net = FFirstOrder::Profit(Board);
+            const int Net = PriceFor(I)-ProductCost(I);
             return Net * (Scheduled ? 3 : 2) / 4;
         }
 
         void RecordValue(double Overshoot = 0.)
         {
-            const int Value = CompanyValue() - BonusPaidUSD + RailSpend();
+            const int Value = CompanyValue() - BonusPaidUSD + RailSpend() + LeasePaid;
             if (History.Count && History.Value[History.Count - 1] == Value) return;
             LampRow=History.MakeRoom(LampRow);
             History.Time[History.Count] = History.Elapsed - Overshoot;
@@ -957,7 +1179,7 @@ namespace Vectra
                 Log.Time[0] != 0. || Log.Value[0] != StartingCash || Log.Spent[0] != 0 ||
                 Log.Spent[Log.Count - 1] != HomeSpend() ||
                 Log.PairNet[0]!=0 || Log.PairNet[Log.Count-1]!=Jobs.CashDelta() ||
-                Log.Value[Log.Count - 1] != CompanyValue() - BonusPaidUSD + RailSpend()) return false;
+                Log.Value[Log.Count - 1] != CompanyValue() - BonusPaidUSD + RailSpend() + LeasePaid) return false;
 
             if (!LampCost) return ValidEvents(Log,ActivePeriod,0);
             // Identically priced baskets are legal. Try each matching debit
@@ -984,7 +1206,7 @@ namespace Vectra
             int LastBill = 0;
             for (int I = 1; I < Log.Count; ++I)
             {
-                const int Reserve = ReserveAt(Paid);
+                const int Reserve = Paid<JobCount() ? ProductCost(Paid)+std::max(0,ReserveAt(Paid+1)-PriceFor(Paid)) : 0;
                 if (!(Log.Time[I] >= Log.Time[I - 1] && Log.Time[I] <= Log.Elapsed) ||
                     Log.PairNet[I] < -1140 || Log.PairNet[I]>Jobs.Profit() ||
                     (Paid<JobCount() && Log.PairNet[I]!=0) ||
@@ -1034,8 +1256,8 @@ namespace Vectra
             for (int Level = 0; Level <= JobIndex(); ++Level)
             {
                 const int Opening = JobCash(Level);
-                const int Tested = Opening + ExpectedGain(JobBoard(Level), false);
-                const int Booked = Opening + ExpectedGain(JobBoard(Level), true);
+                const int Tested = Opening + ExpectedGain(Level, false);
+                const int Booked = Opening + ExpectedGain(Level, true);
                 const bool Active = Level == JobIndex();
                 if (Active)
                 {
@@ -1043,8 +1265,13 @@ namespace Vectra
                     for (int I = 0; I <= CurrentTier; ++I)
                         if (WasTested(I)) RequiredTime += BenchmarkSeconds;
                     if (IsRunning()) RequiredTime += BenchmarkSeconds - Remaining;
+                    // A completed lap can miss the contract. Such a sample has
+                    // a score but no increase in company value unless an older
+                    // attempt qualified. A passing score always has that row.
+                    const bool HasEstimate=Event < Log.Count && Log.Value[Event] == Tested;
+                    const int SampleScore=Order.Lab.Samples[CurrentTier].Score;
                     if (Log.Elapsed + Tolerance < EarliestStart + RequiredTime ||
-                        WasTested(CurrentTier) != (Event < Log.Count && Log.Value[Event] == Tested)) return false;
+                        (HasEstimate && !SampleScore) || (!HasEstimate && SampleScore>=RequiredScore())) return false;
                 }
 
                 // Switching designs or removing parts can temporarily undo the estimate.
@@ -1089,7 +1316,8 @@ namespace Vectra
         {
             // The parts were paid for at checkout. Maya buys the physical card.
             Order.Fulfilled = Order.Lab.Board();
-            Balance += FFirstOrder::UnitPrice(Order.Fulfilled.Score);
+            Venture.Cards[JobIndex()].Score=Order.Lab.LastScore();
+            Balance += PriceFor(JobIndex())+CraftPremium(JobIndex());
         }
 
         bool MoveCard(unsigned Expected, EDispatch From, EDispatch To)
@@ -1125,6 +1353,7 @@ namespace Vectra
         }
 
         FFirstOrder Order;
+        FFoundry Venture{};
         int CurrentTier = 0;
         int Campaign = 0;
         FProductIdentity GamerBrand{};
@@ -1133,7 +1362,8 @@ namespace Vectra
         FCompanyHistory History{};
         FHousehold Pantry{};
         int LampCost=0;
-        uint8 RailPaidBits=0;
+        std::uint8_t RailPaidBits=0;
+        std::uint8_t Marks[StarterCount+BoardCount]{};
         int BonusPaidUSD=0;
         int LampRow=0; // Derived on restore, never written as a second source of truth.
         FWorkshopEquipment Gear{EquipmentLegacy};
@@ -1141,8 +1371,10 @@ namespace Vectra
         FProductIdentity Identity{};
         int Quantities[PartCount]{};
         int Unpacked = 0;
+        int LeasePaid=0;
         int Balance = StartingCash;
         double DeliveryElapsed = 0.;
+        int PendingFaultTick=-1,PendingScore=0;
         double Remaining = 0.;
         double PickupRemaining = 0.;
         float PickupPeriod = PickupSeconds; // Reconstructed from history, never serialized separately.

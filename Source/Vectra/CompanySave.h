@@ -2,12 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "AlbumIndex.h"
+#include "FounderProfile.h"
+#include "ArrivalLedger.h"
 #include "CompanySimulation.h"
 #include "WorkshopInteraction.h"
 #include "WorkshopMovement.h"
 #include "TabbyBond.h"
 #include "LayoutPresets.h"
-#include "GpuTuning.h"
+#include "Relay37.h"
+#include "BoardState37.h"
 
 namespace Vectra
 {
@@ -83,6 +86,8 @@ namespace Vectra
         uint8 PizzaSlices=0; // 0..6 slices remaining.
         double PizzaDue=0.; // Elapsed simulation seconds when pizza arrives.
         // V30 GPU Experimentation, Safe Rollback & Independent Personal Records.
+        FRunBook37 Runs37{};
+        FBoardState37 Board37{};
         FGpuTuning ActiveTuning=FGpuTuning::Stock();
         FGpuTuning LastPassingTuning=FGpuTuning::Stock();
         uint8 HasLastPassing=0;
@@ -91,6 +96,9 @@ namespace Vectra
         uint16 BonusEarnedUSD=0;
         // V31 persists pizza box placement & real spendable tuning bonus cash.
         float PizzaX=-192.f, PizzaY=-164.f, PizzaZ=0.2f, PizzaYaw=-16.f;
+        FFounderProfile Founder{};
+        FLedger36 Account{};
+        uint8 Guided=1, Landing=0, Reply=0;
         bool ValidMastery() const
         {
             const bool BadBits=(Records.ChallengeFlags & 0x01)!=0 || (Records.Badges & ~0x3F)!=0;
@@ -169,7 +177,13 @@ namespace Vectra
         static constexpr int32 V30Bytes = 4 + 4 + 1 + 16 + 4 + 2 + 1 + 2;
         // V31 appends real tuning bonus cash (2 B) and placed pizza box pose (4 floats = 16 B).
         static constexpr int32 V31Bytes = 2 + 16;
-        static constexpr int32 AfterAlbum = V24Bytes+V25Bytes+V26Bytes+V27Bytes+V28Bytes+V29Bytes+V30Bytes+V31Bytes;
+        static constexpr int32 V32Bytes = sizeof(FCompanySnapshot::CraftMarks);
+        static constexpr int32 V33Bytes = FFoundry::Bytes;
+        // V34 appends a zero-padded founder name, six appearance choices, story and keys.
+        static constexpr int32 V34Bytes = FFounderProfile::FieldBytes;
+        static constexpr int32 V36Bytes=FRunBook37::EmptyBytes+FBoardState37::EmptyBytes;
+        static constexpr int32 V35Bytes = FLedger36::FieldBytes+3+4;
+        static constexpr int32 AfterAlbum = V24Bytes+V25Bytes+V26Bytes+V27Bytes+V28Bytes+V29Bytes+V30Bytes+V31Bytes+V32Bytes+V33Bytes+V34Bytes+V35Bytes+V36Bytes;
         static constexpr int32 AfterLamp = V23Bytes+AfterAlbum;
         static constexpr int32 AfterBreakfast = V22Bytes+AfterLamp;
         static constexpr int32 AfterScores = V21Bytes+AfterBreakfast;
@@ -183,7 +197,7 @@ namespace Vectra
 
     struct FCompanySave
     {
-        static constexpr uint32 FileVersion = 31;
+        static constexpr uint32 FileVersion = 36;
         FCompanySnapshot State;
         FWorkshopProgress Work;
         uint8 ReadMail = 0;

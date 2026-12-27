@@ -14,6 +14,20 @@ const auto OnGlass = [&](FVector Local)
     const FVector V = Lens.UnrotateVector(Inspection.TransformPosition(Local)-Eye);
     return FVector2D(800.+V.Y*Focal/V.X,450.-V.Z*Focal/V.X);
 };
+// Fixed unzoomed base camera so resting parts on the mat stay anchored in world space during RMB Zoom.
+const FRotator MatBaseAim(-60., Home.BayYaw(), 0.);
+const FVector MatBaseEye = LabCenter + MatBaseAim.RotateVector(FVector(-87.5, 9.722, -1.65));
+const FQuat MatBaseLens = MatBaseAim.Quaternion();
+const double MatBaseFocal = 800. / FMath::Tan(FMath::DegreesToRadians(22.0));
+const auto MatBaseRay = [&](FVector2D P)
+{
+    return MatBaseLens.RotateVector(FVector(MatBaseFocal, P.X - 800., 450. - P.Y));
+};
+const auto WorldOnGlass = [&](FVector WorldPos)
+{
+    const FVector V = Lens.UnrotateVector(WorldPos - Eye);
+    return FVector2D(800. + V.Y * Focal / V.X, 450. - V.Z * Focal / V.X);
+};
 const bool LooseParts=Sim.Starter();
 const auto& BenchBindings=Walker->Bindings;
 const FKey& ToolInput=BenchBindings.Bench(EKeys::Enter);
@@ -24,7 +38,7 @@ const FString CancelCaption=BenchBindings.BenchLabel(EKeys::BackSpace);
 const bool BenchEnter=Pressed(EKeys::Enter) &&
     (!bBenchEnterDown || PlayerOwner->WasInputKeyJustReleased(ToolInput)) &&
     !bBenchGuide && !bDragging && !Pressed(EKeys::BackSpace) &&
-    !Click && !bHoldingPart && !bToolHeld && !Pressed(EKeys::RightMouseButton) &&
+    !Click && !bHoldingPart && !bToolHeld &&
     !Pressed(EKeys::H) && !Pressed(EKeys::U) && !Pressed(EKeys::E) && !Pressed(EKeys::F) &&
     !Pressed(EKeys::One) && !Pressed(EKeys::Two) && !Pressed(EKeys::Three) &&
     !PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
@@ -43,7 +57,7 @@ const auto ReleasePart = [&]()
 #if !UE_BUILD_SHIPPING
 if (bTestPointer && !NeedsStencil() && !Preparing && !Complete && !bPartLatched && !CoolerFilmBlocksDrag())
 {
-    if (Click && OverTray(TestPointer)) bHoldingPart=true;
+    if (Click && OverTray(TestPointer) && !(OnFilmTab37(Sim,TestPointer) && !AssemblyDefects[Lab.Selection()].bCoolerFilmRemoved)) bHoldingPart=true;
     if (bHoldingPart) { PartPointer=TestPointer; bDropPart=!bTestHeld; }
 }
 #endif
@@ -75,7 +89,7 @@ const auto OnContact = [&](FVector2D Pointer,FVector Target,int Stage,int Socket
 };
 const bool Aligned = !Complete && OnContact(PartPointer,Seat,Fitted,PadIndex);
 bool PlacePart = false;
-if (Preparing || Complete || Pressed(EKeys::RightMouseButton) || Pressed(EKeys::BackSpace)) ReleasePart();
+if (Preparing || Complete || Pressed(EKeys::BackSpace)) ReleasePart();
 else if (bPartLatched && (Click || (BenchEnter && !PickByKey)))
 {
     PlacePart=Aligned;
@@ -98,63 +112,81 @@ const double RemainingDrop = 1. - LeadIn/.27;
 const double SnapLift = bReducedMotion ? 0. : (Fitted<2 ? 3.5 : 4.5) *
     RemainingDrop*RemainingDrop*(3.-2.*RemainingDrop);
 
-// Always indicate the exact next memory footprint. Move guides to the
-// upper face of the piece once attached to the cursor over its socket.
+// Sleek CAD-style precision L-shaped corner brackets & obsidian-glass callout pills (GPU, M01, M02).
 if (!NeedsStencil() && !Complete && !Preparing && (Fitted<=1 || InHand || (Mouse && OverTray(FVector2D(MX,MY)))))
 {
     const bool Captured = InHand && Aligned;
-    const FLinearColor Mark = Captured ? White : NeedsChip ? SocketTint : Signal;
+    const FLinearColor IceWhite = Swatch(0xDCE4EC);
+    const FLinearColor LimeActive = Swatch(0x76B900);
+    const FLinearColor Mark = Captured ? LimeActive : IceWhite;
     const double FaceZ[] = {-1.41,-1.474,1.225,2.21};
     const FVector GuideCenter = Captured ? PadOrigin+FVector(0.,0.,FaceZ[Fitted]+SnapLift) : Seat;
-    const double BorderWidth = NeedsChip ? .105 : .50;
+    const double BorderWidth = NeedsChip ? .085 : .36;
     const FVector2D Border = Span+FVector2D(BorderWidth,BorderWidth);
-    const double Stroke = NeedsChip ? .56 : .92;
-    const auto MarkEdge = [&](FVector A,FVector B)
+    const double Stroke = NeedsChip ? .52 : .92;
+    const double TickLen = NeedsChip ? .14 : .24;
+
+    // Crisp 1.5px L-shaped corner hitmarker/CAD brackets with subtle 1px tick marks (zero muddy fill).
+    const auto MarkEdge = [&](FVector A,FVector B,float Weight=1.5f)
     {
         const FVector2D Start = OnGlass(A);
         const FVector2D End = OnGlass(B);
-        const float X = Left+float(Start.X)*Scale, Y = Top+float(Start.Y)*Scale;
-        const float U = Left+float(End.X)*Scale, V = Top+float(End.Y)*Scale;
-        DrawLine(X,Y,U,V,FLinearColor(.006f,.015f,.018f),(NeedsChip?5.5f:4.f)*Scale);
-        DrawLine(X,Y,U,V,Mark,(NeedsChip?2.6f:2.f)*Scale);
+        DrawLine(Left+float(Start.X)*Scale,Top+float(Start.Y)*Scale,
+                 Left+float(End.X)*Scale,Top+float(End.Y)*Scale,Mark,Weight*Scale);
     };
     for (double SX : {-1.,1.})
         for (double SY : {-1.,1.})
         {
             const FVector A = GuideCenter + FVector(SX*Border.X,SY*Border.Y,0.);
-            MarkEdge(A,A-FVector(SX*Stroke,0.,0.));
-            MarkEdge(A,A-FVector(0.,SY*Stroke,0.));
+            MarkEdge(A,A-FVector(SX*Stroke,0.,0.),1.5f);
+            MarkEdge(A,A-FVector(0.,SY*Stroke,0.),1.5f);
+            // Subtle precision CAD tick marks near each corner tip
+            const FVector MidX = A - FVector(SX*(Stroke*0.58),0.,0.);
+            const FVector MidY = A - FVector(0.,SY*(Stroke*0.58),0.);
+            MarkEdge(MidX, MidX - FVector(0.,SY*TickLen,0.), 1.0f);
+            MarkEdge(MidY, MidY - FVector(SX*TickLen,0.,0.), 1.0f);
         }
-    if (NeedsChip)
-    {
-        // Project the nearest long PCB edge, including clearance for the
-        // connector. Keep the entire horizontal caption beyond that edge
-        // at any cradle angle. The lead runs away from the GPU package.
-        const double Side=PadOrigin.X>0. ? 1. : -1.;
-        const FVector2D Socket=OnGlass(GuideCenter);
-        const FVector2D Start=OnGlass(GuideCenter+FVector(Side*Border.X,0.,0.));
-        const FVector2D Edge=OnGlass(FVector(Side*7.65,PadOrigin.Y,Seat.Z));
-        const FVector2D Along=OnGlass(FVector(Side*7.65,PadOrigin.Y+1.,Seat.Z))-Edge;
-        FVector2D Normal=FVector2D(-Along.Y,Along.X).GetSafeNormal();
-        if (FVector2D::DotProduct(Normal,Edge-Socket)<0.) Normal=-Normal;
-        const double Offset=66.*FMath::Abs(Normal.X)+18.*FMath::Abs(Normal.Y)+11.;
-        const FVector2D Tag=Edge+Normal*Offset;
-        const float TX=float(Tag.X), TY=float(Tag.Y);
-        const float Nearness=InHand ? FMath::Clamp(1.f-float((PartPointer-Socket).Size())/148.f,0.f,1.f) : 0.f;
-        const FLinearColor Lead=Mark.CopyWithNewOpacity(Captured ? 1.f : .62f+.38f*Nearness);
-        DrawLine(Left+float(Start.X)*Scale,Top+float(Start.Y)*Scale,Left+TX*Scale,Top+TY*Scale,Lead,1.5f*Scale);
-        Round(TX-66,TY-18,132,36,5,Graphite);
-        Readout(SocketID,TX-34,TY-10,20,Mark,.5f);
-        Box(TX-6,TY-9,1,18,Hairline);
-        Readout(SampleSpec.PackageGB==2 ? TEXT("+2 GB") : TEXT("+4 GB"),TX+29,TY-10,19,White,.5f);
 
-        // Registration ticks close in as the real part approaches. Keep
-        // them fixed with reduced motion. Alignment still uses OnContact.
-        const double Space=bReducedMotion ? .24 : .12+.32*(1.-Nearness);
-        for (double Sign : {-1.,1.})
+    // Compact obsidian-glass callout pill (#0E1115, 1px #2D353F border, 4px radius) for GPU & M01/M02
+    if (Fitted==0 || NeedsChip)
+    {
+        const double Side = NeedsChip ? (PadOrigin.X>0. ? 1. : -1.) : 1.;
+        const FVector2D Socket = OnGlass(GuideCenter);
+        const FVector2D Anchor = OnGlass(GuideCenter + FVector(Side*Border.X, -Border.Y, 0.));
+        const FVector2D Edge = OnGlass(FVector(Side*7.65, PadOrigin.Y, Seat.Z));
+        const FVector2D Along = OnGlass(FVector(Side*7.65, PadOrigin.Y+1., Seat.Z)) - Edge;
+        FVector2D Normal = FVector2D(-Along.Y, Along.X).GetSafeNormal();
+        if (FVector2D::DotProduct(Normal, Edge-Socket)<0.) Normal = -Normal;
+        const float PillW = NeedsChip ? 108.f : 96.f;
+        const float PillH = 28.f;
+        const double Offset = (PillW*0.5+8.)*FMath::Abs(Normal.X) + (PillH*0.5+8.)*FMath::Abs(Normal.Y) + 10.;
+        const FVector2D Tag = Edge + Normal*Offset;
+        const float TX = float(Tag.X), TY = float(Tag.Y);
+        const float Nearness = InHand ? FMath::Clamp(1.f-float((PartPointer-Socket).Size())/148.f,0.f,1.f) : 0.f;
+        const FLinearColor LeadCol = Mark.CopyWithNewOpacity(Captured ? 0.95f : 0.65f+0.30f*Nearness);
+
+        // Delicate 1px hairline leader line + small glowing anchor dot at the socket corner
+        DrawLine(Left+float(Anchor.X)*Scale,Top+float(Anchor.Y)*Scale,
+                 Left+TX*Scale,Top+TY*Scale,LeadCol,1.0f*Scale);
+        Round(float(Anchor.X)-4.5f,float(Anchor.Y)-4.5f,9.f,9.f,4.5f,Mark.CopyWithNewOpacity(0.28f));
+        Round(float(Anchor.X)-2.f,float(Anchor.Y)-2.f,4.f,4.f,2.f,Mark);
+
+        // Obsidian-glass pill body (#0E1115) with crisp 1px #2D353F border and 4px corner radius
+        const FLinearColor ObsidianBg = Swatch(0x0E1115).CopyWithNewOpacity(0.94f);
+        const FLinearColor ObsidianBorder = Swatch(0x2D353F);
+        Round(TX-PillW*0.5f-1.f,TY-PillH*0.5f-1.f,PillW+2.f,PillH+2.f,5.f,ObsidianBorder);
+        Round(TX-PillW*0.5f,TY-PillH*0.5f,PillW,PillH,4.f,ObsidianBg);
+        if (NeedsChip)
         {
-            const FVector Tick=GuideCenter+FVector(0.,Sign*(Border.Y+Space),0.);
-            MarkEdge(Tick,Tick+FVector(0.,Sign*.24,0.));
+            Readout(SocketID,TX-27.f,TY-8.f,14.5f,Mark,.5f);
+            Box(TX-4.f,TY-7.f,1.f,14.f,ObsidianBorder);
+            Readout(SampleSpec.PackageGB==2 ? TEXT("+2 GB") : TEXT("+4 GB"),TX+25.f,TY-8.f,14.f,White,.5f);
+        }
+        else
+        {
+            Readout(TEXT("GPU"),TX-23.f,TY-8.f,14.5f,Mark,.5f);
+            Box(TX-2.f,TY-7.f,1.f,14.f,ObsidianBorder);
+            Readout(TEXT("DIE"),TX+22.f,TY-8.f,14.f,White,.5f);
         }
     }
 }
@@ -172,9 +204,11 @@ const auto PresentPart = [&]()
     {
         const auto StageLoose=[&](USceneComponent* Group,int Type,int Package)
         {
-            const FVector Ray=ViewRay(MatSlot(Type,Package));
+            // Project resting mat parts using the fixed unzoomed base camera so they stay
+            // physically nailed to the ESD mat during Right-Click Zoom!
+            const FVector Ray=MatBaseRay(MatSlot(Type,Package));
             const double Factor=TrayScale[Type];
-            const FVector Location=Eye+Ray*((81.04-BaseZ[Type]*Factor-Eye.Z)/Ray.Z);
+            const FVector Location=MatBaseEye+Ray*((81.04-BaseZ[Type]*Factor-MatBaseEye.Z)/Ray.Z);
             const FTransform Target(Home.BayTurn(),Location,FVector(Factor));
             if (!Group->GetComponentTransform().Equals(Target,1.e-8)) Group->SetWorldTransform(Target);
             if (!Group->IsVisible()) Group->SetVisibility(true,true);
@@ -195,25 +229,45 @@ const auto PresentPart = [&]()
     if (Snap)
     {
         Pos = Inspection.TransformPosition(PadOrigin+FVector(0.,0.,RestZ[Step]+SnapLift));
+        DragAnchorWorldXY = FVector2D(Pos.X, Pos.Y);
+        bHasDragAnchor = true;
+    }
+    else if (!Held)
+    {
+        // Resting active part stays anchored in fixed world space on the mat/tray even while RMB zooming.
+        const FVector Ray = MatBaseRay(TrayCenter);
+        const double Z = 81.04 - BaseZ[Step]*Size;
+        Pos = MatBaseEye + Ray*((Z - MatBaseEye.Z)/Ray.Z);
+        bHasDragAnchor = false;
     }
     else
     {
-        // Keep the piece above both the sloped board and the flat mat.
-        // At extreme cursor positions the ray can miss the board entirely.
-        const FVector2D P = Held ? FVector2D(FMath::Clamp(PartPointer.X,0.,1600.),
-                                             FMath::Clamp(PartPointer.Y,0.,900.)) : TrayCenter;
+        // Dragged part stays cleanly anchored under the cursor raycast on the hover plane.
+        const FVector2D P(FMath::Clamp(PartPointer.X,0.,1600.), FMath::Clamp(PartPointer.Y,0.,900.));
         const FVector Ray = ViewRay(P);
-        double Z = 81.04-BaseZ[Step]*Size;
-        if (Held)
-        {
-            const double Hover = RestZ[Step]+(Step<2 ? 3.5 : 4.5);
-            const FVector LocalDirection = Inspection.InverseTransformVector(Ray);
-            const double Distance = (Hover-LocalEye.Z)/LocalDirection.Z;
-            const double AboveBoard = Eye.Z + Ray.Z*Distance;
-            const double AboveMat = Step<2 ? 87. : 91.;
-            Z = FMath::Max(AboveMat,AboveBoard);
-        }
+        const double Hover = RestZ[Step]+(Step<2 ? 3.5 : 4.5);
+        const FVector LocalDirection = Inspection.InverseTransformVector(Ray);
+        const double Distance = (Hover-LocalEye.Z)/LocalDirection.Z;
+        const double AboveBoard = Eye.Z + Ray.Z*Distance;
+        const double AboveMat = Step<2 ? 87. : 91.;
+        const double Z = FMath::Max(AboveMat,AboveBoard);
         Pos = Eye + Ray*((Z-Eye.Z)/Ray.Z);
+        const bool Zooming = FMath::Abs(BenchZoomAlpha - PrevBenchZoomAlpha) > 0.001f;
+        if (bHasDragAnchor && Zooming)
+        {
+            const FVector2D DesiredXY(Pos.X, Pos.Y);
+            const FVector2D DeltaXY = DesiredXY - DragAnchorWorldXY;
+            if (DeltaXY.Size() > 1.2)
+            {
+                const FVector2D ClampedXY = DragAnchorWorldXY + DeltaXY.GetClampedToMaxSize(1.2);
+                Pos.X = ClampedXY.X;
+                Pos.Y = ClampedXY.Y;
+            }
+        }
+        Pos.X = FMath::Clamp(Pos.X, LabCenter.X - 36., LabCenter.X + 36.);
+        Pos.Y = FMath::Clamp(Pos.Y, LabCenter.Y - 40., LabCenter.Y + 46.);
+        DragAnchorWorldXY = FVector2D(Pos.X, Pos.Y);
+        bHasDragAnchor = true;
     }
     USceneComponent* Piece = Step==0 ? GpuDie.Get() :
         Step==1 ? MemoryBanks[Lab.ChipsFitted()].Get() :

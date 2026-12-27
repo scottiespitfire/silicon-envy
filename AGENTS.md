@@ -1,5 +1,9 @@
 # Silicon Envy studio
 
+**Active project.** Work from this directory. The folder suffix is a historical label. Check `ProjectVersion` in [DefaultGame.ini](Config/DefaultGame.ini) and read [StudioQueue](Design/StudioQueue.md) from the top. The sibling VectraReal and Vectra checkouts are historical. Keep the audio dependencies at their existing paths.
+
+**Desktop handoff.** Maintain one **Silicon Envy - GPU Tycoon** shortcut to this project's `Play-VectraReal.cmd` with Logo 03 from `Build/Windows/Application.ico`. Keep its title version in sync with ProjectVersion. Run `.\Tools\CheckLauncher.ps1` on the studio PC and `python -I -B Tools/Vectra.py check` before handoff. Reuse the installed shortcut for future milestones.
+
 Scott starts each playtest with **New Game**. Use a fresh company in an isolated profile for the main test route. Leave his personal slots alone and skip routine checksums, backups and reports on them. Use disposable test saves for persistence and migration checks when relevant.
 
 The permanent visual standard is [Round 22](Design/RealismDirective.md). Read the [current review](Design/RealismReview.md), [coverage checklist](Design/RealismCoverage.md), [art inventory](Design/ArtInventory.csv) and [surface register](Design/SurfaceAssets.csv). Include fur, hair, feathers, grass, leaves, water and skin in every review. Check the view in motion at walking height and at interaction distance, with weather, shadows, temporal reconstruction, reduced motion, contact sounds and the low preset. Verify silhouettes as well as materials. Test both visual progression modes against the same jobs and saves.
@@ -51,6 +55,6 @@ Scott authorizes the available ElevenLabs Starter balance for game development. 
 
 ## Local audio previews
 
-From VectraReal, run `python -I -B Tools/StableAudio.py check` to verify the local installation. Use `python -I -B Tools/StableAudio.py sfx --prompt "A single mechanical switch click" --seconds 2 --seed 324` for effects. Replace `sfx` with `draft` for Small Music or `music` for Medium with the large decoder. Omit the seed for a fresh take. These commands use the offline Windows CPU runtime in the sibling StableAudio folder, with no API credits or game dependency.
+From this project directory, run `python -I -B Tools/StableAudio.py check` to verify the local installation. Use `python -I -B Tools/StableAudio.py sfx --prompt "A single mechanical switch click" --seconds 2 --seed 324` for effects. Replace `sfx` with `draft` for Small Music or `music` for Medium with the large decoder. Omit the seed for a fresh take. These commands use the offline Windows CPU runtime in the sibling StableAudio folder, with no API credits or game dependency.
 
 Each invocation prints the new 48 kHz stereo WAV path under `Saved/StableAudio`. Its adjacent `take.json` records the prompt, seed and model. Keep test renders out of packaged content. For commercial use, confirm [Stability AI registration](https://stability.ai/community-license) under the [model license](https://huggingface.co/stabilityai/stable-audio-3-optimized/blob/main/LICENSE.md) and preserve provenance for selected audio.

@@ -37,7 +37,7 @@ namespace
     };
 }
 
-// Only the requested RPM changes across threads. The recorded airflow is
+// Only RPM and normalized GPU demand cross threads. The recorded airflow is
 // immutable and each mixer voice keeps its own read position and phases.
 struct FBenchFanMotor
 {
@@ -46,12 +46,13 @@ struct FBenchFanMotor
     double Cursor=0.;
     float Rumble=0.f;
     std::atomic<float> Target{0.f};
-    float Speed=0.f, Gain=0.f;
+    std::atomic<float> TargetDemand{0.f};
+    float Speed=0.f, Gain=0.f, Demand=0.f;
     float Air=0.f, Low=0.f, Body=0.f;
     uint32 Rotor=0, Twin=0, Seed=251607u;
     float Table[1025]{};
 
-    explicit FBenchFanMotor(float RPM) : Target(RPM), Speed(RPM*.62f)
+    FBenchFanMotor(float RPM,float InitialDemand) : Target(RPM), TargetDemand(InitialDemand), Speed(RPM*.62f)
     {
         static const auto Recording=MakeShared<FBenchFanTake,ESPMode::ThreadSafe>();
         Take=Recording;
@@ -67,16 +68,20 @@ struct FBenchFanMotor
     void Render(float* Out,int32 Count)
     {
         const float Requested=Target.load(std::memory_order_relaxed);
+        const float Utilization=TargetDemand.load(std::memory_order_relaxed);
         const auto& PCM=Take->Samples;
         for (int32 I=0;I<Count;++I)
         {
             Speed+=.00045f*(Requested-Speed);
-            const float Load=FMath::Min(1.f,Speed/2300.f);
-            Gain+=.00085f*(.004f+.029f*Load*Load-Gain);
+            // Load changes faster than rotor speed. Keep the tonal center locked
+            // to RPM and let the airflow open up before the blades catch up.
+            Demand+=(Utilization>Demand?.00060f:.00016f)*(Utilization-Demand);
+            const float Load=FMath::Min(1.f,Speed/2300.f)+FMath::Max(0.f,Speed-2300.f)*.0001f;
+            Gain+=.00085f*((.004f+.029f*Load*Load)*(.82f+.36f*Demand)-Gain);
             Seed=1664525u*Seed+1013904223u;
             const float White=float(Seed>>8)*(1.f/8388608.f)-1.f;
             // Open the air band gradually under load. Remove low rumble.
-            Air+=(.105f+.128f*Load)*(White-Air);
+            Air+=(.105f+.128f*Load+.036f*Demand)*(White-Air);
             Body+=.064f*(Air-Body);
             Low+=.016f*(Body-Low);
             const float Wash=.79f*(Air-Low)+.37f*(Body-Low);
@@ -87,7 +92,7 @@ struct FBenchFanMotor
             Rotor+=Step;
             Twin+=Step+Step/138u;
             const float Blades=.042f*Tone(11u*Rotor)+.027f*Tone(11u*Twin);
-            const float MotorTone=.040f*Tone(4u*Rotor)+.012f*Tone(22u*Rotor);
+            const float MotorTone=.040f*Tone(4u*Rotor)+.012f*Tone(22u*Rotor)+.009f*Demand*Tone(33u*Rotor);
             if(PCM.IsEmpty())
             {
                 Out[I]=1.75f*Gain*(Wash+Blades+MotorTone);
@@ -105,19 +110,21 @@ struct FBenchFanMotor
     }
 };
 
-void UBenchFanWave::InitializeFan(float RPM)
+void UBenchFanWave::InitializeFan(float RPM,float Demand)
 {
     SetSampleRate(FBenchFanMotor::Rate);
     NumChannels=1;
     bLooping=true;
     bCanProcessAsync=true;
     VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
-    Motor=MakeShared<FBenchFanMotor,ESPMode::ThreadSafe>(RPM);
+    Motor=MakeShared<FBenchFanMotor,ESPMode::ThreadSafe>(RPM,Demand);
 }
 
-void UBenchFanWave::SetFanSpeed(float RPM)
+void UBenchFanWave::SetFanSpeed(float RPM,float Demand)
 {
-    if (Motor) Motor->Target.store(RPM,std::memory_order_relaxed);
+    if (!Motor) return;
+    Motor->Target.store(RPM,std::memory_order_relaxed);
+    Motor->TargetDemand.store(Demand,std::memory_order_relaxed);
 }
 
 int32 UBenchFanWave::GeneratePCMData(uint8* PCMData,const int32 SamplesNeeded)
@@ -127,7 +134,7 @@ int32 UBenchFanWave::GeneratePCMData(uint8* PCMData,const int32 SamplesNeeded)
     return SamplesNeeded*int32(sizeof(float));
 }
 
-void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM)
+void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM,float UsagePercent)
 {
     static const bool bDisabled=FParse::Param(FCommandLine::Get(),TEXT("nosound"));
     static TMap<TWeakObjectPtr<UWorld>,double> NextStart;
@@ -144,13 +151,14 @@ void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Locati
         return;
     }
     RPM=FMath::Min(RPM,4500.f);
+    const float Demand=FMath::IsFinite(UsagePercent)?FMath::Clamp(UsagePercent*.01f,0.f,1.f):0.f;
     const float Level=FxGain(World);
     if (IsValid(Voice))
     {
         auto* Wave=Cast<UBenchFanWave>(Voice->Sound.Get());
         if (Wave && Voice->GetWorld()==World && Voice->IsPlaying())
         {
-            Wave->SetFanSpeed(RPM);
+            Wave->SetFanSpeed(RPM,Demand);
             if(!FMath::IsNearlyEqual(Voice->VolumeMultiplier,Level)) Voice->SetVolumeMultiplier(Level);
             if (!Voice->GetComponentLocation().Equals(Location,.5)) Voice->SetWorldLocation(Location);
             return;
@@ -158,6 +166,7 @@ void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Locati
         Voice->Stop();
     }
     Voice=nullptr;
+    if (Level<=0.f) return;
     // Bound retries if the mixer rejects the voice or loses its device.
     const TWeakObjectPtr<UWorld> Key(World);
     const double Now=FPlatformTime::Seconds();
@@ -166,7 +175,7 @@ void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Locati
         if (!It.Key().IsValid()) It.RemoveCurrent();
     NextStart.Add(Key,Now+1.);
     auto* Wave=NewObject<UBenchFanWave>();
-    Wave->InitializeFan(RPM);
+    Wave->InitializeFan(RPM,Demand);
     auto* Range=NewObject<USoundAttenuation>(Wave);
     auto& Settings=Range->Attenuation;
     Settings.bSpatialize=true;

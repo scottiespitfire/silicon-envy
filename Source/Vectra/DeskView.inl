@@ -15,9 +15,10 @@ const auto& Target=Sim.BoardAt(Sim.Tier());
 const bool StarterJob=Sim.Starter();
 const bool EliJob=StarterJob && Sim.Tier()==0;
 const FString DeskPlatform=StarterJob ? TEXT("VX 10") : TEXT("VX 90");
-const FString DeskBuyer=StarterJob ? (EliJob ? TEXT("Eli") : TEXT("Nora")) : TEXT("Northline");
-const FString DeskRecipient=StarterJob ? DeskBuyer : FString(TEXT("Maya Ortiz"));
-const FString DeskAccount=StarterJob ? DeskBuyer : FString(TEXT("Northline Retail"));
+const int32 CustomBuyer=Sim.BuildSpec().Buyer;
+const FString DeskBuyer=CustomBuyer==1 ? TEXT("Jae Park") : CustomBuyer==2 ? TEXT("Sam Rivera") : StarterJob ? (EliJob ? TEXT("Eli") : TEXT("Nora")) : TEXT("Northline");
+const FString DeskRecipient=(StarterJob || CustomBuyer) ? DeskBuyer : FString(TEXT("Maya Ortiz"));
+const FString DeskAccount=(StarterJob || CustomBuyer) ? DeskBuyer : FString(TEXT("Northline Retail"));
 const FLinearColor Panel=StudioPanel, Raised=StudioRule, Rule=StudioRule;
 const FLinearColor BodyText=StudioWhite, Focus=FMath::Lerp(StudioPanel,StudioLime,.08f), Bright=Swatch(0xD2FF78);
 const auto Stroke=[&](float X,float Y,float X1,float Y1,FLinearColor Color,float Weight=2.f){
@@ -30,7 +31,11 @@ const FString CurrentModel(UTF8_TO_TCHAR(Sim.Brand().Models[Sim.Tier()]));
 if (!bMarketTab || bDesktop) { VisualStudy=0; bCashStatement=false; }
 if (bBrandView)
 {
+    const auto PanelBrandView=[&]()
+    {
 #include "BrandView.inl"
+    };
+    PanelBrandView();
     return;
 }
 #include "Desktop.inl"
@@ -50,12 +55,20 @@ if (Page==9)
 }
 if (Page==8)
 {
+    const auto PanelWorkshopView=[&]()
+    {
 #include "WorkshopView.inl"
+    };
+    PanelWorkshopView();
     return;
 }
 if (Page==1)
 {
+    const auto PanelMailView=[&]()
+    {
 #include "MailView.inl"
+    };
+    PanelMailView();
     return;
 }
 
@@ -70,13 +83,21 @@ if (Page>=5)
 }
 if (Page==2)
 {
+    const auto PanelStoreView=[&]()
+    {
 #include "StoreView.inl"
+    };
+    PanelStoreView();
     return;
 }
 
 if (Page==4)
 {
+    const auto PanelMarketView=[&]()
+    {
 #include "MarketView.inl"
+    };
+    PanelMarketView();
     return;
 }
 
@@ -84,7 +105,11 @@ if (Sim.PairUnlocked())
 {
     if (bPairView)
     {
+    const auto PanelPairView=[&]()
+    {
 #include "PairView.inl"
+    };
+    PanelPairView();
         return;
     }
     const bool OffersHot=Over(530,54,235,46);
@@ -92,4 +117,8 @@ if (Sim.PairUnlocked())
     Text(TEXT("Buyer offers"),648,66,21,Signal,.5f,true);
     if (Click && OffersHot) { bPairView=true; Cue(Vectra::UiOpen); return; }
 }
+    const auto PanelOrdersView=[&]()
+    {
 #include "OrdersView.inl"
+    };
+    PanelOrdersView();

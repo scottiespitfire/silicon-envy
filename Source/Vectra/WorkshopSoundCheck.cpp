@@ -36,6 +36,42 @@ void AVectraLab::TestWorkshopMix()
         FTimerHandle Handle;
         GetWorld()->GetTimerManager().SetTimer(Handle,FTimerDelegate::CreateWeakLambda(this,MoveTemp(Fn)),T,false);
     };
+    if (FParse::Param(FCommandLine::Get(),TEXT("VectraCraftMix")))
+    {
+        At(.7f,[this](){ Mixer::StartRecordingOutput(this,9.f); });
+        for(int32 I=0;I<7;++I)
+            At(1.f+I,[this,I](){ Vectra::PlayStudioCue(GetWorld(),Vectra::EStudioCue(int32(Vectra::CraftClick)+I)); });
+        At(8.f,[this](){
+            Vectra::SetNoticeGain(GetWorld(),0.f);
+            Vectra::PlayStudioCue(GetWorld(),Vectra::CraftPaid);
+        });
+        At(8.9f,[this,PriorGain=Vectra::NoticeGain(GetWorld())](){ Vectra::SetNoticeGain(GetWorld(),PriorGain); Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("CraftMix"),FString()); });
+        // Keep the original WAV and its windows intact. Use the same cue routing
+        // as play for six A/B takes, a half-volume repeat and a muted event.
+        At(10.1f,[this](){
+            UE_LOG(LogTemp,Display,TEXT("VECTRA_CRAFT_MIX_CAPTURE"));
+            Vectra::SetNoticeGain(GetWorld(),1.f);
+            Mixer::StartRecordingOutput(this,9.f);
+        });
+        for(int32 I=0;I<6;++I)
+            At(10.4f+I,[this,I](){
+                Vectra::PlayStudioCue(GetWorld(),I<2?Vectra::UiResearch:I<4?Vectra::UiSale:Vectra::UiReview);
+            });
+        At(16.4f,[this](){
+            Vectra::SetNoticeGain(GetWorld(),.5f);
+            Vectra::PlayStudioCue(GetWorld(),Vectra::UiResearch);
+        });
+        At(17.4f,[this](){
+            Vectra::SetNoticeGain(GetWorld(),0.f);
+            Vectra::PlayStudioCue(GetWorld(),Vectra::UiSale);
+        });
+        At(18.3f,[this,PriorGain=Vectra::NoticeGain(GetWorld())](){
+            Vectra::SetNoticeGain(GetWorld(),PriorGain);
+            Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("RewardMix"),FString());
+        });
+        At(19.5f,[](){ UE_LOG(LogTemp,Display,TEXT("VECTRA_REWARD_MIX_CAPTURE")); FPlatformMisc::RequestExit(false); });
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(),TEXT("VectraRadioMix")))
     {
         // The receiver resets its melody, noise seed and room taps when
@@ -536,21 +572,22 @@ void AVectraLab::TestWorkshopMix()
         const auto TestVoice=MakeShared<TWeakObjectPtr<UAudioComponent>>();
         const auto Passed=MakeShared<bool>(true);
         At(Start,[this](){ Mixer::StartRecordingOutput(this,10.f); });
-        const auto RunFan=[this,TestVoice,Passed](float RPM, double Distance)
+        const auto RunFan=[this,TestVoice,Passed](float RPM, double Distance,float UsagePercent)
         {
             FVector Ear; FRotator Facing;
             PlayerOwner->GetPlayerViewPoint(Ear,Facing);
             auto* Voice=TestVoice->Get();
             auto* Prior=Voice;
-            Vectra::UpdateBenchFan(GetWorld(),Voice,Ear+Facing.Vector()*Distance,RPM);
+            Vectra::UpdateBenchFan(GetWorld(),Voice,Ear+Facing.Vector()*Distance,RPM,UsagePercent);
             if ((RPM>0 && (!IsValid(Voice) || (Prior && Voice!=Prior))) || (RPM==0 && Voice)) *Passed=false;
             *TestVoice=Voice;
         };
-        At(Start+.35f,[RunFan](){RunFan(660,55);});
-        At(Start+2.1f,[RunFan](){RunFan(2180,55);});
-        At(Start+4.25f,[RunFan](){RunFan(2180,470);});
-        At(Start+6.25f,[RunFan](){RunFan(0,470);});
-        At(Start+6.85f,[RunFan](){RunFan(0,470);});
+        At(Start+.35f,[RunFan](){RunFan(660,55,0);});
+        At(Start+2.1f,[RunFan](){RunFan(2180,55,10);});
+        At(Start+3.0f,[RunFan](){RunFan(2180,55,100);});
+        At(Start+4.25f,[RunFan](){RunFan(2180,470,100);});
+        At(Start+6.25f,[RunFan](){RunFan(0,470,0);});
+        At(Start+6.85f,[RunFan](){RunFan(0,470,0);});
         At(Start+7.95f,[this](){
             Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("FanMix"),FString());
         });

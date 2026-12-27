@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CoreTypes.h"
+#include "CoreMinimal.h"
 #include "Math/Transform.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
@@ -25,6 +25,7 @@ namespace Vectra
         TWeakObjectPtr<AActor> Parcel;
     };
 
+    void MatchOpenMailer(const FShippingProps& Props,const FString& Maker,const FString& Model,int32 MemoryGB);
     FShippingProps BuildShipping(AActor* Office, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint);
 
     // Desk-local cm. The label feeds toward -X, even after a desk rotation.
@@ -69,5 +70,5 @@ namespace Vectra
     void UpdateShipping(const FShippingProps& Props, EDispatch Dispatch, AActor* ReferenceRig,
                         UCameraComponent* Camera, bool bWalking, float PrintProgress=1.f,
                         const FTransform& DeskPose=FTransform::Identity,
-                        FVector PrinterSpot=FVector(-20.,53.,83.));
+                        FVector PrinterSpot=FVector(-20.,53.,83.),bool HasMailer=true);
 }

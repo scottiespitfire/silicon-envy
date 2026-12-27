@@ -5,6 +5,7 @@ const bool ReturnHot=Over(56,266,306,44);
 const bool BasilHot=Over(56,98,147,44),SucculentHot=Over(211,98,151,44);
 if(Pressed(EKeys::Z) || (Click && CancelHot))
 {
+    if(PendingCarton!=INDEX_NONE) {CloseDecor(false);return;}
     Home.ShowSeats(Home.Seating());
     PotItem=INDEX_NONE;
     SeatBlock=nullptr;
@@ -112,6 +113,7 @@ if(Accept && !SeatBlock)
         PotItem=INDEX_NONE;
         SeatBlock=nullptr;
         Cue(Vectra::UiConfirm);
+        if(PendingCarton!=INDEX_NONE) CloseDecor(true);
         return;
     }
     SeatBlock=TEXT("Leave a clear path to the desk");
@@ -179,6 +181,6 @@ Text(TEXT("R   Return to original spot"),209,278,18,White,.5f,true,285);
 Round(355,789,890,69,6,Graphite);
 Round(362,796,174,53,4,CancelHot ? Hairline : SurfaceUI);
 Text(TEXT("Z   Cancel"),449,810,20,White,.5f,true);
-Text(SeatBlock ? SeatBlock : TEXT("Place, then Apply to keep"),788,810,19,Tint,.5f,true,482);
+Text(SeatBlock ? SeatBlock : PendingCarton!=INDEX_NONE ? TEXT("Enter places it here") : TEXT("Place, then Apply to keep"),788,810,19,Tint,.5f,true,482);
 Round(1040,796,198,53,4,SeatBlock ? Hairline : AcceptHot ? HoverLime : Signal);
 Text(TEXT("Enter   Place"),1139,810,20,SeatBlock ? MutedUI : Graphite,.5f,true,182);

@@ -1,7 +1,6 @@
 #include "VectraLab.h"
 
 #include "BenchWidget.h"
-#include "BenchmarkTelemetry.h"
 #include "WorkshopPalette.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/WidgetComponent.h"
@@ -12,7 +11,7 @@ void AVectraLab::DrawRigDisplay()
 {
     if (!Mode || !Office || !Canvas || !Canvas->SceneView || !PlayerOwner || !PlayerOwner->PlayerCameraManager) return;
     const auto& Company = Mode->Simulation;
-    if (Company.Kit()!=Vectra::EKit::AtBench || Company.Dispatch()!=Vectra::EDispatch::Bench) return;
+    if (!Company.Equipment().Has(Vectra::EquipComputer) || WaitingEquipment.Has(Vectra::EquipComputer)) return;
     if (BenchWidget && BenchWidget->IsVisible() && BenchWidget->GetRenderTarget()) return;
 
     // The workshop instances have no collision for a visibility trace. Restrict
@@ -69,7 +68,7 @@ void AVectraLab::DrawRigDisplay()
         Quad(A-Along-Across,B+Along-Across,B+Along+Across,A-Along+Across,Tint);
     };
 
-    Vectra::FBenchFace(Company,bRigConnected).Paint(Rect,Stroke);
+    Vectra::FBenchFace(Company,Runs37,bRigConnected,BenchFailDetail,bReducedMotion).Paint(Rect,Stroke);
     Canvas->K2_DrawTriangle(nullptr,MoveTemp(Tris));
 }
 
@@ -77,19 +76,22 @@ void Vectra::FBenchFace::Paint(TFunctionRef<void(double,double,double,double,FLi
                               TFunctionRef<void(FVector2D,FVector2D,double,FLinearColor)> Stroke) const
 {
     using namespace VectraUI;
-    const auto& Spec = Starter ? StarterBoards[Selection] : Boards[Selection];
-    if (!Running && !Ready)
+    if (!Run.Id)
     {
         // Minimal dark Relay standby fallback (real Slate Relay UI renders via BenchWidget).
         Rect(2,2,316,176,Graphite);
         Rect(2,2,316,24,SurfaceUI);
         Rect(2,26,316,1,Hairline);
         Rect(14,38,292,102,SurfaceUI);
+        for(int I=0; I<3; ++I) Rect(117.+I*31.,86,22,5,MutedUI);
         Rect(14,148,292,16,SurfaceUI);
         Rect(14,148,Connected ? 292 : 64,2,Signal);
         return;
     }
-    const auto Reading = Vectra::ReadBenchmark(Spec,Progress);
+    const auto Reading = Run.Sample(Progress).Reading;
+    const FLinearColor Ink = Running ? Signal : Run.FaultTick>=0 ? FaultRed : Run.Passed ? ReadoutWhite : WarnAmber;
+    const float ScaleW = 20.f * FMath::CeilToFloat(FMath::Max(40.f,
+        FMath::Max(float(Run.Spec.PowerWatts), FMath::Max(Run.PeakWatts,Reading.Watts))) * 1.08f / 20.f);
     Rect(2,2,316,176,Graphite);
     Rect(14,55,292,94,SurfaceUI);
     for(int I=1; I<4; ++I) Rect(14,55.+23.5*I,292,1.2,Hairline);
@@ -103,44 +105,50 @@ void Vectra::FBenchFace::Paint(TFunctionRef<void(double,double,double,double,FLi
         if (Watts < Place && I < 2) continue;
         const uint8 Bits = Segments[(Watts/Place)%10];
         const double X = 15.+I*25.;
-        if (Bits&1)  Rect(X+2,11,16,4,Signal);
-        if (Bits&2)  Rect(X+16,14,4,13,Signal);
-        if (Bits&4)  Rect(X+16,30,4,13,Signal);
-        if (Bits&8)  Rect(X+2,42,16,4,Signal);
-        if (Bits&16) Rect(X,30,4,13,Signal);
-        if (Bits&32) Rect(X,14,4,13,Signal);
-        if (Bits&64) Rect(X+2,26.5,16,4,Signal);
+        if (Bits&1)  Rect(X+2,11,16,4,Ink);
+        if (Bits&2)  Rect(X+16,14,4,13,Ink);
+        if (Bits&4)  Rect(X+16,30,4,13,Ink);
+        if (Bits&8)  Rect(X+2,42,16,4,Ink);
+        if (Bits&16) Rect(X,30,4,13,Ink);
+        if (Bits&32) Rect(X,14,4,13,Ink);
+        if (Bits&64) Rect(X+2,26.5,16,4,Ink);
     }
     Stroke({94,26},{99,43},3.5,MutedUI);
     Stroke({99,43},{105,32},3.5,MutedUI);
     Stroke({105,32},{111,43},3.5,MutedUI);
     Stroke({111,43},{116,26},3.5,MutedUI);
     if (Running)
-        for(int I=0; I<3; ++I) Rect(282.+I*9.,32.-6.*I,5,9.+6.*I,Signal);
+        for(int I=0; I<3; ++I) Rect(282.+I*9.,32.-6.*I,5,9.+6.*I,Ink);
+    else if (Run.FaultTick>=0)
+    {
+        Stroke({282,19},{304,41},4.5,Ink);
+        Stroke({282,41},{304,19},4.5,Ink);
+    }
+    else if (!Run.Passed)
+        Rect(280,28,24,5,Ink);
     else
     {
-        Stroke({280,29},{289,38},4.5,Signal);
-        Stroke({289,38},{304,18},4.5,Signal);
+        Stroke({280,29},{289,38},4.5,Ink);
+        Stroke({289,38},{304,18},4.5,Ink);
     }
 
-    // All three designs share the same 0-400 W axis. The last point follows
-    // the live reading, never a sample from the next interval.
-    constexpr int32 Samples = 96;
+    // Same tick spacing as the widget. Never draw past a fault.
+    constexpr int32 Samples = BenchRunTicks / 3;
     const auto Point = [&](float T)
     {
-        const float W = Vectra::ReadBenchmark(Spec,T).Watts;
-        return FVector2D(18.+284.*T,145.-86.*FMath::Clamp(W/400.f,0.f,1.f));
+        const float W = T==Progress ? Reading.Watts : Run.Sample(T).Reading.Watts;
+        return FVector2D(18.+284.*T,145.-86.*FMath::Clamp(W/ScaleW,0.f,1.f));
     };
     FVector2D Last = Point(0.f);
     for(int32 I=1; I<=Samples; ++I)
     {
         const float T = FMath::Min(Progress,float(I)/Samples);
         const FVector2D Next = Point(T);
-        if (T>0.f) Stroke(Last,Next,3.4,Signal);
+        if (T>0.f) Stroke(Last,Next,3.4,Ink);
         Last = Next;
         if (T>=Progress) break;
     }
-    Rect(Last.X-3.,Last.Y-3.,6,6,Signal);
+    Rect(Last.X-3.,Last.Y-3.,6,6,Ink);
     Rect(14,159,292,6,Hairline);
-    if (Progress>0.f) Rect(14,159,292.*Progress,6,Signal);
+    if (Progress>0.f) Rect(14,159,292.*Progress,6,Ink);
 }

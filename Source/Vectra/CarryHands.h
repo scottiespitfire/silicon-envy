@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FounderLook.h"
 
 class AActor;
 class UCameraComponent;
@@ -18,6 +19,7 @@ namespace Vectra
         PinchRight,  // Right-hand pinch: shipping label, beans bag, ramen packet, apple
         PaintRoller, // Right-hand upright grip tracking wall roller
         BallRight,   // Right-hand cupped palm for patio basketball
+        KeyRing,     // Pinch the top of the ring while inspecting the keys
         PlaceGesture // Brief open-palm release impulse
     };
 
@@ -39,6 +41,7 @@ namespace Vectra
     {
         struct FSide
         {
+            FFounderMaterials Look;
             AActor* Actor = nullptr;
             USceneComponent* Root = nullptr;
             USceneComponent* ThumbPivot = nullptr;

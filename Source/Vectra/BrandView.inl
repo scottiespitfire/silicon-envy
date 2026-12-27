@@ -6,6 +6,12 @@ const bool Locked=PackedEdition && !FutureEdit;
 const bool HasCat=Neighborhood.Bond().Trust==Vectra::Tabby::ETrust::Adopted;
 const int BrandJob=Sim.JobIndex()+(FutureEdit ? 1 : 0);
 const auto& BrandBoard=Sim.JobBoard(BrandJob);
+const auto& ProductLine=Sim.Foundry();
+const int RotorCount=ProductLine.Fans(BrandJob);
+const int PrintSeries=FutureEdit ? BrandJob+1 : ProductLine.Generation;
+const FString SeriesCode=FString::Printf(TEXT("G%02d"),PrintSeries);
+const auto FieldY=[HasCat](int Which){return HasCat ? 176.f+91.f*Which : 235.f+125.f*Which;};
+const float FieldHeight=HasCat ? 53.f : 64.f;
 const FString BrandPlatform=BrandBoard.PackageGB==2 ? TEXT("VX 10") : TEXT("VX 90");
 const bool CancelHot=Over(120,789,172,51) || Over(1414,64,68,42);
 if (CancelHot && Click)
@@ -18,13 +24,15 @@ if (CancelHot && Click)
 const auto FocusBrand=[&](int Which)
 {
     BrandField=Which;
+    FinishFocus=0;
     bBrandSelect=true;
     BrandError.Reset();
 };
 if ((Locked && BrandField==1) || (!HasCat && BrandField==2)) FocusBrand(0);
-if (Click && Over(922,188,500,111)) FocusBrand(0);
-if (!Locked && Click && Over(922,313,500,111)) FocusBrand(1);
-if (HasCat && Click && Over(922,542,500,107)) FocusBrand(2);
+if (Click)
+    for(int Which=0;Which<(HasCat ? 3 : 2);++Which)
+        if(!(Which==1 && Locked) && Over(922,FieldY(Which)-35,500,FieldHeight+35))
+            FocusBrand(Which);
 if ((!Locked || HasCat) && Pressed(EKeys::Tab))
     FocusBrand(Locked ? 2-BrandField : (BrandField+1)%(HasCat ? 3 : 2));
 const bool EditingCat=BrandField==2;
@@ -56,15 +64,28 @@ if(EditingCat && Pressed(EKeys::Apostrophe)) TypeChar('\'');
 if(Pressed(EKeys::Hyphen)) TypeChar('-');
 if (!Locked)
 {
-    auto& Finish=BrandDraft.Stripe[Edition];
-    const int Step=EditingCat ? 0 : Pressed(EKeys::Left) ? -1 : Pressed(EKeys::Right) ? 1 : 0;
-    int Choice=(Finish+Step+6)%6;
-    if (Click)
-        for (int K=0;K<6;++K)
-            if (Over(922+86*K,483,68,54)) Choice=K;
-    if (Finish!=Choice)
+    if(!EditingCat)
     {
-        Finish=Choice;
+        if(Pressed(EKeys::Down)) FinishFocus=(FinishFocus+1)%4;
+        if(Pressed(EKeys::Up)) FinishFocus=(FinishFocus+3)%4;
+    }
+    int PickedOption=INDEX_NONE;
+    if (Click)
+    {
+        for (int K=0;K<6;++K)
+            if (Over(922+86*K,483,68,54)) { FinishFocus=0; PickedOption=K; }
+        for(int Row=0;Row<3;++Row)
+            for(int K=0;K<3;++K)
+                if(Over(1026+134*K,554+68*Row,126,46)) { FinishFocus=Row+1; PickedOption=K; }
+    }
+    const int Step=EditingCat ? 0 : Pressed(EKeys::Left) ? -1 : Pressed(EKeys::Right) ? 1 : 0;
+    int& Option=FinishFocus==0 ? BrandDraft.Stripe[Edition] :
+        FinishFocus==1 ? LogoDraft : FinishFocus==2 ? CaseDraft : BoxDraft;
+    const int Choices=FinishFocus ? 3 : 6;
+    const int Choice=PickedOption!=INDEX_NONE ? PickedOption : (Option+Step+Choices)%Choices;
+    if (Option!=Choice)
+    {
+        Option=Choice;
         Cue(Vectra::UiAdjust);
     }
 }
@@ -101,6 +122,10 @@ if (Pressed(EKeys::Enter) || (ApplyHot && Click))
             FMemory::Memcpy(PendingModel,BrandDraft.Models[Edition],sizeof(PendingModel));
             PendingFinish=uint8(BrandDraft.Stripe[Edition]);
         }
+        const int DraftLook=LogoDraft+3*CaseDraft+9*BoxDraft;
+        const int PriorLook=FutureEdit && ProductLine.PendingLook>=0 ?
+            ProductLine.PendingLook : ProductLine.CurrentLook();
+        if(!Locked && DraftLook!=PriorLook) Sim.SetLook(DraftLook,FutureEdit);
         UpdateBrandStripe();
         if (ActiveSlot>=0) SaveProgress(true);
         bBrandView=false;
@@ -130,32 +155,31 @@ U.Type(TEXT("ESC"),1448,85,21,StudioWhite,600,.5f);
 
 for(int K=0;K<(HasCat ? 3 : 2);++K)
 {
-    const float Y=K==2 ? 585 : 235+K*125;
+    const float Y=FieldY(K);
     const bool Selected=BrandField==K;
     const bool Fixed=K==1 && Locked;
     const FString& Label=K==2 ? CatDraft : K ? ModelDraft : CompanyDraft;
     U.Type(K==2 ? TEXT("CAT NAME") : K ? (FutureEdit ? TEXT("NEXT MODEL NAME") : TEXT("MODEL NAME")) : TEXT("COMPANY NAME"),
-        922,Y-28,21,Selected?StudioLime:StudioMuted);
-    U.Type(Fixed?FString(FinalStatus):Digits(Label.Len())+TEXT(" / 20"),1420,Y-28,19,StudioMuted,500,1);
-    U.Field(922,Y,500,64,Selected?StudioLime:(!Fixed && Over(922,Y,500,64)?StudioMuted:StudioRule),
+        922,Y-22,21,Selected?StudioLime:StudioMuted);
+    U.Type(Fixed?FString(FinalStatus):Digits(Label.Len())+TEXT(" / 20"),1420,Y-22,19,StudioMuted,500,1);
+    U.Field(922,Y,500,FieldHeight,Selected?StudioLime:(!Fixed && Over(922,Y,500,FieldHeight)?StudioMuted:StudioRule),
             Selected?Swatch(0x202F32):StudioPanel,Selected);
     if (Selected && bBrandSelect && !Label.IsEmpty())
     {
         const float SelectedW=float(Measure->Measure(Label,StudioFace(Scale,29,600)).X)/Scale;
-        U.Rect(938,Y+13,FMath::Min(468.f,SelectedW+8),38,Swatch(0x3B5141));
+        U.Rect(938,Y+FieldHeight*.5f-19,FMath::Min(468.f,SelectedW+8),38,Swatch(0x3B5141));
     }
-    U.Type(Label+(Selected && !bBrandSelect?TEXT("|"):TEXT("")),942,Y+31,29,Fixed?StudioMuted:StudioWhite,600,0,460);
+    U.Type(Label+(Selected && !bBrandSelect?TEXT("|"):TEXT("")),942,Y+FieldHeight*.5f,29,Fixed?StudioMuted:StudioWhite,600,0,460);
 }
-U.Type(TEXT("ACCENT STRIPE"),922,459,21,StudioMuted);
+U.Type(TEXT("ACCENT STRIPE"),922,459,21,!Locked && !FinishFocus ? StudioLime : StudioMuted);
 const TCHAR* Finishes[]={TEXT("CITRON"),TEXT("GLACIER"),TEXT("COPPER"),TEXT("IRIS"),TEXT("VERMILION"),TEXT("FROST")};
 const auto BrandInk=Swatch(StripeColors[BrandDraft.Stripe[Edition]]);
 if (Locked)
 {
     U.Rect(922,483,500,54,StudioPanel);
     U.Rect(922,483,6,54,BrandInk);
-    U.Body(TEXT("The final card's model and stripe are fixed."),944,510,20,StudioMuted,0,463);
+    U.Body(TEXT("This edition is locked."),944,510,20,StudioMuted,0,463);
 }
-else if (!EditingCat) U.Type(TEXT("LEFT / RIGHT"),1126,459,17,StudioLime,600);
 for(int K=0;!Locked && K<6;++K)
 {
     const float X=922+86*K;
@@ -172,32 +196,27 @@ for(int K=0;!Locked && K<6;++K)
 }
 U.Type(Finishes[BrandDraft.Stripe[Edition]],1420,459,19,StudioBody,500,1);
 
-// Keep the founder's three-slash mark and finish on the print proof.
-if (!HasCat) U.Type(FutureEdit ? TEXT("NEXT BOX LABEL   /   DRAFT") : TEXT("BOX LABEL"),922,577,21,StudioMuted);
-const float LabelY=HasCat ? 660.f : 602.f;
-Round(922,LabelY,500,752-LabelY,4,Swatch(0xEDEEE5));
-for(int K=0;K<3;++K) U.Line(945+K*9,LabelY+37,956+K*9,LabelY+17,K==1?BrandInk:StudioInk,5);
-U.Type(LabelSeller.ToUpper(),993,LabelY+27,21,StudioInk,700,0,390);
-if (HasCat)
+const TCHAR* StyleRows[]={TEXT("LOGO"),TEXT("CASING"),TEXT("BOX")};
+const TCHAR* Styles[][3]={
+    {TEXT("Sweep"),TEXT("Summit"),TEXT("Prism")},
+    {TEXT("Graphite"),TEXT("Pearl"),TEXT("Marine")},
+    {TEXT("Kraft"),TEXT("Carbon"),TEXT("Ivory")}};
+const int Picks[]={LogoDraft,CaseDraft,BoxDraft};
+for(int Row=0;Row<3;++Row)
 {
-    U.Rect(945,705,453,1,Swatch(0x89918D));
-    U.Type(ModelDraft.ToUpper(),945,728,27,StudioInk,700,0,274);
-    U.Type(BrandPlatform+TEXT("  /  ")+GB(BrandBoard.MemoryGB),1398,728,19,StudioInk,600,1,166);
-}
-else
-{
-    U.Rect(945,653,453,1,Swatch(0x89918D));
-    U.Type(ModelDraft.ToUpper(),945,681,33,StudioInk,700,0,342);
-    U.Type(GB(BrandBoard.MemoryGB),1398,681,24,StudioInk,600,1);
-    U.Type(BrandPlatform,946,724,21,StudioInk);
-}
-uint32 Bars=GetTypeHash(ModelDraft)^GetTypeHash(LabelSeller)^uint32(BrandBoard.MemoryGB);
-for (int X=1160;!HasCat && X<1398;)
-{
-    Bars=1664525u*Bars+1013904223u;
-    const int Thickness=1+int(Bars>>30);
-    U.Rect(X,709,Thickness,29,StudioInk);
-    X+=Thickness+2+int((Bars>>24)&3u);
+    const float Y=554.f+68*Row;
+    const bool Selecting=!Locked && !EditingCat && FinishFocus==Row+1;
+    U.Type(StyleRows[Row],922,Y+23,20,Selecting?StudioLime:StudioMuted);
+    for(int K=0;K<3;++K)
+    {
+        const float X=1026.f+134*K;
+        const bool Hot=!Locked && Over(X,Y,126,46);
+        const bool Current=Picks[Row]==K;
+        U.Field(X,Y,126,46,Current ? (Locked ? StudioMuted : StudioLime) : Hot ? StudioMuted : StudioRule,
+            Current ? Swatch(0x253832) : StudioPanel,Current && Selecting);
+        U.Type(Styles[Row][K],X+63,Y+22,20,Current ? StudioWhite : StudioMuted,Current?700:500,.5f,116);
+        if(Current) U.Rect(X+47,Y+40,32,2,Locked ? StudioMuted : StudioLime);
+    }
 }
 
 // Draw the grid and tilted card in one canvas batch. The card's origin is
@@ -223,7 +242,7 @@ for(int Y=146;Y<774;Y+=30)
     const auto Dot=FMath::Lerp(Swatch(0x46575A),Swatch(0x344043),(Y-146)/630.f);
     for(int X=103;X<876;X+=30) Plate(Sheet(X,Y),Sheet(X+1.5f,Y),Sheet(X+1.5f,Y+1.5f),Sheet(X,Y+1.5f),Dot,Dot);
 }
-const auto P=[&](float X,float Y){return Sheet(489+.9863f*X+.165f*Y,438-.165f*X+.9863f*Y);};
+const auto P=[&](float X,float Y){return Sheet(489+.9863f*X+.165f*Y,379-.165f*X+.9863f*Y);};
 const auto Strip=[&](float X,float Y,float W,float H,FLinearColor C)
 {
     Plate(P(X,Y),P(X+W,Y),P(X+W,Y+H),P(X,Y+H),C,C);
@@ -244,9 +263,24 @@ Strip(-267,129,413,22,Swatch(0x143830));
 for(int K=0;K<58;++K) if (K!=8) Strip(-262+7*K,134,5,16,Swatch(0xDBB975));
 Housing(-308,-126,617,263,Alloy,Swatch(0x556368));
 Housing(-307,-128,613,258,Swatch(0xC0CCCE),Swatch(0x58686C));
-Housing(-305,-126,609,254,Swatch(0x3B494F),Swatch(0x182226));
-for(int K=-8;K<=8;++K) Strip(K*7,-49+FMath::Abs(K)*3,4,98-FMath::Abs(K)*6,Swatch(0x192226));
-for(int K=-1;K<=1;++K) Plate(P(K*14,-14),P(K*14+8,-14),P(K*14,14),P(K*14-8,14),BrandInk,BrandInk);
+const uint32 ShellLight[]={0x3B494F,0xF2F0E7,0x396689},ShellDark[]={0x182226,0xA29F94,0x0C2B47};
+Housing(-305,-126,609,254,Swatch(ShellLight[CaseDraft]),Swatch(ShellDark[CaseDraft]));
+const bool ThreeFans=RotorCount==3;
+if(!ThreeFans)
+{
+    for(int K=-8;K<=8;++K) Strip(K*7,-49+FMath::Abs(K)*3,4,98-FMath::Abs(K)*6,Swatch(0x192226));
+    Strip(-36,-30,72,60,Recess);
+}
+const float MarkY=ThreeFans ? -103.f : 0.f;
+if(ThreeFans) Strip(-39,-125,78,39,Recess);
+Vectra::MakerGlyphs::Logo(LogoDraft,[&](double X,double Y,double EndX,double EndY,double Width)
+{
+    const float Height=ThreeFans ? 30.f : 48.f;
+    const auto MarkA=P(X*Height,Y*Height+MarkY),MarkB=P(EndX*Height,EndY*Height+MarkY);
+    const auto D=(MarkB-MarkA).GetSafeNormal();
+    const FVector2D HalfLine(-D.Y*Scale*Height*Width*.5,D.X*Scale*Height*Width*.5);
+    Plate(MarkA-HalfLine,MarkB-HalfLine,MarkB+HalfLine,MarkA+HalfLine,BrandInk,BrandInk);
+});
 for(int Side=-1;Side<=1;Side+=2)
 {
     Strip(Side<0?-274:51,-117,223,5,BrandInk);
@@ -267,18 +301,30 @@ const auto Circle=[&](float X,float Y,float R,FLinearColor Tone,int Sides)
         Prev=Next;
     }
 };
-for (int Side=-1;Side<=1;Side+=2)
+if(RotorCount==1)
 {
-    const float HubX=Side*148.f;
-    Circle(HubX,0,121,Alloy,72);
-    Circle(HubX,0,120,Recess,72);
+    Strip(42,-93,226,186,Recess);
+    for(int K=0;K<17;++K)
+    {
+        const float X=43.f+K*12.4f;
+        Plate(P(X,-93),P(X+6,-93),P(X+25,93),P(X+19,93),
+            Swatch(ShellLight[CaseDraft]),Swatch(ShellDark[CaseDraft]));
+    }
+}
+const auto HubPosition=[RotorCount](int Index){return RotorCount==3 ? (Index-1)*187.f : Index*296.f-148.f;};
+const float DiscScale=ThreeFans ? .738f : 1.f;
+for(int HubIndex=0;HubIndex<RotorCount;++HubIndex)
+{
+    const float HubX=HubPosition(HubIndex);
+    Circle(HubX,0,121*DiscScale,Alloy,72);
+    Circle(HubX,0,120*DiscScale,Recess,72);
     for(int K=0;K<25;++K)
     {
         const float DX=9.f*(K-12);
         const float DY=FMath::Sqrt(115.f*115.f-DX*DX);
-        Strip(HubX+DX,-DY,1.5f,2*DY,Swatch(0x263135));
+        Strip(HubX+DX*DiscScale,-DY*DiscScale,1.5f,2*DY*DiscScale,Swatch(0x263135));
     }
-    const auto Radial=[&](float A,float R){return P(HubX+R*FMath::Cos(A),R*FMath::Sin(A));};
+    const auto Radial=[&](float A,float R){return P(HubX+R*DiscScale*FMath::Cos(A),R*DiscScale*FMath::Sin(A));};
     for(int Blade=0;Blade<11;++Blade)
     {
         const float A=Blade*2.f*PI/11.f;
@@ -289,9 +335,12 @@ for (int Side=-1;Side<=1;Side+=2)
         Plate(Bend,Tip,Radial(A+.18f,112),Radial(A-.09f,80),Alloy,DarkSteel);
         Plate(Tip,Edge,Radial(A+.52f,112),Radial(A+.17f,112),Alloy,DarkSteel);
     }
-    Circle(HubX,0,40,Alloy,48);
-    Circle(HubX,0,39,DarkSteel,48);
-    Circle(HubX,0,35,Recess,48);
+    Circle(HubX,0,40*DiscScale,Alloy,48);
+    Circle(HubX,0,39*DiscScale,DarkSteel,48);
+    Circle(HubX,0,35*DiscScale,Recess,48);
+}
+for (int Side : {-1,1})
+{
     for(int Bolt=-1;Bolt<=1;Bolt+=2)
     {
         const float X=Side*285.f,Y=Bolt*98.f;
@@ -315,13 +364,14 @@ if (auto* HubIcon=VectraUI::StudioLogo(true); HubIcon && HubIcon->GetResource())
 {
     FCanvasTriangleItem CapPrints(P(0,0),P(1,0),P(1,1),HubIcon->GetResource());
     CapPrints.BlendMode=SE_BLEND_Translucent;
-    CapPrints.TriangleList.Reset(4);
-    for (float CenterX : {-148.f,148.f})
+    CapPrints.TriangleList.Reset(2*RotorCount);
+    for(int HubIndex=0;HubIndex<RotorCount;++HubIndex)
     {
+        const float CenterX=HubPosition(HubIndex);
         const FVector2D UVs[]={{0,0},{1,0},{1,1},{0,1}};
         const auto HubPoint=[&](FVector2D UV)
         {
-            return P(CenterX+float(UV.X-.5)*55.f,float(UV.Y-.5)*55.f);
+            return P(CenterX+float(UV.X-.5)*55.f*DiscScale,float(UV.Y-.5)*55.f*DiscScale);
         };
         for (int J=1;J<3;++J)
         {
@@ -336,17 +386,39 @@ if (auto* HubIcon=VectraUI::StudioLogo(true); HubIcon && HubIcon->GetResource())
 }
 for(int K=0;K<4;++K)
 {
-    const float X=K%2?827:130,Y=K<2?181:711;
+    const float X=K%2?827:130,Y=K<2?170:730;
     U.Line(X-9,Y,X+9,Y,Swatch(0x84989A));
     U.Line(X,Y-9,X,Y+9,Swatch(0x84989A));
 }
 U.Type(FutureEdit ? TEXT("NEXT CARD   /   DRAFT") : Locked ? FinalStatus : TEXT("CARD PREVIEW"),
-    153,180,21,FutureEdit?StudioLime:StudioMuted);
-U.Type(BrandPlatform+TEXT("   /   ")+GB(BrandBoard.MemoryGB),803,180,21,StudioMuted,600,1);
-U.Type(ModelDraft.ToUpper(),153,704,34,StudioWhite,700,0,522);
-U.Type(Digits(BrandBoard.PowerWatts)+TEXT(" W"),803,705,23,StudioMuted,500,1);
-if (FutureEdit) U.Body(TEXT("This model and stripe apply when you accept the next order in Mail."),
-    153,743,20,StudioBody,0,650);
+    153,170,21,FutureEdit?StudioLime:StudioMuted);
+U.Type(BrandPlatform+TEXT("  /  ")+GB(BrandBoard.MemoryGB)+TEXT("  /  ")+Digits(RotorCount)+
+    (RotorCount==1 ? TEXT(" FAN") : TEXT(" FANS")),803,170,21,StudioMuted,600,1,364);
+
+// The box proof uses the same dark maker panel, ink and edition sticker as
+// the sealed order. Keep the courier barcode entirely separate from this art.
+const uint32 PaperTone[]={0xB98861,0x253442,0xDDDCD3};
+U.Rect(157,620,648,106,Swatch(0x0E1415));
+Round(153,611,648,106,5,Swatch(PaperTone[BoxDraft]));
+U.Rect(173,611,14,106,BrandInk);
+U.Rect(767,611,14,106,BrandInk);
+U.Rect(206,626,183,76,StudioInk);
+U.Rect(213,634,3,60,BrandInk);
+U.Rect(292,636,1,56,BrandInk);
+Vectra::MakerGlyphs::Logo(LogoDraft,[&](double X,double Y,double EndX,double EndY,double Width)
+{
+    U.Line(255+X*53,664+Y*53,255+EndX*53,664+EndY*53,BrandInk,Width*53);
+});
+U.Type(SeriesCode,339,664,34,BrandInk,700,.5f,78);
+U.Rect(404,626,342,76,Swatch(0xF5F3E9));
+U.Type(LabelSeller.ToUpper(),416,645,21,StudioInk,600,0,314);
+U.Rect(416,661,316,1,Swatch(0x89918D));
+U.Type(ModelDraft.ToUpper(),416,681,25,StudioInk,700,0,228);
+U.Type(GB(BrandBoard.MemoryGB),732,681,19,StudioInk,600,1,81);
+U.Type(FutureEdit ? TEXT("Applies when you accept the next order") :
+    FString::Printf(TEXT("GEN %02d   /   %s   /   %s"),PrintSeries,Styles[1][CaseDraft],Styles[2][BoxDraft]),
+    153,742,18,StudioBody,500,0,547);
+U.Type(Digits(BrandBoard.PowerWatts)+TEXT(" W"),803,742,19,StudioMuted,500,1);
 
 U.Rect(876,125,1,649,StudioRule);
 U.Rect(80,124,1440,1,StudioRule);
@@ -369,8 +441,10 @@ else
 {
     U.Type(TEXT("TAB"),335,814,20,StudioLime);
     U.Body(TEXT("Switch fields"),386,814,21,StudioBody);
-    U.Body(FutureEdit ? TEXT("Saving changes your company name now.") :
-        TEXT("Packing locks the model and stripe."),587,814,21,StudioMuted,0,510);
+    U.Type(TEXT("UP / DOWN"),567,814,18,StudioLime);
+    U.Body(TEXT("Row"),676,814,20,StudioBody);
+    U.Type(TEXT("LEFT / RIGHT"),761,814,18,StudioLime);
+    U.Body(TEXT("Change finish"),915,814,20,StudioBody,0,191);
 }
 U.Chip(1126,788,344,55,ApplyHot?StudioWhite:StudioLime,12);
 U.Type(HasCat ? TEXT("APPLY") : FutureEdit ? TEXT("SAVE DRAFT") : Locked ? TEXT("SAVE NAME") : TEXT("SAVE DESIGN"),1150,814,24,StudioInk,700);

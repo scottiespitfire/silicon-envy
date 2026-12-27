@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "MovingCartons.h"
 
 // Shared by the pawn, the diagnostic log and the standalone movement tests.
 // All distances are centimetres, relative to the apartment actor.
@@ -72,6 +73,18 @@ namespace WorkshopMovement
         }
     };
 
+    inline FTurned CartonShape(int Index)
+    {
+        const auto& B=Vectra::MovingCartons::Boxes[Index];
+        return FTurned(B.X,B.Y,B.Yaw,.5*B.Length,.5*B.Width);
+    }
+    inline bool CartonsHit(const FTurned& Piece,unsigned Mask)
+    {
+        for(int I=0;I<Vectra::MovingCartons::Count;++I)
+            if(Vectra::MovingCartons::Packed(I,Mask) && Piece.Overlaps(CartonShape(I))) return true;
+        return false;
+    }
+
     // Defaults retain the original stops. A custom seat replaces its old blocker.
     struct FSeats
     {
@@ -123,6 +136,30 @@ namespace WorkshopMovement
     // The chair runs on the desk's left rail. The player, carrier and room
     // preview all use this origin. No placement can extend into the entry.
     constexpr double HomeOffset(int Step) { return -15. * Step; }
+
+    // The chair model faces 35 degrees off its base. The saved angle is the
+    // base rotation, so align the seat itself with the desk's local forward.
+    inline void AlignChair(FSeats& P,double Rail)
+    {
+        const auto D=P.Desk(Rail);
+        P.CustomChair=true;
+        P.ChairX=D.X-60.*D.C;
+        P.ChairY=D.Y-60.*D.S;
+        P.ChairYaw=(P.CustomDesk ? P.DeskYaw : 0.)-35.;
+        if(P.ChairYaw< -180.) P.ChairYaw+=360.;
+    }
+    inline FTurned ChairPose(const FSeats& P,double Rail,bool Aside)
+    {
+        return P.CustomChair ? P.Swivel() : FTurned(Rail-80.5,-131.+(Aside ? ChairTravel : 0.),0.,33.5,33.);
+    }
+    inline bool ChairInReach(const FTurned& Seat,double X,double Y)
+    {
+        // Aim at the chair back, 81 cm above the floor. Even the far side of
+        // this stance range is within the interaction ray from eye height.
+        const double DX=Seat.X-17.5*Seat.C+13.*Seat.S-X;
+        const double DY=Seat.Y-17.5*Seat.S-13.*Seat.C-Y;
+        return DX*DX+DY*DY<=124.*124.;
+    }
     constexpr bool RoomForDesk(int Step,double X,double Y)
     {
         if(Step<0 || Step>2) return false;
@@ -177,6 +214,16 @@ namespace WorkshopMovement
             if (Start<=NearEdge && End>NearEdge) End=NearEdge;
             if (Start>=FarEdge && End<FarEdge) End=FarEdge;
         };
+        if (!Yard && MoveInBits!=Vectra::MovingCartons::All)
+        {
+            // The upper boxes still obstruct the pawn if the base has gone.
+            // Clip accepts a step out of an existing overlap after a load.
+            for(int I=0;I<Vectra::MovingCartons::Count;++I)
+            {
+                if(!Vectra::MovingCartons::Packed(I,MoveInBits)) continue;
+                End=CartonShape(I).Clip(Start,Across,End,AlongX);
+            }
+        }
         if (!Yard && Seats && (MoveInBits & 2))
         {
             // Preserve exact edge contact for the original axis-aligned case.
@@ -189,9 +236,9 @@ namespace WorkshopMovement
         }
         for(int I=0;I<Count;++I)
         {
-            if (!Yard && Seats && I==0)
+            if (!Yard && I==0 && (Seats || MoveInBits!=Vectra::MovingCartons::All))
             {
-                if (MoveInBits & 1) End=Seats->Couch().Clip(Start,Across,End,AlongX);
+                if (MoveInBits & 1) End=(Seats ? Seats->Couch() : FSeats{}.Couch()).Clip(Start,Across,End,AlongX);
                 // The lamp and reading table only block once unpacked (bit 4).
                 if (MoveInBits & 16) End=FTurned(-400.,102.,0.,24.,22.).Clip(Start,Across,End,AlongX);
                 continue;

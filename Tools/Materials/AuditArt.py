@@ -81,7 +81,7 @@ def describe(path, sha, surfaces, banks):
         category = "Project source"
         if "Playback" in name or "Check" in name:
             category = "Test source"
-        if name in ("MonitorGeometry.inl", "GPUHardware.h", "WorkshopShapes.h", "InteriorJoinery.h"):
+        if name in ("MonitorGeometry.inl", "GPUHardware.h", "ESDTray.h", "BenchToolMeshes.h", "WorkshopShapes.h", "InteriorJoinery.h"):
             category = "Model source"
         return (category, "Inspect indexed sites and references", *studio)
     if key.startswith("Saved/Overhaul/Sources/"):
@@ -104,6 +104,10 @@ def describe(path, sha, surfaces, banks):
                 "Keep provenance", "Internal reference", "Design/ArtDirection/Direction.md")
     if key.startswith(("Tools/", "Config/", "Design/")):
         usage = "Authoring or reference"
+        if name == "BenchToolGeometry.inl":
+            usage = "Blender tool meshes included by BenchProps.inl"
+        if name in ("BenchTools.py", "BenchTools.blend"):
+            usage = "Workbench hand tools and material sections"
         if name == "FanGeometry.inl":
             usage = "Included by WorkshopMonitor.cpp"
         if name in ("Founders.py", "FounderPortrait.py", "PrototypeCarton.py"):
@@ -111,6 +115,15 @@ def describe(path, sha, surfaces, banks):
         return ("Production file", usage, *studio)
     if name == ".gitkeep":
         return ("Placeholder", "No art", *studio)
+    if key in {f"Content/Identity/Customers/user{i}.png" for i in range(3)}:
+        return ("Customer setup illustration", "Foundry collection", *studio[:-1],
+                "Tools/Blender/CustomerRigs.py | Source/Vectra/IdentityResources.cpp")
+    if key in {"Content/Identity/Parts/part_" + sku + ".png" for sku in ("gpu","heatsink","pcb","shroud","vram")} or key in {
+            "Content/Identity/Pantry/good_" + sku + ".png" for sku in ("coffee","ramen","plant","catfood","pack")}:
+        return ("Store illustration", "Circuit Supply" if "/Parts/" in key else "Cecil Pantry",
+                "Existing AGY project art, author unverified", "Source and rights unverified",
+                "Original license needed before distribution", "Internal review only",
+                "Source/Vectra/IdentityResources.cpp | LoadCardArt")
     if "/Identity/Fonts/" in key:
         return ("Font or notice", "IdentityResources.cpp or license notice", "Adobe Source Code Pro",
                 "SIL Open Font License 1.1", "Keep copyright and OFL text",
@@ -128,7 +141,7 @@ def describe(path, sha, surfaces, banks):
         if sha != item["master_sha256"]:
             raise ValueError("Bank differs from Design/AudioAssets.csv " + key)
         return ("Audio bank", item["usage"], item["creator"], item["rights"], item["attribution"],
-                "Embedded game only" if name == "Rooms.pcm" else "Commercial use and redistribution", "Design/AudioAssets.csv " + item["id"] + " | " + item["evidence"])
+                "Embedded game only" if name in ("Rooms.pcm", "Craft.pcm", "Rewards.pcm") else "Commercial use and redistribution", "Design/AudioAssets.csv " + item["id"] + " | " + item["evidence"])
     if key.startswith("Content/Vectra/Art/") and path.suffix == ".uasset":
         if stem == "M_Envy":
             graph = path.read_bytes().replace(b"\r\n", b"\n")

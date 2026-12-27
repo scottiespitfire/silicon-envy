@@ -32,7 +32,7 @@ int main()
     const int Reserve = Company.PartsReserve();
     const int Budget = Company.Cash() - Reserve - EquipmentCost;
     static_assert(EquipmentCount == 8 && EquipmentAll == 255 && EquipmentCost == 210);
-    assert(Company.Cash() == 750 && Reserve == 404 && Budget == 136);
+    assert(Company.Cash() == 750 && Reserve == 314 && Budget == 226);
 
     // Every reachable saved state and every next action, including printer first.
     int Reachable = 0;
@@ -102,6 +102,6 @@ int main()
         Cash += FFirstOrder::UnitPrice(Board.Score);
     }
     assert(Cash == 1014 && Company.Pairs().CanStart(PairCedar, Cash));
-    assert(Cash + Budget == 1150 && Company.Pairs().CanStart(PairDrift, Cash + Budget));
-    std::puts("Workshop equipment passed. 130 states, $210 equipment, $404 reserve, $136 flexible.");
+    assert(Cash + Budget == 1240 && Company.Pairs().CanStart(PairDrift, Cash + Budget));
+    std::puts("Workshop equipment passed. 130 states, $210 equipment, $314 reserve, $226 flexible.");
 }

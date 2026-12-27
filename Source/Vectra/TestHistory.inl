@@ -1,230 +1,300 @@
-// The benchmark is deterministic per layout. Re-sample its captured profile
-// for cursor inspection only after that card has a completed test on file.
-const auto Recorded=[&](int I){return I<Sim.Tier() || Sim.WasTested(I);};
-const bool Current=Sim.Dispatch()==Vectra::EDispatch::Bench &&
-    Sim.Kit()==Vectra::EKit::AtBench && (Sim.IsRunning() || Sim.HasResult());
-const auto Hair=Swatch(0x2F393E);
-const auto Cyan=Swatch(0x69CCDF);
-const auto Gold=Swatch(0xFFBB64);
-Box(80,45,1440,810,Graphite);
-Box(80,45,1440,85,SurfaceUI);
-Box(80,740,1440,115,SurfaceUI);
-for (int I=0; I<3; ++I)
-    DrawLine(Left+(118+I*10)*Scale,Top+97*Scale,Left+(131+I*10)*Scale,Top+74*Scale,
-             I==1 ? White : Signal,5*Scale);
-Text(TEXT("Relay"),178,69,31,White,0,true);
-Box(277,70,1,33,Hair);
-Text(TEXT("Test history"),307,75,24,White,0,true);
-const int32 HistoryDesign=FMath::Clamp(LogLayout,0,Sim.Tier());
-const FString LogIssuer(UTF8_TO_TCHAR(Sim.EditionSeller(HistoryDesign)));
-Text((LogIssuer.IsEmpty() ? FString() : LogIssuer+TEXT("   /   "))+UTF8_TO_TCHAR(Sim.Brand().Models[HistoryDesign])+
-    TEXT("   /   CITY FLY-THROUGH"),1474,75,19,MutedUI,1,true,825);
-Box(80,130,382,610,SurfaceUI);
+// Relay archive. The graph only uses FRun37 inputs, never a live assembly
+// or the stock catalog. One solid trace and one dashed trace share a clock.
+using FHistoryRun = Vectra::FRun37;
 const VectraUI::FStudioUI HistoryUI(Canvas,Left,Top,Scale);
-HistoryUI.Type(TEXT("LAST TEST BY LAYOUT"),119,158,18,StudioMuted);
-HistoryUI.Type(Order.HasReference() ? TEXT("Pinned   ")+GB(Order.Reference().MemoryGB) :
-    FString(TEXT("No reference pinned")),119,192,19,Order.HasReference() ? StudioLime : StudioMuted);
-const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three};
-for (int I=0;I<3;++I)
+const auto Contrast=Swatch(0x98CCDF);
+const auto Attention=Swatch(0xFFC37A);
+const auto HistoryRule=Swatch(0x344346);
+const auto HistoryGrid=Swatch(0x283638);
+const bool CanReturn=Sim.Dispatch()==Vectra::EDispatch::Bench && Sim.Kit()==Vectra::EKit::AtBench &&
+    (Sim.IsRunning() || Sim.HasResult() || BenchFailState!=Vectra::EBenchFailReason::None || ReadyRig37());
+const bool Personal=Sim.JobCount()>Vectra::BoardCount;
+const int32 RunSlots=3+FMath::Min(5,Sim.JobCount());
+const FHistoryRun* Attempts[8]={&Runs37.Latest,&Runs37.Previous,&Runs37.Pin};
+for(int32 I=3; I<RunSlots; ++I) Attempts[I]=&Runs37.Shipped[I-3];
+const auto Client=[&](const FHistoryRun& R)->FString
 {
-    const float Y=222.f+I*128;
-    const bool Saved=Recorded(I), Selected=LogLayout==I && Saved;
-    const bool Hot=Saved && Over(107,Y,334,112);
-    const auto& Card=Sim.BoardAt(I);
-    if (Selected || Hot) Round(107,Y,334,112,5,Hot ? Hair : Graphite);
-    if (Selected) Box(107,Y+14,3,84,Signal);
-    Text(Digits(I+1)+TEXT("   ")+GB(Card.MemoryGB),129,Y+20,25,Saved?White:MutedUI,0,true);
-    if (Saved) Readout(Digits(Card.Score)+TEXT(" pts"),417,Y+22,20,White,1);
-    const bool Approved=I<Sim.Tier() || (I==Sim.Tier() && Sim.AtDestination());
-    Text(Approved ? TEXT("Buyer approved") : Saved ? TEXT("Meets spec") :
-         I>Sim.Tier() ? TEXT("Locked") : TEXT("No runs yet"),129,Y+53,19,Approved?Signal:MutedUI);
-    Text(Saved ? TEXT("Parts ")+Money(Card.CostUSD)+TEXT("   /   Est. net ")+Money(FTerms::Profit(Card)) :
-        Card.PowerWatts<=75 ? FString(TEXT("Slot power only")) :
-        Digits(Card.PowerWatts)+TEXT(" W needs a power lead"),129,Y+80,17,MutedUI,0,false,291);
-    if ((Hot && Click) || (Saved && Pressed(Keys[I]))) {LogLayout=I; Cue(Vectra::UiCompare);}
+    if(R.Product.Buyer==1) return TEXT("Jae");
+    if(R.Product.Buyer==2) return TEXT("Sam");
+    if(Personal && R.Job<2) return R.Job ? TEXT("Nora") : TEXT("Eli");
+    return TEXT("Northline");
+};
+const auto RunName=[&](const FHistoryRun& R){
+    return Client(R)+TEXT("   ")+GB(R.Spec.MemoryGB)+TEXT("   #")+Digits(R.Id);
+};
+const auto ShippedRun=[&](const FHistoryRun& R){
+    return R.Id && R.Job>=0 && R.Job<5 && Runs37.Shipped[R.Job].Id==R.Id;
+};
+const auto RunVerdict=[](const FHistoryRun& R)->FString{
+    return R.FaultTick>=0 ? FString::Printf(TEXT("STOP %.2f s"),float(R.FaultTick)/Vectra::BenchRunHz) :
+        R.Passed ? FString(TEXT("PASS")) : FString(TEXT("FAIL"));
+};
+// Both entry routes initialise LogLayout to a catalog tier (0..2). Keep
+// that value intact for automatic comparison. Manual choices are local to
+// this page, and must never be used as a card or save-file index.
+constexpr int32 ChosenRow=100;
+const FKey HistoryKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,
+    EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight};
+const FKey NumericKeys[]={EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,EKeys::NumPadFour,
+    EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight};
+int32 PrimaryIndex=INDEX_NONE;
+for(int32 I=0;I<RunSlots;++I)
+{
+    if(!Attempts[I]->Id) continue;
+    if(PrimaryIndex==INDEX_NONE) PrimaryIndex=I;
+    if((Click && Over(103,190+I*66,337,63)) || Pressed(HistoryKeys[I]) || Pressed(NumericKeys[I]))
+    {
+        LogLayout=ChosenRow+I;
+        Cue(Vectra::UiCompare);
+    }
 }
-Readout(TEXT("CURRENT BRIEF"),119,640,17,MutedUI);
-Text(GB(Sim.BoardAt(Sim.Tier()).MemoryGB)+TEXT("    /    ")+Digits(Sim.RequiredScore())+TEXT(" pts minimum"),119,679,22,White,0,true);
-const auto NextBenchHint=[&](const FString& ReadyText) -> FString
+const FHistoryRun* Primary=PrimaryIndex==INDEX_NONE ? nullptr : Attempts[PrimaryIndex];
+int32 CompareIndex=INDEX_NONE;
+if(Primary)
 {
-    return Sim.IsRunning() ? FString(TEXT("Return to the live run to watch the city test.")) :
-        !Sim.Equipment().Complete() ? FString(TEXT("Finish buying equipment in Workshop on the home PC.")) :
-        Sim.Kit()==Vectra::EKit::Empty ? FString(TEXT("Order the "))+GB(Sim.BoardAt(Sim.Tier()).MemoryGB)+TEXT(" parts in Circuit Supply on the home PC.") :
+    const auto Candidate=[&](int32 I) {
+        return I>=0 && I<RunSlots && Attempts[I]->Id && Attempts[I]->Id!=Primary->Id;
+    };
+    if(LogLayout>=ChosenRow)
+    {
+        if(Candidate(LogLayout-ChosenRow)) CompareIndex=LogLayout-ChosenRow;
+    }
+    else
+    {
+        // Compare consecutive tunes first. At a customer handoff use
+        // the actual shipped card, even if a different attempt was pinned.
+        if(Candidate(1) && Runs37.Previous.Job==Primary->Job) CompareIndex=1;
+        else if(Candidate(2) && Runs37.Pin.Job==Primary->Job) CompareIndex=2;
+        else if(Primary->Job>0 && Candidate(Primary->Job+2)) CompareIndex=Primary->Job+2;
+        else if(Candidate(2)) CompareIndex=2;
+        else if(Candidate(1)) CompareIndex=1;
+    }
+}
+const FHistoryRun* ReferenceRun=CompareIndex==INDEX_NONE ? nullptr : Attempts[CompareIndex];
+HistoryUI.Rect(80,45,1440,810,Graphite);
+HistoryUI.Rect(80,45,1440,84,SurfaceUI);
+HistoryUI.Rect(80,130,382,610,SurfaceUI);
+HistoryUI.Rect(80,741,1440,114,SurfaceUI);
+for(int I=0;I<3;++I) HistoryUI.Line(116+I*10,99,129+I*10,73,I==1?White:Signal,5);
+HistoryUI.Type(TEXT("Relay"),172,87,31,White,700);
+HistoryUI.Rect(289,69,1,36,HistoryRule);
+HistoryUI.Type(TEXT("Test history"),316,87,25,White);
+HistoryUI.Type(Sim.IsRunning() ? TEXT("LIVE TEST IN PROGRESS   /   SAVED RUNS ONLY") :
+    TEXT("SIMULATED CARD TEST   /   CITY CIRCUIT"),1480,87,18,StudioMuted,600,1,825);
+HistoryUI.Type(TEXT("COMPARE WITH LATEST"),117,158,19,StudioMuted);
+for(int32 I=0;I<RunSlots;++I)
+{
+    const float Y=190.f+66.f*I;
+    const auto& R=*Attempts[I];
+    const bool Have=R.Id>0;
+    const bool Selected=I==PrimaryIndex || I==CompareIndex;
+    const bool Hot=Have && Over(103,Y,337,63);
+    const auto Accent=I==PrimaryIndex ? Signal : Contrast;
+    if(Selected || Hot) Round(103,Y,337,63,5,Hot ? HistoryRule : Graphite);
+    if(Selected) HistoryUI.Rect(103,Y+7,4,49,Accent);
+    const bool NoArchive=!Have && ((I==2 && Order.HasReference()) ||
+        (I>=3 && ((I-3)<Sim.JobIndex() || (I-3==Sim.JobIndex() && Order.IsShipped()))) ||
+        (I==0 && (Sim.HasResult() || Sim.WasTested(Sim.Tier()) || Sim.JobIndex()>0)));
+    const FString Label=I==0 ? FString(TEXT("Latest")) : I==1 ? FString(TEXT("Previous")) :
+        I==2 ? FString(TEXT("Pinned")) : Have ? TEXT("Shipped   /   ")+Client(R) :
+        FString::Printf(TEXT("Shipment %d"),I-2);
+    HistoryUI.Type(Digits(I+1),120,Y+31,22,Selected ? Accent : StudioMuted);
+    HistoryUI.Type(Label,150,Y+18,19,Have ? StudioWhite : StudioMuted,600,0,274);
+    HistoryUI.Body(Have ? TEXT("#")+Digits(R.Id)+TEXT("    ")+GB(R.Spec.MemoryGB)+TEXT("    ")+RunVerdict(R) :
+        NoArchive ? FString(TEXT("Older save, no trace")) : I>=3 ? FString(TEXT("Not shipped")) :
+        I==2 ? FString(TEXT("No run pinned")) : FString(TEXT("No attempt saved")),
+        150,Y+43,18,Have && !R.Passed ? Attention : Selected ? Accent : StudioMuted,0,275);
+}
+if(!Primary)
+{
+    const bool Archived=Order.HasReference() || Sim.JobIndex()>0 || Order.IsShipped() ||
+        Sim.HasResult() || Sim.WasTested(Sim.Tier());
+    HistoryUI.Type(Archived ? TEXT("No trace in this save") : Sim.IsRunning() ? TEXT("First test in progress") :
+        TEXT("Ready for a first run"),986,326,33,StudioWhite,700,.5f,928);
+    const FString Help=Sim.IsRunning() ? FString(TEXT("The test will appear here when it ends.")) :
+        Sim.CanBeginNextOrder() ? FString(TEXT("Read your next offer in Mail on the home PC.")) :
+        Sim.Dispatch()!=Vectra::EDispatch::Bench ? FString(TEXT("Check your shipment in Orders on the home PC.")) :
+        !Sim.Equipment().BuildReady() ? FString(TEXT("Order equipment in Workshop on your home PC.")) :
+        Sim.Kit()==Vectra::EKit::Empty ? TEXT("Order ")+GB(Sim.Capacity(Sim.JobIndex()))+TEXT(" parts in Circuit Supply on the home PC.") :
         Sim.Kit()==Vectra::EKit::Ordered ? FString(TEXT("Your parts are on the way to the front door.")) :
         Sim.Kit()==Vectra::EKit::Delivered ? FString(TEXT("Unpack the parts at the front door.")) :
-        Sim.Kit()==Vectra::EKit::Stored ? FString(TEXT("Take the organizer from the shelf to the workbench.")) :
-        Sim.Kit()==Vectra::EKit::Carried ? FString(TEXT("Set the organizer down at the workbench.")) :
-        !Sim.Assembled() ? FString(TEXT("Fit the parts and secure the cooler at the workbench.")) :
-        !IsSecured() ? FString(TEXT("Tighten all four screws before connecting the test rig.")) :
-        bRiserSeated ? FString(TEXT("The riser is seated. Connect the extra power lead at the bench.")) :
-        !bRigConnected ? FString(TEXT("Connect the PCIe riser to the card at the bench.")) :
-        ReadyText;
-};
-if (!Recorded(LogLayout))
-{
-    const bool NeedsLead=Lab.Board().PowerWatts>75;
-    Text(Sim.IsRunning() ? TEXT("Test in progress") : TEXT("No completed runs yet"),974,322,32,White,.5f,true);
-    Text(NextBenchHint(TEXT("The rig is connected. Start the benchmark at the bench.")),974,389,22,White,.5f,false,884);
-    Text(Digits(Lab.Board().PowerWatts)+(NeedsLead ? TEXT(" W exceeds the 75 W slot limit. The lead supplies extra power.") :
-        TEXT(" W fits the 75 W slot limit. The riser supplies all the power.")),974,432,21,MutedUI,.5f,false,884);
+        Sim.Kit()!=Vectra::EKit::AtBench ? FString(TEXT("Take the parts organizer to the workbench.")) :
+        !Sim.Assembled() ? FString(TEXT("Fit the components at the workbench.")) :
+        !IsSecured() ? FString(TEXT("Tighten all four cooler screws before connecting the rig.")) :
+        !bRigConnected ? FString(bRiserSeated ? TEXT("Connect the auxiliary power lead at the bench.") :
+            TEXT("Connect the PCIe riser at the bench.")) :
+        FString(TEXT("Run Relay to record a trace. Retesting is free."));
+    HistoryUI.Body(Help,986,390,24,StudioBody,.5f,935);
+    HistoryUI.Type(TEXT("Current brief    ")+GB(Sim.Capacity(Sim.JobIndex()))+TEXT("    /    ")+
+        Digits(Sim.RequiredScore())+TEXT(" pts minimum"),986,451,21,StudioMuted,500,.5f,905);
 }
 else
 {
-    const auto& Card=Sim.BoardAt(LogLayout);
-    constexpr float X=530, W=915, Y=297, H=249;
-    // A parked pointer must not immediately undo F or an arrow step. The
-    // bench resets these same coordinates on the next drag start.
-    if (Over(X,Y,W,H) && (Click || MX!=PreviousX || MY!=PreviousY))
-        LogPosition=FMath::Clamp((MX-X)/W,0.f,1.f);
-    if (Mouse) { PreviousX=MX; PreviousY=MY; }
-    if (Pressed(EKeys::Right)) LogPosition=FMath::Min(1.f,LogPosition+1.f/120.f);
-    if (Pressed(EKeys::Left)) LogPosition=FMath::Max(0.f,LogPosition-1.f/120.f);
-    const bool FindLow=Over(530,769,344,57);
-    Round(530,769,344,57,5,FindLow ? Hair : Graphite);
-    Text(TEXT("F    Lowest FPS in flight"),702,785,22,FindLow ? HoverLime : White,.5f,true);
-    if ((FindLow && Click) || Pressed(EKeys::F))
+    constexpr float X=552.f,W=912.f,Y=232.f,H=204.f;
+    constexpr int32 Ticks=Vectra::BenchRunTicks;
+    constexpr int32 Hz=Vectra::BenchRunHz;
+    constexpr int32 TurnStart=Vectra::HairpinFirstTick, TurnEnd=Vectra::HairpinLastTick;
+    const auto LimitTick=[](const FHistoryRun& R){ return R.FaultTick>=0 ? R.FaultTick : Vectra::BenchRunTicks; };
+    const int32 EndA=LimitTick(*Primary);
+    const auto PlotX=[&](int32 T){ return X+W*float(T)/Ticks; };
+    // Capture both traces once per draw at the same 20 Hz sample boundaries.
+    // Never extend a failed attempt with synthetic zeros or a flat tail.
+    float Rates[2][Ticks+1]{};
+    float Highest=60.f;
+    int32 HairpinLow=INDEX_NONE;
+    for(int32 Track=0;Track<(ReferenceRun ? 2 : 1);++Track)
     {
-        LogPosition=Vectra::SlowestFlyby(Card);
+        const auto& R=Track ? *ReferenceRun : *Primary;
+        const int32 End=LimitTick(R);
+        for(int32 T=0;T<=End;++T)
+        {
+            const float FPS=R.Sample(float(T)/Ticks).Reading.FPS;
+            Rates[Track][T]=FPS;
+            Highest=FMath::Max(Highest,FPS);
+            if(!Track && T>=TurnStart && T<=TurnEnd && (HairpinLow==INDEX_NONE || FPS<Rates[0][HairpinLow]))
+                HairpinLow=T;
+        }
+    }
+    const float Ceiling=20.f*FMath::CeilToFloat(Highest/20.f);
+    const auto PlotY=[&](float FPS){return Y+H-H*FMath::Clamp(FPS/Ceiling,0.f,1.f);};
+    if(Over(X,Y,W,H) && (Click || MX!=PreviousX || MY!=PreviousY))
+        LogPosition=FMath::Clamp((MX-X)/W,0.f,1.f);
+    if(Mouse) {PreviousX=MX;PreviousY=MY;}
+    int32 Cursor=FMath::Clamp(FMath::RoundToInt(LogPosition*Ticks),0,Ticks);
+    if(Pressed(EKeys::Right)) Cursor=FMath::Min(Ticks,Cursor+1);
+    if(Pressed(EKeys::Left)) Cursor=FMath::Max(0,Cursor-1);
+    const bool JumpHot=Over(530,769,344,57);
+    if((JumpHot && Click) || Pressed(EKeys::F))
+    {
+        Cursor=HairpinLow!=INDEX_NONE && (Primary->FaultTick<0 || EndA>TurnEnd) ? HairpinLow : EndA;
         Cue(Vectra::UiNavigate);
     }
-    const auto Reading=Vectra::ReadBenchmark(Card,LogPosition);
-    Text(TEXT("Simulated card FPS"),X,175,26,White,0,true,275);
-    Readout(FString::Printf(TEXT("%.1f FPS"),Reading.FPS),X,220,31,HoverLime);
-    Text(TEXT("Memory in use"),845,175,26,White,0,true);
-    Readout(FString::Printf(TEXT("%.1f / %d GB"),Reading.VRAMGB,Card.MemoryGB),845,220,29,Cyan);
-    Text(TEXT("Cursor time"),1446,175,26,White,1,true);
-    Readout(FString::Printf(TEXT("%.2f s"),LogPosition*Sim.BenchmarkSeconds),1446,219,30,White,1);
-    Box(X,Y,W,H,SurfaceUI);
-    for (int I=0;I<=4;++I) Box(X,Y+H*I*.25f,W,1,Hair);
-    for (int I=0;I<=6;++I)
+    LogPosition=float(Cursor)/Ticks;
+    HistoryUI.Type(TEXT("FPS"),490,163,23,StudioWhite,700);
+    const auto Legend=[&](const FHistoryRun& R,float LX,bool IsMain)
     {
-        Box(X+W*I/6.f,Y,1,H,Hair);
-        Readout(Digits(I*2)+TEXT("s"),X+W*I/6.f,Y+H+15,17,MutedUI,.5f);
-    }
-    // Locate the second texture event's low on the same 20 Hz samples as
-    // the plot. The texture budget can stay full after the stall is over.
-    const float TextureBudget=.96f*Card.MemoryGB;
-    float TurnLowAt=0.f;
-    auto TurnLow=Reading;
-    const auto Trace=[&](float Vectra::FBenchReading::*Field,float Ceiling,FLinearColor Color)
-    {
-        float Prev=Y+H;
-        for (int I=0;I<=240;++I)
-        {
-            const float T=I/240.f;
-            const auto Sample=Vectra::ReadBenchmark(Card,T);
-            const float Seconds=T*Sim.BenchmarkSeconds;
-            if (Field==&Vectra::FBenchReading::FPS && Seconds>=7.13f && Seconds<=8.42f &&
-                (TurnLowAt==0.f || Sample.FPS<TurnLow.FPS))
-            {
-                TurnLowAt=T;
-                TurnLow=Sample;
-            }
-            const float Next=Y+H-H*FMath::Clamp(Sample.*Field/Ceiling,0.f,1.f);
-            if (I) DrawLine(Left+(X+W*(I-1)/240.f)*Scale,Top+Prev*Scale,
-                Left+(X+W*T)*Scale,Top+Next*Scale,Color,2.2f*Scale);
-            Prev=Next;
-        }
-        const float Pos=Y+H-H*FMath::Clamp(Reading.*Field/Ceiling,0.f,1.f);
-        Round(X+W*LogPosition-5,Pos-5,10,10,5,Color);
+        const auto Accent=IsMain ? Signal : Contrast;
+        if(IsMain) HistoryUI.Rect(LX,161,32,3,Accent);
+        else for(int32 I=0;I<3;++I) HistoryUI.Rect(LX+I*12,161,8,3,Accent);
+        HistoryUI.Type(RunName(R),LX+44,162,20,Accent,600,0,310);
+        HistoryUI.Type(FString::Printf(TEXT("Core %+d   Mem %+d MHz   PL %d%%"),R.Tune.ClockOffsetMHz(),
+            R.Tune.MemClockOffsetMHz(),int32(R.Tune.PowerLimitPct)),LX,193,16,StudioMuted,500,0,348);
     };
-    Box(X+W*LogPosition,Y,1.5f,H,MutedUI);
-    Trace(&Vectra::FBenchReading::FPS,175.f,HoverLime);
-    Trace(&Vectra::FBenchReading::VRAMGB,float(Card.MemoryGB),Cyan);
-    const bool Stalled=TurnLow.VRAMGB>=TextureBudget;
-    const float LowX=X+W*TurnLowAt;
-    const float LowY=Y+H-H*FMath::Clamp(TurnLow.FPS/175.f,0.f,1.f);
-    const auto MarkColor=Stalled ? Gold : MutedUI;
-    HistoryUI.Type(FString::Printf(TEXT("TURN 2   /   %s   %.2f s   %.1f FPS"),
-        Stalled ? TEXT("TEXTURE STALL") : TEXT("LOW"),TurnLowAt*Sim.BenchmarkSeconds,TurnLow.FPS),
-        LowX,272,17,MarkColor,600,.5f,530);
-    for (float DashY=286;DashY<LowY-7;DashY+=10) Box(LowX-1,DashY,2,5,MarkColor);
-    Box(LowX-6,LowY-7,12,2,MarkColor);
-    HistoryUI.Type(FString::Printf(TEXT("AT CURSOR    %.0f W    %.1f \u00B0C    %.0f MHz    %.0f RPM    %.0f%% load"),
-            Reading.Watts,Reading.Celsius,Reading.ClockMHz,Reading.FanRPM,Reading.Usage),X,607,21,StudioWhite,500,0,W);
-    // Compare the same instant of two completed runs. Never preview a
-    // locked layout's score, and leave the player's comparison pin intact.
-    const Vectra::FBoardSpec* Baseline=nullptr;
-    const bool AgainstPin=Order.HasReference() && Order.Reference().MemoryGB!=Card.MemoryGB;
-    if (AgainstPin) Baseline=&Order.Reference();
-    else if (LogLayout>0 && Recorded(LogLayout-1)) Baseline=&Sim.BoardAt(LogLayout-1);
-    else if (LogLayout<Sim.Tier() && Recorded(LogLayout+1)) Baseline=&Sim.BoardAt(LogLayout+1);
-    if (Baseline)
+    Legend(*Primary,568,true);
+    if(ReferenceRun) Legend(*ReferenceRun,970,false);
+    HistoryUI.Type(FString::Printf(TEXT("%.2f s"),float(Cursor)/Hz),1470,165,23,White,600,1,136);
+    HistoryUI.Rect(X,Y,W,H,SurfaceUI);
+    HistoryUI.Rect(PlotX(TurnStart),Y,PlotX(TurnEnd)-PlotX(TurnStart),H,Swatch(0x27382B));
+    for(int32 I=0;I<=4;++I)
     {
-        const auto Prior=Vectra::ReadBenchmark(*Baseline,LogPosition);
-        const auto DisplayDelta=[](float A,float B,float Precision=1.f)
+        const float Level=Ceiling*I/4.f;
+        HistoryUI.Rect(X,PlotY(Level),W,1,HistoryRule);
+        HistoryUI.Type(Digits(FMath::RoundToInt(Level)),X-12,PlotY(Level),16,StudioMuted,500,1,64);
+    }
+    for(int32 I=0;I<=6;++I)
+    {
+        const float TX=PlotX(I*Hz*2);
+        HistoryUI.Rect(TX,Y,1,H,HistoryGrid);
+        HistoryUI.Type(Digits(I*2)+TEXT("s"),TX,Y+H+20,16,StudioMuted,500,.5f,58);
+    }
+    HistoryUI.Type(TEXT("HAIRPIN"),(PlotX(TurnStart)+PlotX(TurnEnd))*.5f,Y-11,15,Signal,600,.5f,104);
+    HistoryUI.Rect(PlotX(Cursor),Y,1.5f,H,StudioWhite);
+    // Paint the dashed trace last so identical samples remain discernible.
+    for(int32 Track=0;Track<(ReferenceRun ? 2 : 1);++Track)
+    {
+        const auto& R=Track ? *ReferenceRun : *Primary;
+        const auto Accent=Track ? Contrast : Signal;
+        const int32 End=LimitTick(R);
+        for(int32 T=1;T<=End;++T)
+            if(!Track || (T%5)<3) HistoryUI.Line(PlotX(T-1),PlotY(Rates[Track][T-1]),PlotX(T),PlotY(Rates[Track][T]),Accent,Track ? 2.f : 3.f);
+        if(R.FaultTick>=0)
         {
-            return (FMath::RoundToInt(A*Precision)-FMath::RoundToInt(B*Precision))/Precision;
-        };
-        HistoryUI.Type(FString::Printf(TEXT("vs %s %d GB  %+.1f FPS  %+.1f GB  %+.0f W  %+.1f \u00B0C  %+.0f MHz  %+.0f RPM  %+.0f load pts"),
-            AgainstPin ? TEXT("pin") : TEXT("saved"),Baseline->MemoryGB,
-            DisplayDelta(Reading.FPS,Prior.FPS,10.f),DisplayDelta(Reading.VRAMGB,Prior.VRAMGB,10.f),
-            DisplayDelta(Reading.Watts,Prior.Watts),DisplayDelta(Reading.Celsius,Prior.Celsius,10.f),
-            DisplayDelta(Reading.ClockMHz,Prior.ClockMHz),DisplayDelta(Reading.FanRPM,Prior.FanRPM),
-            DisplayDelta(Reading.Usage,Prior.Usage)),X,640,19,Cyan,500,0,W);
-        // Compare each layout at its own catalog terms. A saved test is
-        // not a receipt and only the current brief can ship.
-        const auto ChangeUSD=[](int32 Amount)
+            const float FX=PlotX(End), FY=PlotY(Rates[Track][End]);
+            HistoryUI.Line(FX-6,FY-6,FX+6,FY+6,Attention,3);
+            HistoryUI.Line(FX-6,FY+6,FX+6,FY-6,Attention,3);
+        }
+        if(Cursor<=End) Round(PlotX(Cursor)-5,PlotY(Rates[Track][Cursor])-5,10,10,5,Accent);
+    }
+    // Synchronized values at the cursor. A fault has no samples after its X.
+    const auto AtCursor=[&](const FHistoryRun& R,float LX,FLinearColor Tint)
+    {
+        if(Cursor>LimitTick(R))
         {
-            return FString(Amount<0 ? TEXT("-") : Amount>0 ? TEXT("+") : TEXT(""))+Money(FMath::Abs(Amount));
+            HistoryUI.Type(RunVerdict(R)+TEXT("   /   No further samples"),LX,488,17,Attention,600,0,475);
+            return;
+        }
+        const auto Reading=R.Sample(LogPosition).Reading;
+        HistoryUI.Type(FString::Printf(TEXT("%.1f FPS   %.1f GB   %.1f W   %.1f \u00B0C"),
+            Reading.FPS,Reading.VRAMGB,Reading.Watts,Reading.Celsius),LX,488,18,Tint,600,0,475);
+    };
+    AtCursor(*Primary,500,Signal);
+    if(ReferenceRun) AtCursor(*ReferenceRun,1001,Contrast);
+    HistoryUI.Rect(494,508,985,1,HistoryRule);
+    // "Net" already includes the craft premium. Challenge cash is posted
+    // separately at test completion, even if another run is shipped later.
+    constexpr float Ends[]={601,710,871,1005,1143,1296,1471};
+    const TCHAR* Titles[]={TEXT("Run"),TEXT("Score"),TEXT("Turn low"),TEXT("Peak W"),TEXT("GPU end"),TEXT("Card net"),TEXT("Bonus paid")};
+    for(int32 Col=0;Col<7;++Col)
+        HistoryUI.Type(Titles[Col],Ends[Col],530,17,StudioMuted,600,1,Col ? Ends[Col]-Ends[Col-1]-9 : 104);
+    const auto Row=[&](const FHistoryRun& R,float MidY,FLinearColor Tint)
+    {
+        const auto Field=[&](int32 Col,const FString& Value){
+            HistoryUI.Type(Value,Ends[Col],MidY,20,Tint,600,1,Col ? Ends[Col]-Ends[Col-1]-8 : 103);
         };
-        HistoryUI.Type(GB(Card.MemoryGB)+TEXT(" vs ")+GB(Baseline->MemoryGB)+TEXT("    ")+
-            Signed(Card.Score-Baseline->Score)+TEXT(" pts    Parts ")+ChangeUSD(Card.CostUSD-Baseline->CostUSD)+
-            TEXT("    Est. net ")+ChangeUSD(FTerms::Profit(Card)-FTerms::Profit(*Baseline)),
-            X,673,20,StudioWhite,500,0,W);
-    }
-    else if (Sim.Tier()==0)
+        const bool Finished=R.FaultTick<0;
+        const FString Blank(TEXT("--"));
+        Field(0,TEXT("#")+Digits(R.Id));
+        Field(1,Finished ? Digits(R.Score) : Blank);
+        Field(2,Finished || R.FaultTick>TurnEnd ? FString::Printf(TEXT("%.2f FPS"),R.Hairpin) : Blank);
+        Field(3,Finished ? FString::Printf(TEXT("%.2f"),R.PeakWatts) : Blank);
+        Field(4,Finished ? FString::Printf(TEXT("%.1f \u00B0C"),R.Sample(1.f).Reading.Celsius) : Blank);
+        Field(5,R.Passed ? FString::Printf(TEXT("%s$%d"),R.Net<0 ? TEXT("-") : TEXT(""),FMath::Abs(R.Net)) : Blank);
+        Field(6,R.Challenge ? TEXT("+")+Money(R.Challenge) : Blank);
+    };
+    Row(*Primary,561,Signal);
+    if(ReferenceRun) Row(*ReferenceRun,593,Contrast);
+    else HistoryUI.Body(TEXT("Select another saved run to compare on this scale."),500,593,19,StudioMuted,0,945);
+    HistoryUI.Rect(494,615,985,1,HistoryRule);
+    FString Insight;
+    if(Primary->FaultTick>=0)
+        Insight=RunVerdict(*Primary)+TEXT("   /   The trace stops at the fault. Missing readings are marked --.");
+    else if(ReferenceRun && ReferenceRun->FaultTick>=0)
+        Insight=TEXT("Reference stopped at ")+FString::Printf(TEXT("%.2f s. Only recorded measurements are shown."),float(ReferenceRun->FaultTick)/Hz);
+    else if(ReferenceRun)
     {
-        Text(Sim.Starter() ?
-            (Sim.CanBeginNextOrder() ? TEXT("Accept Nora's 8 GB offer in Mail to unlock Quick fit and compare turn 2.") :
-                TEXT("After Eli approves, take Nora's 8 GB job in Mail to unlock Quick fit and compare turn 2.")) :
-            TEXT("After buyer approval, take the 24 GB order in Mail and compare turn 2."),X,643,20,Cyan,0,false,W);
+        const auto EndTemp=[](const FHistoryRun& R){return R.Sample(1.f).Reading.Celsius;};
+        Insight=FString::Printf(TEXT("Latest change    %+.2f FPS at turn low    %+.2f W peak    %+.1f \u00B0C end"),
+            Primary->Hairpin-ReferenceRun->Hairpin,Primary->PeakWatts-ReferenceRun->PeakWatts,EndTemp(*Primary)-EndTemp(*ReferenceRun));
+        if(Primary->Passed && ReferenceRun->Passed)
+        {
+            const int32 NetChange=Primary->Net-ReferenceRun->Net;
+            Insight+=FString::Printf(TEXT("    %s$%d net"),NetChange<0 ? TEXT("-") : TEXT("+"),FMath::Abs(NetChange));
+        }
     }
-    else
-    {
-        Text(NextBenchHint(TEXT("Run the benchmark on your ")+GB(Sim.BoardAt(Sim.Tier()).MemoryGB)+
-            TEXT(" card to compare turn 2. Retesting is free.")),X,643,20,Cyan,0,false,W);
-    }
-    if(Baseline)
-    {
-        // Compare at the same instant even while inspecting another frame.
-        const auto ReferenceLow=Vectra::ReadBenchmark(*Baseline,TurnLowAt);
-        const float Gain=TurnLow.FPS-ReferenceLow.FPS;
-        const float Draw=TurnLow.Watts-ReferenceLow.Watts;
-        const float Heat=TurnLow.Celsius-ReferenceLow.Celsius;
-        const FString Verdict=Stalled ? TEXT("Texture pressure. Compare a larger card at this turn.") :
-            Gain>.05f && Heat>.05f ? TEXT("Faster but hotter. Check the fan RPM at peak load.") :
-            Gain>.05f && Draw>.5f ? TEXT("Faster. Check the extra watts against the power budget.") :
-            FMath::Abs(Gain)<=.05f ? TEXT("Same speed. Check net profit and peak power.") :
-            Gain>0.f ? TEXT("Faster at equal or lower power. Check your net gain.") :
-            Draw<0.f ? TEXT("Lower draw. Check the FPS tradeoff at this turn.") :
-            TEXT("No speed gain. Compare parts cost before choosing.");
-        Text(FString::Printf(TEXT("Same turn   %+.1f FPS   %+.0f W    /    %s"),Gain,Draw,*Verdict),
-            X,726,18,StudioWhite,0,false,W);
-    }
-    const float At=LogPosition*Sim.BenchmarkSeconds;
-    if (At>=3.87f && At<4.56f)
-    {
-        const float Before=Vectra::ReadBenchmark(Card,3.6f/Sim.BenchmarkSeconds).FPS;
-        Text(FString::Printf(TEXT("Turn 1    %.1f to %.1f FPS    /    Loading new textures slows the card."),
-            Before,Reading.FPS),X,696,20,MutedUI,0,false,W);
-    }
-    else
-    {
-        const float Before=Vectra::ReadBenchmark(Card,6.9f/Sim.BenchmarkSeconds).FPS;
-        Text(FString::Printf(TEXT("Turn 2    %.1f to %.1f FPS    /    %s the %.1f GB texture budget."),
-            Before,TurnLow.FPS,Stalled ? TEXT("Demand exceeded") : TEXT("The new textures fit within"),
-            TextureBudget),X,696,20,MarkColor,0,false,W);
-    }
-    Text(Recorded(2) ? TEXT("1 - 3   Switch cards      Left / Right   Inspect") :
-        Recorded(1) ? TEXT("1 / 2   Switch cards      Left / Right   Inspect") :
-        TEXT("Left / Right    Inspect run"),914,786,19,MutedUI,0,false,365);
+    else Insight=FString::Printf(TEXT("Run #%d    /    %d pts    /    %d required    /    %.1f W peak"),
+        Primary->Id,Primary->Score,Primary->Target,Primary->PeakWatts);
+    HistoryUI.Type(Insight,500,642,18,White,500,0,965);
+    const bool NoraTest=Personal && Primary->Job==1 && Primary->Spec.MemoryGB==8;
+    const FString Requirement=NoraTest ? FString(TEXT("Optional efficiency test    /    Stable lap, 60+ FPS through the hairpin and 115 W max at peak.")) :
+        FString::Printf(TEXT("Run #%d    /    Target %d pts    /    Hairpin 7.10 to 8.40 s    /    Peak power 10 to 12 s"),Primary->Id,Primary->Target);
+    HistoryUI.Body(Requirement,500,675,20,StudioBody,0,970);
+    HistoryUI.Body(Primary->Passed ? FString::Printf(TEXT("%s net includes $%d workmanship. Challenge cash is separate."),
+        ShippedRun(*Primary) ? TEXT("Shipped card") : TEXT("Projected card"),Primary->Premium) :
+        FString(TEXT("This attempt did not pass. No card margin applies.")),500,707,19,StudioMuted,0,966);
+    Round(530,769,344,57,5,JumpHot ? HistoryRule : Graphite);
+    HistoryUI.Type(EndA<=TurnEnd ? TEXT("F   Jump to fault") : TEXT("F   Hairpin low"),702,797,21,JumpHot?HoverLime:White,600,.5f,318);
+    HistoryUI.Body(TEXT("Left / Right   Inspect trace"),1059,797,19,StudioMuted,.5f,330);
 }
-if (Current)
+if(CanReturn)
 {
-    const bool Hot=Over(119,769,280,57);
-    Round(119,769,280,57,5,Hot?HoverLime:Signal);
-    Text(Sim.IsRunning()?TEXT("Enter   Watch live run"):TEXT("Enter   Current result"),259,785,22,Ink,.5f,true,256);
-    if ((Hot && Click) || Pressed(EKeys::Enter)) { bTestLog=false; Cue(Vectra::UiBack); }
+    const bool BackHot=Over(119,769,280,57);
+    Round(119,769,280,57,5,BackHot?HoverLime:Signal);
+    HistoryUI.Type(Sim.IsRunning() ? TEXT("Enter   Watch live") : TEXT("Enter   Relay"),259,797,21,Ink,600,.5f,250);
+    if((BackHot && Click) || Pressed(EKeys::Enter))
+    {
+        bTestLog=false;
+        LogLayout=Sim.Tier();
+        Cue(Vectra::UiBack);
+    }
 }
-Text(TEXT("Esc    Stand up"),1468,787,21,White,1,true);
+HistoryUI.Type(TEXT("Esc   Stand up"),1468,797,19,StudioWhite,600,1,209);

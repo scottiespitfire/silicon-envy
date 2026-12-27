@@ -2,11 +2,13 @@
 #include "WorkshopMovement.h"
 #include "WorkshopRooms.h"
 #include "ModularBay.h"
+#include "GPUHardware.h"
 
 #include "Camera/CameraComponent.h"
 #include "CompanySimulation.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -20,6 +22,8 @@ namespace VectraShipping
     const FVector Desk(9.,53.,80.);
     const FVector Printer(-20.,53.,83.);
     const FTransform Door(FRotator(0.,90.,0.),FVector(-220.,-190.,5.11));
+    const FName MakerSlip(TEXT("MailerMaker"));
+    const FName ModelSlip(TEXT("MailerModel"));
 
     // Matching finishes are shared across the printer, the ejected label,
     // and both states of the die-cut mailer. Batch by shape and material.
@@ -76,6 +80,8 @@ namespace VectraShipping
                 M->SetMobility(EComponentMobility::Movable);
                 M->SetStaticMesh(Cylinder ? Round : Box);
                 M->SetMaterial(0,Finish[Tone]);
+                if(Tone==Kraft) M->ComponentTags.Add(VectraHardware::PackTag);
+                if(Tone==Tape) M->ComponentTags.Add(VectraHardware::BandTag);
                 M->SetLightingChannels(true,true,false);
                 M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 M->SetCanEverAffectNavigation(false);
@@ -139,6 +145,29 @@ namespace VectraShipping
             for(int I=0; I<7; ++I) Print(Ink,-4.92,(I-3)*1.02,.23,.75);
         }
 
+        void MakerPanel(FVector At,FRotator Pose)
+        {
+            // The two stamps sit on a dark, unvarnished panel. Leave the
+            // courier label, warning triangle and owner's edition slip intact.
+            Put(Ink,At,{4.2,11.6,.05},Pose);
+            auto* Die=NewObject<UProceduralMeshComponent>(Owner);
+            Die->SetupAttachment(Owner->GetRootComponent());
+            Die->SetMobility(EComponentMobility::Movable);
+            Die->SetRelativeLocationAndRotation(At,Pose);
+            Die->SetCanEverAffectNavigation(false);
+            Die->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Die->SetCastShadow(false);
+            Die->SetVisibleInRayTracing(false);
+            Die->SetLightingChannels(true,true,false);
+            Die->ComponentTags.Add(VectraHardware::DieTag);
+            Die->SetMaterial(0,Finish[Tape]);
+            VectraHardware::FMetalwork Border;
+            Border.Line({-1.55,-.55,.042},{1.55,-.55,.042},.065);
+            Border.Line({-1.65,-5.12,.042},{1.65,-5.12,.042},.14);
+            Border.Write(Die);
+            Die->RegisterComponent();
+        }
+
         void Mailer(bool Open)
         {
             // Outside 22 x 39 x 10. Matching folded kraft edges at both ends.
@@ -178,6 +207,28 @@ namespace VectraShipping
                     for(double S : {-1.,1.})
                         Lid(Ink,{11.+I*2.4,S*10.41,1.303},{.54,13.98,.054});
                 Caution(Fold+Hinge.RotateVector({11.,0,1.3}),Hinge);
+                MakerPanel(Fold+Hinge.RotateVector({17.9,-7.56,1.359}),Hinge);
+                // A matching packing slip faces the player while the lid is
+                // open, opposite the maker stamp and clear of the ESD mark.
+                Lid(Paper,{17.9,7.56,1.39},{5.64,12.36,.07});
+                Lid(Tape,{20.41,7.56,1.44},{.20,11.49,.027});
+                for(const bool Maker : {true,false})
+                {
+                    auto* Text=NewObject<UTextRenderComponent>(Owner);
+                    Text->SetupAttachment(Owner->GetRootComponent());
+                    Text->SetMobility(EComponentMobility::Movable);
+                    Text->SetRelativeLocationAndRotation(Fold+Hinge.RotateVector({Maker ? 19.05 : 16.69,7.56,1.47}),
+                        Hinge.Quaternion()*FRotator(90.,180.,0.).Quaternion());
+                    Text->SetHorizontalAlignment(EHTA_Center);
+                    Text->SetVerticalAlignment(EVRTA_TextCenter);
+                    Text->SetCanEverAffectNavigation(false);
+                    Text->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    Text->SetCastShadow(false);
+                    Text->SetTextRenderColor(Maker ? FColor(51,51,42) : FColor(22,29,29));
+                    Text->SetText(FText::GetEmpty());
+                    Text->ComponentTags.Add(Maker ? MakerSlip : ModelSlip);
+                    Text->RegisterComponent();
+                }
             }
             else
             {
@@ -190,6 +241,7 @@ namespace VectraShipping
                     Put(Tape,{-11.09,S*14.58,4.56},{.11,2.83,.83});
                 }
                 Caution({1.,-8.,4.925},FRotator::ZeroRotator);
+                MakerPanel({7.48,-6.4,4.924},FRotator::ZeroRotator);
                 // Separate edition slip under the anti-static symbol, clear
                 // of the tape and courier label on the opposite side.
                 Put(Paper,{-5.72,-6.4,4.935},{5.64,12.36,.07});
@@ -359,14 +411,34 @@ namespace VectraShipping
         const auto* Sample=Hand ? Item->FindComponentByClass<UInstancedStaticMeshComponent>() : nullptr;
         if(Handoff || (Sample && Sample->LightingChannels.bChannel2!=Outside))
         {
-            TInlineComponentArray<UInstancedStaticMeshComponent*> Meshes(Item);
+            // Include the procedural cooler, rotor hubs and lettering when
+            // crossing the threshold. Keep their authored shadow settings.
+            TInlineComponentArray<UPrimitiveComponent*> Meshes(Item);
             for(auto* Mesh : Meshes)
             {
-                Mesh->SetCastShadow(Hand==nullptr);
+                if(Mesh->IsA<UInstancedStaticMeshComponent>()) Mesh->SetCastShadow(Hand==nullptr);
                 Mesh->SetLightingChannels(!Outside,!Outside,Outside);
             }
         }
     }
+}
+
+void Vectra::MatchOpenMailer(const FShippingProps& Props,const FString& Maker,const FString& Model,int32 MemoryGB)
+{
+    AActor* Box=Props.Carton.Get();
+    if(!Box) return;
+    const auto Write=[Box](FName Tag,const FString& Value,float Height)
+    {
+        if(auto* Text=Box->FindComponentByTag<UTextRenderComponent>(Tag))
+        {
+            Text->SetText(FText::FromString(Value));
+            Text->SetWorldSize(Height);
+            const double Width=Text->GetTextLocalSize().Y;
+            if(Width>11.45) Text->SetWorldSize(float(Height*11.45/Width));
+        }
+    };
+    Write(VectraShipping::MakerSlip,Maker,1.53f);
+    Write(VectraShipping::ModelSlip,Model+FString::Printf(TEXT("  /  %d GB"),MemoryGB),1.93f);
 }
 
 Vectra::FShippingProps Vectra::BuildShipping(AActor* Office, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint)
@@ -417,7 +489,7 @@ FTransform Vectra::PrintedLabelPose(float PrintProgress)
 
 void Vectra::UpdateShipping(const FShippingProps& Props, EDispatch Dispatch, AActor* ReferenceRig,
                             UCameraComponent* Camera, bool bWalking, float PrintProgress,const FTransform& DeskPose,
-                            FVector PrinterSpot)
+                            FVector PrinterSpot,bool HasMailer)
 {
     using namespace VectraShipping;
     AActor* Office=Props.Office.Get();
@@ -443,7 +515,7 @@ void Vectra::UpdateShipping(const FShippingProps& Props, EDispatch Dispatch, AAc
           FTransform(FRotator(47.,-8.,-5.),FVector(29.,7.,-8.)),{5.65,4.4,.1},DeskPose);
     Place(Office,Props.Parcel.Get(),BoxInHand ? Camera : nullptr,Sealed ? Drop : Door*Room,
           FTransform(FRotator(8.,-2.,-2.),FVector(38.5,1.,-16.9)),{11.2,19.55,5.1},DeskPose);
-    Show(Props.Carton.Get(),Dispatch==EDispatch::Bench || CardInHand || CardInBox);
+    Show(Props.Carton.Get(),(HasMailer && Dispatch==EDispatch::Bench) || CardInHand || CardInBox);
     Show(Props.Label.Get(),Dispatch==EDispatch::Printed || (PaperInHand && bWalking && Camera));
     Show(ReferenceRig,CardInBox || (CardInHand && bWalking && Camera));
     Show(Props.Parcel.Get(),Sealed || AtDoor || (BoxInHand && bWalking && Camera));

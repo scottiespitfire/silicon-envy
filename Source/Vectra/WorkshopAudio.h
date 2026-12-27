@@ -29,7 +29,8 @@ namespace Vectra
     void TriggerNoticeDuck(UWorld* World, float HoldSeconds = 0.9f);
     float NoticeDuck(UWorld* World, bool bRadio);
     // 1 GPU package, 2 one memory chip, 3 heatsink, 4 fans, 5 test harness.
-    void PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDelay = 0.f);
+    void PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDelay = 0.f,
+                      const FVector* WorldPoint=nullptr);
     void PlayThermalPrep(UWorld* World, bool bPaste,int32 Pads,bool bReduced);
     void PlayPlasticPeel(UWorld* World);
     // Item -1 opens the box. Items 0-4 follow PartsCatalog. False lifts a part, true sets it down.

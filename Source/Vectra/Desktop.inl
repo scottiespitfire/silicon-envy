@@ -14,7 +14,8 @@ FString OrderNotice;
 if (Kit==EKit::Ordered)
     OrderNotice=TEXT("Parts arriving in ")+Digits(FMath::CeilToInt(Sim.DeliverySecondsLeft()))+TEXT(" s");
 else if (Kit==EKit::Delivered) OrderNotice=TEXT("Parts delivered to your door");
-else if (Stage==EDispatch::Packed) OrderNotice=TEXT("Box packed. Print a label");
+else if (Stage==EDispatch::Packed) OrderNotice=!Sim.Equipment().Has(Vectra::EquipPrinter) ? TEXT("Buy the printer in Workshop") :
+        WaitingEquipment.Has(Vectra::EquipPrinter) ? TEXT("Install the label printer") : TEXT("Box packed. Print a label");
 else if (Stage==EDispatch::Printed) OrderNotice=PrintProgress()<1.f ? TEXT("Printing shipping label") : TEXT("Take the label from the printer");
 else if (Stage==EDispatch::LabelInHand) OrderNotice=TEXT("Attach the label to the box");
 else if (Stage==EDispatch::Sealed) OrderNotice=TEXT("Pick up the labelled parcel");
@@ -24,13 +25,13 @@ else if (Stage==EDispatch::Scheduled)
     OrderNotice=DeskPlatform+TEXT(" pickup in ")+Digits(FMath::CeilToInt(Sim.PickupSecondsLeft()))+TEXT(" s");
 else if (Sim.BuyerTesting()) OrderNotice=DeskBuyer+TEXT(" is testing your card");
 else if (Paid) OrderNotice=HasReply ?
-    (StarterJob ? DeskBuyer+TEXT(" referred you to ")+(EliJob ? TEXT("Nora") : TEXT("Maya")) : FString(TEXT("Maya reviewed your VX 90"))) :
+    (StarterJob ? DeskBuyer+TEXT(" referred you to ")+(EliJob ? TEXT("Nora") : TEXT("Maya")) : DeskRecipient+TEXT(" reviewed your VX 90")) :
     TEXT("Delivery in ")+Digits(FMath::CeilToInt32(Sim.CourierSeconds()-Sim.TransitSeconds()))+TEXT(" s    /    ")+DeskBuyer;
 const bool HasOffers=Sim.PairUnlocked();
 if (HasOffers)
     OrderNotice=Sim.Pairs().Active>=0 ? (Sim.Pairs().Ready(Sim.ElapsedSeconds()) ?
         TEXT("Confirm pickup for two cards") : TEXT("Your pair is in production")) :
-        Sim.Pairs().Completed() ? TEXT("Review your next pair") : TEXT("Maya referred two new buyers");
+        Sim.Pairs().Completed() ? TEXT("Review your next pair") : TEXT("Two new buyers available");
 const auto OpenPage = [&](int32 Index,Vectra::EStudioCue ActionCue=Vectra::UiOpen)
 {
     Entertainment.Console.Close();
@@ -65,6 +66,13 @@ const auto Icon = [&](int32 Index,float X,float Y,float W)
     VectraUI::DrawAppIcon(Canvas,Index,Left+X*Scale,Top+Y*Scale,W,Scale);
 };
 
+if(VenturePage>=0)
+{
+    const auto DrawFoundry=[&](){
+#include "FoundryView.inl"
+    };
+    DrawFoundry();return;
+}
 if (Page==0)
 {
     // Original vector wallpaper. The lake, reflections and headlands draw in
@@ -199,7 +207,7 @@ if (Page==0)
     Text(TEXT("Workshop"),539.2f,201.5f,22,Graphite.CopyWithNewOpacity(.88f),.5f,true,150);
     Text(TEXT("Workshop"),538,200,22,White,.5f,true,150);
     const int32 PendingGearCount=WaitingEquipment.Count();
-    const bool SetupIncomplete=!Sim.Equipment().Complete() || PendingGearCount>0;
+    const bool SetupIncomplete=!Sim.Equipment().BuildReady() || PendingGearCount>0 || (Stage==EDispatch::Packed && !Sim.Equipment().Complete());
     if (SetupIncomplete) Round(563,109,16,16,8,PendingGearCount>0?Amber:Signal);
     if ((Click && WorkshopHot) || Pressed(EKeys::W)) { OpenPage(8); return; }
     const bool AfterHoursHot=Over(461,262,154,136);
@@ -208,6 +216,14 @@ if (Page==0)
     Text(TEXT("After Hours"),538.6f,362.3f,22,Graphite.CopyWithNewOpacity(.78f),.5f,true,150);
     Text(TEXT("After Hours"),538,361,22,White,.5f,true,150);
     if ((Click && AfterHoursHot) || Pressed(EKeys::A)) { OpenPage(6); Entertainment.Console.Open(); return; }
+    const bool FoundryHot=Over(633,262,154,136);
+    Round(633,262,154,136,6,Graphite.CopyWithNewOpacity(FoundryHot ? .48f : .18f));
+    Round(677,278,66,66,13,Graphite);
+    for(int32 N=0;N<3;++N) Box(691+N*15,315-N*9,10,14+N*9,FoundryHot ? Bright : Signal);
+    Text(TEXT("Foundry"),710,361,21,White,.5f,true,150);
+    if((Click && FoundryHot) || Pressed(EKeys::F)){
+        VenturePage=0; VentureRow=Sim.BuildSpec().Buyer; VentureNote.Reset(); Cue(Vectra::UiOpen);return;
+    }
     const bool PantryHot=Over(633,101,154,136);
     Round(633,101,154,136,6,Graphite.CopyWithNewOpacity(PantryHot ? .44f : .18f));
     Icon(11,674,115,72);
@@ -255,6 +271,12 @@ if (Page==0)
     if ((Click && StudioHot) || Pressed(EKeys::I))
     {
         BrandDraft=Sim.Brand(); BrandError.Reset(); BrandField=0;
+        const auto& Style=Sim.Foundry();
+        const int NextLook=Stage>=EDispatch::Packed && Sim.JobIndex()+1<Sim.JobCount() ? Style.PendingLook : -1;
+        LogoDraft=NextLook<0 ? Style.Logo : NextLook%3;
+        CaseDraft=NextLook<0 ? Style.CaseFinish : (NextLook/3)%3;
+        BoxDraft=NextLook<0 ? Style.BoxStyle : NextLook/9;
+        FinishFocus=0;
         FMemory::Memcpy(CatNameDraft,Neighborhood.Bond().Name.data(),sizeof(CatNameDraft));
         if (Stage>=EDispatch::Packed && Sim.JobIndex()+1<Sim.JobCount())
         {
@@ -294,7 +316,7 @@ if (Page==0)
         Round(1041,122,3,72,1.5f,CanBook ? Amber : Signal);
         Icon(Setup?8:Invitation?1:3,1055,136,44);
         const FString NoticeTitle=Setup ? FString(TEXT("Set up your workshop")) : HasOffers ? FString(TEXT("Orders   /   Partner production")) :
-            Invitation ? DeskRecipient+(StarterJob ? TEXT("   /   Gaming PC") : TEXT("   /   Northline Retail")) :
+            Invitation ? DeskRecipient+(CustomBuyer==1 ? TEXT("   /   Esports") : CustomBuyer==2 ? TEXT("   /   Editing") : StarterJob ? TEXT("   /   Gaming PC") : TEXT("   /   Northline Retail")) :
             Inbound ? FString(TEXT("Circuit Supply   /   Parts")) : DeskAccount+TEXT("   /   ")+DeskPlatform;
         Text(CanBook ? OrderNotice : NoticeTitle,1119,128,21,CanBook ? Amber : White,0,true,312);
         const FString PurchaseCount=Digits(Sim.Equipment().Count())+TEXT(" of ")+Digits(Vectra::EquipmentCount)+TEXT(" purchased");

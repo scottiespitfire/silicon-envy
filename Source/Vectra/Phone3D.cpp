@@ -1,4 +1,5 @@
 #include "Phone3D.h"
+#include "IdentityResources.h"
 #include "InteriorJoinery.h"
 #include "Kitchen.h"
 #include "MoveInProps.h"
@@ -33,7 +34,7 @@ namespace Vectra
         const FLinearColor Rule = FLinearColor::FromSRGBColor(FColor(0x36, 0x45, 0x48));
         const FLinearColor White = FLinearColor::FromSRGBColor(FColor(0xF5, 0xF8, 0xF8));
         const FLinearColor Body = FLinearColor::FromSRGBColor(FColor(0xC6, 0xD2, 0xD4));
-        const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(0x82, 0x95, 0x99));
+        const FLinearColor Muted = FLinearColor::FromSRGBColor(FColor(0xB1, 0xC0, 0xC0));
         const FLinearColor Lime = FLinearColor::FromSRGBColor(FColor(0xC0, 0xF6, 0x5B));
         const FLinearColor Blue = FLinearColor::FromSRGBColor(FColor(0x4C, 0x9A, 0xF0));
         const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor(0xF5, 0xA8, 0x49));
@@ -69,19 +70,43 @@ namespace Vectra
                     const auto G = Geometry.ToPaintGeometry(FVector2f(BW, BH), FSlateLayoutTransform(FVector2f(X, Y)));
                     FSlateDrawElement::MakeBox(Out, Layer + L, G, WhiteBrush, ESlateDrawEffect::None, Color);
                 };
+                const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
                 const auto Text = [&](const FString& Str, float X, float Y, float Size, FLinearColor Color, bool Bold = false, bool Center = false, float MaxW = 0.f)
                 {
                     if (Str.IsEmpty()) return;
-                    const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(Bold ? "Bold" : "Regular", FMath::RoundToInt(Size));
-                    float DrawX = X;
-                    if (Center)
+                    FSlateFontInfo Font = Bold ? VectraUI::StudioFace(1.f,Size*1.30f,600) :
+                        FCoreStyle::GetDefaultFontStyle("Regular", FMath::RoundToInt(Size));
+                    const float Limit = MaxW>0.f ? MaxW : Center ? FMath::Min(X,W-X)*2.f-12.f : W-X-12.f;
+                    float Width=float(Measure->Measure(Str,Font).X);
+                    if (Width>Limit && Limit>0.f)
                     {
-                        const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-                        DrawX = X - float(Measure->Measure(Str, Font).X) * .5f;
+                        Font.Size=FMath::Max(7.f,FMath::FloorToFloat(Font.Size*Limit/Width));
+                        Width=float(Measure->Measure(Str,Font).X);
                     }
+                    const float DrawX=Center ? X-Width*.5f : X;
                     const FVector2f BoxSize(MaxW > 0.f ? MaxW : 340.f, Size * 1.6f);
                     const auto G = Geometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(FVector2f(DrawX, Y)));
                     FSlateDrawElement::MakeText(Out, Layer + 3, G, Str, Font, ESlateDrawEffect::None, Color);
+                };
+                // Slate's MakeText accepts one line. Measure dialogue in the
+                // same face used to draw it and wrap before the last line.
+                const auto BodyLines=[&](const FString& Str,float X,float Y,float Limit,int32 Rows,FLinearColor Tint,float Size=15.f)
+                {
+                    TArray<FString> Words;
+                    Str.ParseIntoArrayWS(Words);
+                    const auto Font=FCoreStyle::GetDefaultFontStyle("Regular",FMath::RoundToInt(Size));
+                    FString Run;
+                    for (const auto& Word:Words)
+                    {
+                        const FString Joined=Run.IsEmpty() ? Word : Run+TEXT(" ")+Word;
+                        if (Rows>1 && !Run.IsEmpty() && Measure->Measure(Joined,Font).X>Limit)
+                        {
+                            Text(Run,X,Y,Size,Tint,false,false,Limit);
+                            Run=Word; --Rows; Y+=Size*1.6f;
+                        }
+                        else Run=Joined;
+                    }
+                    Text(Run,X,Y,Size,Tint,false,false,Limit);
                 };
 
                 // Status bar & dynamic island.
@@ -113,14 +138,14 @@ namespace Vectra
                 if (Current.App == 0)
                 {
                     // Glanceable Lock/Home hero widget.
-                    Box(22.f, 62.f, W - 44.f, 92.f, FLinearColor(0.09f, 0.13f, 0.15f, 0.85f), 1);
-                    Box(22.f, 62.f, 4.f, 92.f, Lime, 2);
-                    Text(TEXT("CHERRY HILL FLATS"), 38.f, 74.f, 12.f, Lime, true);
-                    Text(FString::Printf(TEXT("$%d"), Current.Cash), 38.f, 96.f, 29.f, White, true);
-                    Text(FString::Printf(TEXT("HOME %d/7"), Current.UnpackedCount), 220.f, 76.f, 12.f, Body, true);
-                    Text(FString::Printf(TEXT("GOALS %d/6"), Current.GoalsDone), 220.f, 104.f, 12.f, Gold, true);
+                    Box(22.f, 58.f, W - 44.f, 82.f, CardBg, 1);
+                    Box(22.f, 58.f, 4.f, 82.f, Lime, 2);
+                    Text(TEXT("CHERRY HILL  /  3B"), 38.f, 74.f, 12.f, Lime, true);
+                    Text(FString::Printf(TEXT("$%d"), Current.Cash), 38.f, 91.f, 27.f, White, true,false,173);
+                    Text(Current.Date, 220.f, 76.f, 14.f, White, true,false,108.f);
+                    Text(FString::Printf(TEXT("Day %d"),Current.Day),220.f,106.f,14.f,Body,true,false,108.f);
 
-                    // 2 x 3 App Grid with crisp custom vector icons & notification dots.
+                    // App positions and hit targets use the same 3 x 3 grid.
                     const auto Line = [&](const TArray<FVector2D>& Pts, FLinearColor Color, float Thickness = 2.5f, int32 L = 3)
                     {
                         FSlateDrawElement::MakeLines(Out, Layer + L, Geometry.ToPaintGeometry(), Pts, ESlateDrawEffect::None, Color, true, Thickness);
@@ -130,23 +155,25 @@ namespace Vectra
                         Line({{RX, RY}, {RX + RW, RY}, {RX + RW, RY + RH}, {RX, RY + RH}, {RX, RY}}, Color, Thickness);
                     };
                     struct FAppTile { const TCHAR* Name; FLinearColor Tint; bool Badge; };
-                    const FAppTile Apps[6] = {
-                        {TEXT("Mail"),    Blue,    Current.HasAlert},
+                    const FAppTile Apps[PhoneLayout::AppCount] = {
+                        {TEXT("Chat"),    Blue,    Current.HasAlert},
                         {TEXT("Orders"),  Amber,   Current.HasDelivery},
                         {TEXT("Slice"),   Tomato,  Current.PizzaState == 2},
-                        {TEXT("Move-In"), Lime,    Current.UnpackedCount < 7},
-                        {TEXT("Shop"),    Emerald, Current.RailOwned < 3},
-                        {TEXT("Goals"),   Gold,    Current.GoalsDone < 6},
+                        {TEXT("Move-In"), Lime,    false},
+                        {TEXT("Shop"),    Emerald, false},
+                        {TEXT("Goals"),   Gold,    false},
+                        {TEXT("Planner"), Blue,    false},
+                        {TEXT("Wallet"),  Emerald, false},
+                        {TEXT("Rent"),    Amber,   Current.Rent+Current.Utilities>0},
                     };
 
-                    for (int32 I = 0; I < 6; ++I)
+                    for (int32 I = 0; I < PhoneLayout::AppCount; ++I)
                     {
-                        const int32 Col = I % 3, Row = I / 3;
-                        const float AX = 32.f + Col * 106.f;
-                        const float AY = 192.f + Row * 136.f;
+                        const float AX = PhoneLayout::Left(I);
+                        const float AY = PhoneLayout::Top(I);
                         const float CX = AX + 42.f, CY = AY + 42.f;
                         const bool Sel = Current.HomeCursor == I;
-                        const FLinearColor FG = (I == 3 || I == 5) ? Ink : White;
+                        const FLinearColor FG = Apps[I].Tint;
 
                         if (Sel)
                         {
@@ -154,10 +181,8 @@ namespace Vectra
                             Box(AX - 5.f, AY - 5.f, 94.f, 94.f, Lime.CopyWithNewOpacity(.96f), 1);
                             Box(AX - 2.f, AY - 2.f, 88.f, 88.f, Ink, 1);
                         }
-                        Box(AX, AY, 84.f, 84.f, Apps[I].Tint, 2);
-                        Box(AX, AY, 84.f, Sel ? 18.f : 13.f, White.CopyWithNewOpacity(Sel ? .28f : .16f), 2);
-                        // Inner icon plate (brighter tint when selected).
-                        Box(AX + 12.f, AY + 12.f, 60.f, 60.f, Sel ? White.CopyWithNewOpacity(.14f) : Ink.CopyWithNewOpacity(.20f), 2);
+                        Box(AX, AY, 84.f, 84.f, FMath::Lerp(Ink,FG,Sel ? .14f : .065f), 2);
+                        Text(FString::FromInt(I+1),AX+6.f,AY+3.f,12.f,Sel ? Lime : Body,true);
 
                         switch (I)
                         {
@@ -196,9 +221,25 @@ namespace Vectra
                             Box(CX - 2.f, CY + 5.f, 4.f, 6.f, FG, 3);
                             Box(CX - 9.f, CY + 11.f, 18.f, 4.f, FG, 3);
                             break;
+                        case 6:
+                            StrokeRect(CX-16,CY-12,32,29,FG);
+                            Line({{CX-16,CY-3},{CX+16,CY-3}},FG);
+                            for(int32 Side : {-1,1}) Box(CX+Side*9-1,CY-17,3,10,FG,3);
+                            Box(CX-8,CY+3,6,6,FG,3);
+                            break;
+                        case 7:
+                            StrokeRect(CX-17,CY-10,34,24,FG);
+                            Line({{CX-17,CY-10},{CX+10,CY-17},{CX+10,CY-10}},FG);
+                            Box(CX+4,CY-2,15,9,FG,3);
+                            break;
+                        case 8:
+                            StrokeRect(CX-17,CY-14,15,15,FG);
+                            Line({{CX-2,CY+1},{CX+14,CY+17},{CX+18,CY+13}},FG,3.f);
+                            Line({{CX+8,CY+11},{CX+13,CY+6}},FG,3.f);
+                            break;
                         }
 
-                        Text(Apps[I].Name, AX + 42.f, AY + 94.f, 14.f, Sel ? Lime : White, true, true);
+                        Text(Apps[I].Name, AX + 42.f, AY + 93.f, 14.f, Sel ? Lime : White, true, true,102);
                         if (Apps[I].Badge)
                         {
                             Box(AX + 66.f, AY - 6.f, 22.f, 22.f, Ink, 3);
@@ -206,64 +247,27 @@ namespace Vectra
                         }
                     }
 
-                    // Active dock bar at bottom.
-                    Box(24.f, 566.f, W - 48.f, 68.f, FLinearColor(0.08f, 0.12f, 0.14f, 0.90f), 1);
-                    Text(FString::Printf(TEXT("OPEN %s  [Enter]"), Apps[FMath::Clamp(Current.HomeCursor, 0, 5)].Name),
-                        W * .5f, 588.f, 16.f, Lime, true, true);
-                    Text(TEXT("Arrows/WASD pick  •  1-6 apps  •  Q close"), W * .5f, 668.f, 12.f, Body, true, true);
+                    Box(22,550,316,70,CardBg,1);
+                    Box(22,550,4,70,Apps[Current.NoticeApp-1].Tint,2);
+                    Text(FString::Printf(TEXT("%d   %s"),Current.NoticeApp,Apps[Current.NoticeApp-1].Name),37,555,13,Lime,true);
+                    Text(Current.Notice,37,583,15,White,false,false,290);
+                    Text(TEXT("Arrows choose    Enter opens"),180,633,13,White,true,true,320);
+                    Text(TEXT("1-9 apps     Q close"),180,663,13,Body,true,true,320);
                     Box(120.f, 700.f, 120.f, 6.f, White.CopyWithNewOpacity(.42f), 1);
                     return Layer + 4;
                 }
 
                 // -------------------- OPEN APP HEADER BAR --------------------
-                const TCHAR* AppTitles[6] = {TEXT("Mail"), TEXT("Orders"), TEXT("Cherry Hill Slice"), TEXT("Move-In"), TEXT("Balcony Shop"), TEXT("Goals")};
-                const FLinearColor AppAccents[6] = {Blue, Amber, Tomato, Lime, Emerald, Gold};
-                const int32 AI = FMath::Clamp(Current.App - 1, 0, 5);
+                const TCHAR* AppTitles[] = {TEXT("Messages"), TEXT("Deliveries"), TEXT("Cherry Hill Slice"), TEXT("Move-In"), TEXT("Balcony Shop"), TEXT("Goals"),TEXT("Calendar"),TEXT("Wallet"),TEXT("Apartment 3B")};
+                const FLinearColor AppAccents[] = {Blue, Amber, Tomato, Lime, Emerald, Gold, Blue, Emerald, Amber};
+                const int32 AI = FMath::Clamp(Current.App - 1, 0, PhoneLayout::AppCount-1);
                 Box(0.f, 52.f, W, 56.f, Panel);
                 Box(0.f, 106.f, W, 2.f, AppAccents[AI], 1);
                 Box(16.f, 66.f, 58.f, 30.f, CardBg, 1);
                 Text(TEXT("< Home"), 45.f, 72.f, 12.f, Body, true, true);
-                Text(AppTitles[AI], 212.f, 68.f, 20.f, White, true, true);
+                Text(AppTitles[AI], 214.f, 64.f, 19.f, White, true, true,247);
 
-                // -------------------- APP 1: MAIL --------------------
-                if (Current.App == 1)
-                {
-                    Box(18.f, 126.f, W - 36.f, 132.f, CardBg, 1);
-                    Box(18.f, 126.f, 5.f, 132.f, Blue, 2);
-                    Text(Current.Sender, 34.f, 140.f, 21.f, White, true);
-                    Text(Current.Subject, 34.f, 174.f, 15.f, Body, false, false, 290.f);
-                    Text(TEXT("Reply & full inbox on home PC"), 34.f, 224.f, 12.f, Muted);
-
-                    Text(TEXT("CURRENT OBJECTIVE"), 22.f, 282.f, 12.f, Lime, true);
-                    Box(18.f, 306.f, W - 36.f, 120.f, CardBg, 1);
-                    Text(Current.NextStep, 34.f, 326.f, 16.f, White, true, false, 290.f);
-
-                    Box(18.f, 558.f, W - 36.f, 76.f, Panel, 1);
-                    Text(TEXT("STUDIO CASH"), 34.f, 572.f, 12.f, Muted, true);
-                    Text(FString::Printf(TEXT("$%d"), Current.Cash), 34.f, 594.f, 26.f, Lime, true);
-                }
-                // -------------------- APP 2: ORDERS --------------------
-                else if (Current.App == 2)
-                {
-                    const auto Row = [&](int32 Idx, const TCHAR* Name, const FString& Val, FLinearColor Tint)
-                    {
-                        const float RY = 128.f + Idx * 92.f;
-                        Box(18.f, RY, W - 36.f, 76.f, CardBg, 1);
-                        Box(18.f, RY, 5.f, 76.f, Tint, 2);
-                        Text(Name, 36.f, RY + 14.f, 17.f, White, true);
-                        Text(Val, 36.f, RY + 42.f, 14.f, Tint, true);
-                    };
-                    Row(0, TEXT("Workshop Gear"), Current.GearOrder, Current.GearOrder.Contains(TEXT("door")) ? Lime : Body);
-                    Row(1, TEXT("GPU Parts"), Current.GpuOrder, Current.GpuOrder.Contains(TEXT("door")) ? Lime : Body);
-                    Row(2, TEXT("Groceries"), Current.GroceryOrder, Current.GroceryOrder.Contains(TEXT("door")) ? Lime : Body);
-                    FString PizzaVal = TEXT("Order in Slice app");
-                    if (Current.PizzaState == 1) PizzaVal = FString::Printf(TEXT("Arriving in %d s"), Current.PizzaEta);
-                    else if (Current.PizzaState == 2) PizzaVal = TEXT("Hot at your front door!");
-                    else if (Current.PizzaState == 3) PizzaVal = TEXT("Carrying box");
-                    else if (Current.PizzaState == 4) PizzaVal = FString::Printf(TEXT("%d slices left"), Current.PizzaSlices);
-                    else if (Current.PizzaState == 5) PizzaVal = TEXT("Empty box on floor");
-                    Row(3, TEXT("Cherry Hill Slice"), PizzaVal, Current.PizzaState == 2 ? Lime : Current.PizzaState == 1 ? Amber : Muted);
-                }
+#include "PhonePages.inl"
                 // -------------------- APP 3: SLICE (PIZZA) --------------------
                 else if (Current.App == 3)
                 {
@@ -289,12 +293,12 @@ namespace Vectra
                     else if (Current.PizzaState == 4) BtnLabel = FString::Printf(TEXT("%d SLICES LEFT"), Current.PizzaSlices);
                     else if (Current.PizzaState == 5) BtnLabel = TEXT("ORDER AGAIN  [Enter]");
                     Text(BtnLabel, W * .5f, 464.f, 18.f, CanOrder ? Ink : Lime, true, true);
-                    Text(TEXT("Move-In Promo • Free 15s delivery\nEat slices with E right out of the box"), W * .5f, 528.f, 13.f, Muted, false, true);
+                    Text(TEXT("Welcome special   /   Free in 15 s"), W * .5f, 528.f, 14.f, Body, false, true,308);
                 }
                 // -------------------- APP 4: MOVE-IN & PLACEMENT --------------------
                 else if (Current.App == 4)
                 {
-                    Text(TEXT("Unpack to drag & drop anywhere!"), W * .5f, 118.f, 12.f, Lime, true, true);
+                    Text(FString::Printf(TEXT("%d of 7 unpacked    /    Choose a box"), Current.UnpackedCount), W * .5f, 118.f, 13.f, Lime, true, true);
                     for (int32 I = 0; I < 7; ++I)
                     {
                         const float RY = 144.f + I * 54.f;
@@ -303,10 +307,10 @@ namespace Vectra
                         Box(18.f, RY, W - 36.f, 46.f, Sel ? CardSel : CardBg, 1);
                         Box(18.f, RY, 5.f, 46.f, Done ? Lime : Sel ? Amber : Rule, 2);
                         Text(MoveInBoxSpecs[I].Name, 34.f, RY + 12.f, 15.f, Done ? Lime : White, true);
-                        Text(Done ? TEXT("MOVE") : TEXT("PLACE"), 264.f, RY + 14.f, 12.f, Done ? Emerald : Amber, true);
+                        Text(Done ? (I==4 || I==5 ? TEXT("SET") : TEXT("MOVE")) : TEXT("OPEN"), 271.f, RY + 14.f, 12.f, Done ? Emerald : Amber, true);
                     }
                     Box(18.f, 536.f, W - 36.f, 46.f, Panel, 1);
-                    Text(TEXT("Enter: Unpack & Place   •   Shift+U: Unpack All"), W * .5f, 550.f, 12.f, Body, true, true);
+                    Text(Current.UnpackedCount==7 ? TEXT("All unpacked") : TEXT("Shift + U    Arrange remaining furniture"), W * .5f, 550.f, 13.f, Current.UnpackedCount==7 ? Body : Lime, true, true);
                 }
                 // -------------------- APP 5: BALCONY SHOP (PAID!) --------------------
                 else if (Current.App == 5)
@@ -333,7 +337,7 @@ namespace Vectra
                             FString::Printf(TEXT("NEED $%d MORE"), Items[I].Price - Current.ShopBudget);
                         Text(Btn, W * .5f, RY + 102.f, 14.f, Owned ? Lime : CanBuy ? Ink : Amber, true, true);
                     }
-                    Text(TEXT("Protects your GPU parts reserve.\nEarn cash by shipping cards!"), W * .5f, 504.f, 12.f, Muted, false, true);
+                    Text(TEXT("Your parts reserve stays protected."), W * .5f, 504.f, 13.f, Body, false, true,310);
                 }
                 // -------------------- APP 6: GOALS & GPU RECORDS --------------------
                 else
@@ -341,8 +345,8 @@ namespace Vectra
                     // Page selector strip: [ Goals ] [ Records ]
                     Box(18.f, 118.f, 158.f, 34.f, Current.GoalsPage == 0 ? Lime : CardBg, 1);
                     Box(184.f, 118.f, 158.f, 34.f, Current.GoalsPage == 1 ? Lime : CardBg, 1);
-                    Text(TEXT("Goals"), 97.f, 125.f, 14.f, Current.GoalsPage == 0 ? Ink : White, true, true);
-                    Text(TEXT("Records"), 263.f, 125.f, 14.f, Current.GoalsPage == 1 ? Ink : White, true, true);
+                    Text(Current.GoalsPage==0 ? TEXT("Goals") : TEXT("Tab   Goals"), 97.f, 125.f, 14.f, Current.GoalsPage == 0 ? Ink : White, true, true,149);
+                    Text(Current.GoalsPage==1 ? TEXT("Records") : TEXT("Tab   Records"), 263.f, 125.f, 14.f, Current.GoalsPage == 1 ? Ink : White, true, true,149);
 
                     if (Current.GoalsPage == 1)
                     {
@@ -361,8 +365,7 @@ namespace Vectra
 
                         Box(18.f, 444.f, W - 36.f, 74.f, CardBg, 1);
                         Text(FString::Printf(TEXT("BONUSES EARNED: $%d"), Current.BonusEarnedUSD), 34.f, 456.f, 13.f, Gold, true);
-                        Text(Current.ActiveChallenge.IsEmpty() ? TEXT("Ship Eli's 4 GB to unlock tuning!") : Current.ActiveChallenge, 34.f, 480.f, 12.f, Body, false, false, 290.f);
-                        Text(TEXT("Left/Right switch page"), W * .5f, 540.f, 12.f, Muted, true, true);
+                        BodyLines(Current.ActiveChallenge.IsEmpty() ? FString(TEXT("No active tuning challenge.")) : Current.ActiveChallenge,34,479,290,2,Body,12);
                     }
                     else
                     {
@@ -370,7 +373,7 @@ namespace Vectra
                             Current.GoalsDone >= 4 ? TEXT("RISING BUILDER") :
                             Current.GoalsDone >= 2 ? TEXT("HOMEBUILDER") : TEXT("MOVE-IN ROOKIE");
                         Box(18.f, 162.f, W - 36.f, 62.f, CardBg, 1);
-                        Text(TEXT("STUDIO RANK"), 34.f, 171.f, 11.f, Muted, true);
+                        Text(FString::Printf(TEXT("OPTIONAL GOALS   %d / 6"),Current.GoalsDone),34,171,12,Muted,true);
                         Text(Rank, 34.f, 190.f, 18.f, Gold, true);
                         Box(18.f, 230.f, W - 36.f, 7.f, Panel, 1);
                         Box(18.f, 230.f, (W - 36.f) * (Current.GoalsDone / 6.f), 7.f, Lime, 2);
@@ -381,7 +384,7 @@ namespace Vectra
                             {TEXT("Order a Cherry Hill pizza"), Current.HasPizzaOrdered},
                             {TEXT("Buy Balcony Telescope"), (Current.RailOwned & 1) != 0},
                             {TEXT("Buy Weather Station"), (Current.RailOwned & 2) != 0},
-                            {TEXT("Ship Eli's 4 GB GPU"), Current.StarterDone},
+                            {TEXT("Get a customer approval"), Current.StarterDone},
                         };
                         for (int32 I = 0; I < 6; ++I)
                         {
@@ -390,8 +393,11 @@ namespace Vectra
                             Box(30.f, RY + 11.f, 18.f, 18.f, List[I].Done ? Lime : Rule, 2);
                             Text(List[I].Name, 58.f, RY + 10.f, 13.f, List[I].Done ? Lime : White, List[I].Done);
                         }
-                        Text(TEXT("Left/Right for GPU Records"), W * .5f, 554.f, 12.f, Muted, true, true);
                     }
+                    Box(18,548,324,51,Current.Guided ? CardSel : CardBg,1);
+                    Text(Current.Guided ? TEXT("T   Tutorial hints on") : TEXT("T   Tutorial hints off"),
+                        180,560,15,Current.Guided ? Lime : White,true,true,302);
+                    if (Current.Feedback.IsEmpty()) BodyLines(Current.Guided ? Current.Tip : FString(TEXT("Tab switches goals and records.")),23,605,314,2,Body,13);
                 }
 
                 if (!Current.Feedback.IsEmpty())
@@ -400,7 +406,7 @@ namespace Vectra
                     Text(Current.Feedback, W * .5f, 618.f, 13.f, Ink, true, true);
                 }
 
-                Text(TEXT("Backspace Home  •  Q Close"), W * .5f, 668.f, 12.f, Muted, true, true);
+                Text(TEXT("0 or Backspace home    Q close"), W * .5f, 664.f, 13.f, Body, true, true,316);
                 Box(120.f, 700.f, 120.f, 6.f, White.CopyWithNewOpacity(.42f), 1);
                 return Layer + 4;
             }
@@ -410,7 +416,7 @@ namespace Vectra
             FPhoneScreenState Current;
         };
 
-        void BuildHandGrip(AActor* Owner, UMaterialInterface* Paint)
+        void BuildHandGrip(AActor* Owner, UMaterialInterface* Paint, Vectra::FFounderMaterials& Look)
         {
             struct FSection { FVector At; double W, H; };
             KitchenGeometry::FShape Skin, Joints, Nail, Sleeve;
@@ -529,12 +535,13 @@ namespace Vectra
                 auto* Mesh = Maker.Skin(Owner->GetRootComponent(), M, Shape);
                 Mesh->SetCastShadow(false);
                 Mesh->SetLightingChannels(true, true, true);
+                return M;
             };
             // Warm skin with soft sheen/subsurface feel & shaded joint creases.
-            Add(Skin, {.72f, .42f, .29f}, .48f, 11.f, .22f, .065f, .32f);
-            Add(Joints, {.56f, .30f, .20f}, .62f, 11.f, .16f, .02f, .46f);
-            Add(Nail, {.82f, .58f, .46f}, .24f, 0.f, .06f, .02f, .15f, .04f);
-            Add(Sleeve, {.09f, .12f, .13f}, .88f, 0.f, .45f, 0.f);
+            Look.Hand=Add(Skin, {.72f, .42f, .29f}, .48f, 11.f, .22f, .065f, .32f);
+            Look.Crease=Add(Joints, {.56f, .30f, .20f}, .62f, 11.f, .16f, .02f, .46f);
+            Look.Nail=Add(Nail, {.82f, .58f, .46f}, .24f, 0.f, .06f, .02f, .15f, .04f);
+            Look.Cuff=Add(Sleeve, {.09f, .12f, .13f}, .88f, 0.f, .45f, 0.f);
         }
     }
 
@@ -577,7 +584,7 @@ namespace Vectra
         AddPart(Glass, {.014f, .018f, .024f}, .05f, .12f, .04f, .02f);
         AddPart(Trim, {.28f, .31f, .34f}, .18f, .95f, .22f, .10f);
 
-        PhoneUI::BuildHandGrip(Actor, Paint);
+        PhoneUI::BuildHandGrip(Actor, Paint, Look);
 
         // Soft OLED screen glow gently illuminating thumb and fingertips when raised.
         ScreenGlow = NewObject<UPointLightComponent>(Actor);

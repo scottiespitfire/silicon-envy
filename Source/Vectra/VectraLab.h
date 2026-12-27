@@ -18,6 +18,10 @@
 #include "RealismGraphics.h"
 #include "EnvironmentalAudio.h"
 #include "MoveInProps.h"
+#include "ApartmentKeys.h"
+#include "FounderProfile.h"
+#include "ArrivalLedger.h"
+#include "Entry36.h"
 #include "Phone3D.h"
 #include "CarryHands.h"
 #include "CoopBot.h"
@@ -131,7 +135,7 @@ private:
     UPROPERTY() TObjectPtr<USceneComponent> LiquidMetalSpillMesh;
     UPROPERTY() TObjectPtr<USceneComponent> VrmScorchMesh;
     UPROPERTY() TObjectPtr<AActor> BenchSparkLight;
-    double ReflowUntil=-10., ConnectAt=-10., FilmPeelAt=-10., OptimalStepPulseAt=-10., SparkFlashAt=-10., LastPasteSoundAt=-10.;
+    double ReflowUntil=-10., UnplugAt37=-10., ConnectAt=-10., FilmPeelAt=-10., OptimalStepPulseAt=-10., SparkFlashAt=-10., LastPasteSoundAt=-10.;
     int32 ReflowDesign=INDEX_NONE;
     float ReflowLiveTempC=25.f;
     bool bReflowHeatActive=false;
@@ -139,6 +143,18 @@ private:
     FVector2D ToolSmoothedPixel=FVector2D(800.,450.);
     FVector2D ToolVel=FVector2D::ZeroVector;
     int32 LastHeldToolId=0;
+    uint8 BenchRepairSlot[Vectra::BoardCount]{};
+    Vectra::FRunBook37 Runs37{};
+    Vectra::FBenchRunSummary Outcome37{};
+    void Diagnose37(const Vectra::FRun37& Run,bool Notify);
+    void ArmRelay37();
+    void RecordRelay37(bool Aborted);
+    void SaveBoard37(Vectra::FWorkshopProgress& Work);
+    void LoadBoard37(const Vectra::FWorkshopProgress& Work);
+    bool ReadyRig37() const;
+    void Pin37();
+    void FaultSound37();
+    void PowerSound37();
     uint16 DiePaintMask[Vectra::BoardCount]{};
     float ChipReflowTempC[Vectra::BoardCount][9]{};
     float PadAlignSum[Vectra::BoardCount]{};
@@ -158,11 +174,23 @@ private:
     bool bAlcoholEraser = false;
     bool bHadPrevPasteUV = false;
     FVector2D PrevPasteUV = FVector2D::ZeroVector;
+    float BenchZoomAlpha = 0.f;
+    float PrevBenchZoomAlpha = 0.f;
+    FVector2D BenchZoomPan = FVector2D::ZeroVector;
+    FVector2D DragAnchorWorldXY = FVector2D::ZeroVector;
+    bool bHasDragAnchor = false;
+    bool bPadLatched = false;
+    bool bPadWasDown = false;
+    FVector2D PadPickOrigin = FVector2D::ZeroVector;
+    float SyringePlungerPress = 0.f;
+    UPROPERTY() TObjectPtr<USceneComponent> AlcoholSwabProp;
     void ClearPasteCanvas(int32 DesignIndex);
+    void RecomputePasteStats(int32 DesignIndex);
     void FillPasteCanvas(int32 DesignIndex, bool bLiquidMetal);
     void StampPasteCanvas(int32 DesignIndex, FVector2D FromUV, FVector2D ToUV, bool bLiquidMetal, bool bErase);
     void RefreshPasteCanvasTexture(int32 DesignIndex);
     void RecomputePadStats(int32 DesignIndex, int32 ChipCount);
+    bool ShouldBlockOrbitDrag(FVector2D P) const;
     Vectra::FAssemblyDefects AssemblyDefects[Vectra::BoardCount]{};
     bool bAssemblyDefectsInit[Vectra::BoardCount]{};
     Vectra::FAssemblyDefects CurrentAssemblyDefects(int32 DesignIndex=INDEX_NONE);
@@ -271,6 +299,7 @@ private:
     void OpenTitle();
     void StartSlot(bool bNew);
     bool SaveProgress(bool bForce);
+    bool PayHome36(bool Rent);
     Vectra::FCompanySave CaptureCompany();
     void EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool Visiting);
     friend struct FCompanyVisit;
@@ -305,6 +334,9 @@ private:
     bool bPairView=true, bPairReady=false, bBrandView=false, bBrandSelect=true;
     int32 PairChoice=INDEX_NONE, BrandField=0;
     Vectra::FProductIdentity BrandDraft;
+    int32 LogoDraft=0, CaseDraft=0, BoxDraft=0, FinishFocus=0, AppliedLook=INDEX_NONE;
+    int32 VenturePage=-1, VentureRow=0;
+    FString VentureNote;
     char CatNameDraft[21]{};
     FString BrandError;
     bool bDesktop = true;
@@ -329,7 +361,24 @@ private:
     bool bPhoneOpen=false;
     int32 PhoneTab=0; // 0 Home, 1 Mail, 2 Orders, 3 Slice, 4 Move-In, 5 Shop, 6 Goals/Records
     int32 PhoneHomeCursor=0, PhonePizzaRow=0, PhoneGearRow=0, PhoneShopRow=0, PhoneGoalsPage=0;
+    Vectra::FFounderProfile FounderProfile{}, FounderDraft{};
+    Vectra::FApartmentKeys ArrivalKeys;
+    Vectra::FEntry36 Entry36;
+    bool bEntry36=false, bGuided36=true;
+    uint8 EliReply36=0;
+    Vectra::FLedger36 Ledger36;
+    double KeyPickupAt=-1.;
+    FString FounderName, FounderBusiness;
+    int32 FounderFocus=INDEX_NONE;
+    bool bMakingFounder=false, bReplaceFounder=false;
     uint8 MoveInBits=0x7F;
+    // A lid and a placement preview are temporary. Only the committed mask is saved.
+    int32 OpenMovingBox=INDEX_NONE, PendingCarton=INDEX_NONE;
+    double LidAt=0.;
+    bool bArrivalAlert=false, bPhoneCursor=false;
+    void ShowCartons(uint8 Mask);
+    bool SettleCartons(uint8 Mask);
+    void FoldCarton();
     uint8 PizzaState=0, PizzaKind=0, PizzaSlices=0;
     bool bPizzaEverOrdered=false;
     double PizzaDue=0.;
@@ -338,6 +387,14 @@ private:
     Vectra::FGpuTuning LastTestedTuning=Vectra::FGpuTuning::Stock();
     bool HasLastPassing=false;
     bool bEvalPendingAfterRun=false;
+    bool bCraftEvaluated=false;
+    double CraftAt=-10.,CraftSoundAt=-10.;
+    FString CraftLabel;
+    FVector2D CraftAnchor{0.,0.};
+    int32 CraftDelta=0;
+    bool bCraftWarning=false;
+    void CraftNotice(const FString& Label,int32 Delta,FVector2D Anchor,bool Warning=false);
+    void SetCraftStep(int32 Bit,bool Clean,const TCHAR* Label,FVector2D Point,bool Warn=false);
     bool bBotChatEscConsumed=false;
     bool bBinnedDie=false;
     float SiliconQuality[Vectra::BoardCount]{1.f,1.f,1.f};
@@ -350,7 +407,9 @@ private:
     float BenchFailClockMHz=0.f;
     FString BenchFailDetail;
     bool bVrmScorched[Vectra::BoardCount]{};
+    int32 TuneFocus37=INDEX_NONE;
     int32 TuningDragSlider=INDEX_NONE;
+    double Cooling37=-10.;
     float CurrentFanRPM=0.f;
     Vectra::FBenchTuningConfig GetBenchTuningConfig() const;
     float CurrentSiliconQuality(int32 DesignIndex=INDEX_NONE);
@@ -464,11 +523,16 @@ private:
     float PreviousY = 0.0f;
     float Tilt = 0.0f;
     bool bRigConnected = false;
+    bool bUnplugPower37=false;
     bool bRiserSeated=false, bBenchGuide=false;
     bool bBenchKeyPart=false, bBenchKeyTool=false, bBenchEnterDown=false;
     double PadAt=-10., PasteAt=-10.;
     UPROPERTY() TObjectPtr<USceneComponent> ReflowHead;
     UPROPERTY() TObjectPtr<USceneComponent> PasteTool;
+    UPROPERTY() TObjectPtr<USceneComponent> PowerPod37;
+    UPROPERTY() TObjectPtr<USceneComponent> PowerKey37;
+    FVector2D PowerPoint37=FVector2D(-100.,-100.);
+    double PressedPower37=-10.;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> BenchPickups;
     UPROPERTY() TObjectPtr<class UProceduralMeshComponent> PickupLead;
     void ShowBenchTool(int32 Kind,FVector2D At);

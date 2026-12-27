@@ -11,7 +11,7 @@ namespace Vectra
     // Only resolve inside the relevant context. Menus and text fields use raw input.
     struct FWorkshopBindings
     {
-        static constexpr int32 Apartment=9, BenchStart=14, Count=24;
+        static constexpr int32 Apartment=9, BenchStart=14, Count=28;
         FWorkshopBindings();
         void Load();
         const FKey& Key(const FKey& Default) const;

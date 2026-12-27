@@ -18,7 +18,7 @@ struct FRealismGraphics
     int32 OutputChoices=0;
     bool bSyncLocked=false;
     int32 WalkingFOV() const { constexpr int32 Degrees[]={70,80,87,95,105}; return Degrees[Lens]; }
-    int32 AAMethod() const { return Temporal==1 ? 2 : Temporal==2 || GI>=2 || ScaleIndex<3 ? 4 : 2; }
+    int32 AAMethod() const { return Temporal==1 ? 2 : Temporal==2 ? 4 : Preset==2 && Percent()==100 ? 2 : GI>=2 || ScaleIndex<3 ? 4 : 2; }
     void ApplyView(AWorkshopPawn* Walker,UPostProcessComponent* Post) const;
     void ChangeOutput(int32 Requested);
     bool bReflexAvailable=false;

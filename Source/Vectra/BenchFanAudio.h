@@ -13,8 +13,8 @@ class UBenchFanWave final : public USoundWaveProcedural
 {
     GENERATED_BODY()
 public:
-    void InitializeFan(float RPM);
-    void SetFanSpeed(float RPM);
+    void InitializeFan(float RPM,float Demand);
+    void SetFanSpeed(float RPM,float Demand);
     virtual Audio::EAudioMixerStreamDataFormat::Type GetGeneratedPCMDataFormat() const override
     {
         return Audio::EAudioMixerStreamDataFormat::Float;
@@ -28,5 +28,5 @@ private:
 namespace Vectra
 {
     // Game thread. Pass only live benchmark telemetry. Zero releases this voice.
-    void UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM);
+    void UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM,float UsagePercent=0.f);
 }

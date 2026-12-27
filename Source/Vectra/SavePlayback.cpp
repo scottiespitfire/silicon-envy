@@ -70,6 +70,7 @@ void AVectraLab::TestCompanySaves()
     {
         At(T,[Name](){ FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / Name,false,false); });
     };
+#include "ArrivalPlayback.inl"
 #include "AlbumPlayback.inl"
     if (FParse::Param(FCommandLine::Get(),TEXT("VectraResumeTest")))
     {

@@ -62,7 +62,7 @@ namespace Vectra
         // Explicit local oak enables the satin contact strip, without
         // applying it to fixed joinery or the kitchen cabinet doors.
         Finish->SetScalarParameterValue(TEXT("SurfaceSlot"),0.f);
-        Finish->SetScalarParameterValue(TEXT("MinRoughness"),.24f);
+        Finish->SetScalarParameterValue(TEXT("MinRoughness"),.30f);
         Finish->SetScalarParameterValue(TEXT("DetailTier"),1.f);
         Finish->SetScalarParameterValue(TEXT("Grain"),Grain);
         Finish->SetScalarParameterValue(TEXT("Detail"),Detail);

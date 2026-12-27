@@ -1,6 +1,6 @@
 # Silicon Envy: GPU Tycoon  /  Studio handbook
 
-## Active direction | Cherry Hill | Round 42
+## Current studio handoff | Cherry Hill
 
 Read [StudioQueue](Design/StudioQueue.md) first. This is the director's single current handoff for scope, credit planning, assigned owners, integration and checks. L06 RC moves to the warehouse candidate list. Retain the remaining apartment goals.
 
@@ -64,7 +64,7 @@ The [production plan](Design/AudioProduction.md) and [asset register](Design/Aud
 
 Round 18 adds optional NVIDIA Reflex, household inventory and deliveries, a waterable houseplant, wind on outdoor foliage, three radio arrangements and tool sounds. See the [playtest brief](Design/PlaytestBrief.md) for test coverage. Keep the 0.13.0 Workbench checkpoint. NVIDIA lists the 5.9 DLSS package for Preview 2 only. Recheck [NVIDIA's plugin table](https://developer.nvidia.com/rtx/dlss) before staging a final-engine version. Test that integration separately with one latency provider. Retain the native and TSR paths for all GPUs.
 
-Work from VectraReal on main. The desktop shortcut routes here. The sibling Vectra project remains the classic release. See Round 17 for the guided supplier, bench, printer, home, wildlife, save checks and native 4K tests in heavy rain. Round 16 covers the dry comparison. The live exit still needs investigation if it recurs.
+That milestone used the earlier VectraReal checkout. The active desktop shortcut now goes directly to this workspace. The sibling Vectra project remains the classic release. See Round 17 for the guided supplier, bench, printer, home, wildlife, save checks and native 4K tests in heavy rain. Round 16 covers the dry comparison. The live exit still needs investigation if it recurs.
 
 Read [the active playtest brief](Design/PlaytestBrief.md) and [the playbook](AGENTS.md) before assigning work. Scott wants his feedback to reach every department. The studio director provides one brief, assigns work in rounds, brings in independent reviewers, verifies the combined build and maintains the response record. Each lead reports evidence, tradeoffs and unresolved issues. See the response record for the actual team on this milestone.
 
@@ -197,7 +197,7 @@ Scott tracks the weekly allowance and will flag limits himself. Keep work focuse
 
 [VECTRA-First-Light.png](https://chatgpt.com/library?file_id=libfile_fde3_f-d222dd4b80e88191bdb90783f59d5d34_37295ee8b1088191af38bdfe9162989f&account_id=personal) · [VECTRA-Benchmark.png](https://chatgpt.com/library?file_id=libfile_fde3_f-85cba86ab48c8191b491708931652333_37295ee8b1088191af38bdfe9162989f&account_id=personal)
 
-The first milestone introduced a sunrise opening, physical display stand and single order for 1,000 VX 90 cards. That version used fixed cameras. Start **Play-Vectra.cmd** to play the current build with walking and the original shortcuts.
+The first milestone introduced a sunrise opening, physical display stand and single order for 1,000 VX 90 cards. That version used fixed cameras. Use **Silicon Envy - GPU Tycoon** on the desktop for the current build.
 
 **Review question for Scott** — Did the office help you make the shipping decision? Try a 24 GB reference, then run 32 GB and compare what Northline pays for the extra performance. The receipt should match the card you shipped, even when you mounted a different reference.
 

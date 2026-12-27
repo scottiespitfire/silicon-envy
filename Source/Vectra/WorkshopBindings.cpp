@@ -38,7 +38,11 @@ namespace
             {TEXT("Run"),TEXT("Run benchmark"),EKeys::SpaceBar},
             {TEXT("Pin"),TEXT("Pin result"),EKeys::M},
             {TEXT("Results"),TEXT("View results"),EKeys::T},
-            {TEXT("ResetView"),TEXT("Reset view"),EKeys::R}
+            {TEXT("ResetView"),TEXT("Reset view"),EKeys::R},
+            {TEXT("Rework"),TEXT("Rework joints"),EKeys::J},
+            {TEXT("Swab"),TEXT("Clean die"),EKeys::C},
+            {TEXT("Peel"),TEXT("Peel film"),EKeys::P},
+            {TEXT("Tape"),TEXT("Barrier tape"),EKeys::B}
         };
         static_assert(UE_ARRAY_COUNT(Rows)==FWorkshopBindings::Count);
         return Rows[Index];
@@ -119,6 +123,12 @@ void FWorkshopBindings::Load()
         FString Saved;
         if (GConfig->GetString(BindingSection,BindingRow(I).Id,Saved,GGameUserSettingsIni))
             Values[I]=FKey(FName(*Saved));
+        else if (I>=Count-4 && !Problem(I,Values[I]).IsEmpty())
+        {
+            // Adding a new service action must not discard an older custom key map.
+            for(const auto& Candidate : AssignableKeys())
+                if(Problem(I,Candidate).IsEmpty()) { Values[I]=Candidate; break; }
+        }
     }
     for (int32 I=0;I<Count;++I)
         if (!Problem(I,Values[I]).IsEmpty()) { Defaults(); return; }

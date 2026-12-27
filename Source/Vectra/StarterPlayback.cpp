@@ -5,6 +5,7 @@
 #include "CompanySave.h"
 #include "LocalNews.h"
 #include "ModularBay.h"
+#include "BenchToolMeshes.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
@@ -16,6 +17,7 @@
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
@@ -83,6 +85,11 @@ void AVectraLab::TestStarter()
         ResumeAfter=Time+1.20f;
     };
 
+    if(FParse::Param(FCommandLine::Get(),TEXT("VectraCraftRoute")))
+    {
+#include "CraftRoute.inl"
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraShowcaseShot")))
     {
         // Live visual QA of adopted tabby cat in empty pizza box + CoopBot doorway routing!
@@ -703,6 +710,7 @@ void AVectraLab::TestStarter()
             Sim.PartsReserve()==209 && Sim.GroceryBudget()==226;
     });
     Key(8.03f,EKeys::Escape);
+    Key(8.29f,EKeys::Escape);
     At(8.48f,[&Sim](){Sim.Advance(FCompanySimulation::DeliverySeconds);});
     Look(8.62f,-295,-65,-59.f,-46.f);
     Key(8.92f,EKeys::E);
@@ -752,7 +760,11 @@ void AVectraLab::TestStarter()
             LabCenter.Equals(Origin+Mat+FVector(0,460,94)) && BenchKit &&
             BenchKit->GetActorLocation().Equals(Origin+Mat+FVector(8,493,85)) &&
             Pivot && Pivot->GetComponentLocation().Equals(Origin+Mat+FVector(0,460,83.23),.01) &&
-            BayLights.Num()==3 && BayLights[0]->GetActorLocation().Equals(Origin+FVector(-20,435,136)) &&
+            BayLights.Num()==5 && BayLights[0]->GetActorLocation().Equals(Origin+FVector(-20,435,136)) &&
+            BayLights[1]->GetActorLocation().Equals(Origin+FVector(-19,496,102)) &&
+            BayLights[2]->GetActorLocation().Equals(Origin+FVector(22,467,114)) &&
+            BayLights[3]->GetActorLocation().Equals(Origin+FVector(4,460,146)) &&
+            BayLights[4]==BenchSparkLight && BayLights[4]->GetActorLocation().Equals(Origin+FVector(2,460,103)) &&
             (!Harness || Harness->GetActorLocation().Equals(Origin));
     };
     Check(16.39f,TEXT("preview loaded bench without committing"),[this,BayMoved](){
@@ -808,14 +820,29 @@ void AVectraLab::TestStarter()
             PickupLead->IsVisible()!=(Riser || Power) ||
             PickupLead->IsMeshSectionVisible(0)!=Riser || PickupLead->IsMeshSectionVisible(1)!=Power ||
             !PickupLead->GetComponentTransform().Equals(Harness->GetActorTransform(),.001)) return false;
+        // Parked tool *centres* project to the labelled docks. Tips, plugs
+        // and the driver have different offsets from those centres.
+#include "BenchDocks.inl"
+        const FRotator Lens(-60.,Home.BayYaw(),0.);
+        const FVector Camera=LabCenter+Lens.RotateVector(FVector(-87.5,9.722,-1.65));
+        const double Focal=800./FMath::Tan(FMath::DegreesToRadians((PreparingBoard()?37.5:44.)*.5));
         for (int32 Id:{1,3,4,5,6})
         {
             const auto* Part=BenchPickups[Id].Get();
             const bool Parked=Id==5 ? Riser : Id==6 ? Power : true;
             if (!Part || Part->IsVisible()!=Parked || Part->GetAttachChildren().IsEmpty()) return false;
             if (!Parked) continue;
-            const FVector Local=Home.BayTurn().UnrotateVector(Part->GetComponentLocation()-LabCenter);
-            if (Local.Y>=-17. || Local.Y<=-36. || Local.Z<-13. || Local.Z>-11.) return false;
+            const FVector Local=Id>=5 ? FVector(Id==5 ? -1.64 : 1.64,0.,0.) :
+                FVector(Id==1 ? -1.33 : 0.,0.,Id==4 ? 8.85 : Id==3 ? 4.4 : 6.);
+            const FVector Centre=Part->GetComponentTransform().TransformPosition(Local);
+            const FVector Ray=Lens.UnrotateVector(Centre-Camera);
+            const FVector2D Pixel(800.+Ray.Y*Focal/Ray.X,450.-Ray.Z*Focal/Ray.X);
+            if(Ray.X<=0. || !Pixel.Equals({ToolDocks[Id].X,ToolDocks[Id].Y},.1) ||
+                Centre.Z<LabCenter.Z-13. || Centre.Z>LabCenter.Z-11.4)
+            {
+                UE_LOG(LogTemp,Error,TEXT("Starter dock %d misplaced at %s, height %.2f"),Id,*Pixel.ToString(),Centre.Z-LabCenter.Z);
+                return false;
+            }
         }
         return true;
     };
@@ -886,7 +913,8 @@ void AVectraLab::TestStarter()
         Check(17.34f,TEXT("an incomplete stencil cancels"),[this](){return NeedsStencil() && !bToolHeld && ToolCharge==0.f;});
         ReadbackDelay+=.68f;
     }
-    Stroke(16.89f,{0.,0.,-1.67},.44f,0);
+    Stroke(16.89f,{0.,0.,-1.67},1.14f,0);
+    ReadbackDelay+=.84f;
     if(KeysOnly) ReadbackDelay+=.48f;
     Check(17.54f,TEXT("solder stencil applied"),[this](){return !NeedsStencil() && !bToolHeld;});
     ReadbackDelay+=.91f;
@@ -916,7 +944,7 @@ void AVectraLab::TestStarter()
     Shot(22.95f,TEXT("StarterReflow.png"));
     Check(24.02f,TEXT("reflow finished and heat gun parked"),[this,Docks](){
         return ReflowDesign==INDEX_NONE && Prep[0]==1 && Docks(true,true) &&
-            BenchPickups[2] && BenchPickups[2]->IsVisible() && BenchPickups[2]->GetAttachChildren().Num()==3;
+            BenchPickups[2] && BenchPickups[2]->IsVisible() && BenchToolMeshes::Sections(2)>0 && BenchPickups[2]->GetAttachChildren().Num()==BenchToolMeshes::Sections(2);
     });
     Shot(24.06f,TEXT("StarterPads.png"));
     // Pointer starts on the far socket. Keys target the first free socket.
@@ -1148,7 +1176,7 @@ void AVectraLab::TestStarter()
     {
         for (double Y : {0.,-1.29})
         {
-            Stroke(24.90f,MemoryPad(1)+FVector(0.,Y,-1.37),.40f);
+            Stroke(24.90f,MemoryPad(1)+FVector(0.,Y,-1.31),.40f);
             Check(25.54f,TEXT("reject duplicate or gap drop"),[this](){
                 return !bToolHeld && Prep[0]==1 && PlacedPads[0].Order==2 && HeatPads.Num()>=2 &&
                     HeatPads[0] && HeatPads[1] && !HeatPads[0]->IsVisible() && HeatPads[1]->IsVisible();
@@ -1176,6 +1204,12 @@ void AVectraLab::TestStarter()
         return Prep[0]==3 && ThermalPaste && ThermalPaste->IsVisible() && !PreparingBoard();
     });
     Shot(25.02f,TEXT("StarterPaste.png"));
+    // This pre-cleaned fixture can only earn pads and stability. The
+    // separate CraftRoute starts with film attached and tests its removal.
+    Check(25.13f,TEXT("no credit for pre-peeled fixture"),[this,&Sim](){
+        return AssemblyDefects[0].bCoolerFilmRemoved && Sim.CraftMarksForJob(0)==Craft::Pads;
+    });
+    ReadbackDelay+=.25f;
     if(!KeysOnly)
     {
         At(25.13f,[this](){
@@ -1229,7 +1263,7 @@ void AVectraLab::TestStarter()
     Shot(27.44f,TEXT("StarterDriver.png"));
     if(KeysOnly) Key(27.52f,EKeys::Enter);
     else At(27.52f,[this](){
-        TestPointer=FVector2D(139,489);
+        TestPointer=FVector2D(1040,449);
         bTestPointer=bTestPress=bTestHeld=true;
     });
     ReadbackDelay+=.35f;
@@ -1271,7 +1305,7 @@ void AVectraLab::TestStarter()
         ReadbackDelay+=1.62f;
     }
     if(KeysOnly) Key(31.82f,EKeys::Enter);
-    else Click(31.82f,139,489);
+    else Click(31.82f,1040,449);
     ReadbackDelay+=.35f;
     Fasten(31.83f,false);
     Shot(34.81f,TEXT("StarterCable.png"));
@@ -1288,8 +1322,11 @@ void AVectraLab::TestStarter()
         return View==EView::Test && !bTestLog && Sim.IsRunning() && Sim.Progress()>0.f && !Sim.HasResult();
     });
     Check(49.04f,TEXT("Eli passes before any payout"),[this,&Sim](){
+        UE_LOG(LogTemp,Display,TEXT("Starter certificate score=%d premium=%d net=%d marks=%d"),
+            Sim.GetOrder().Lab.LastScore(),Sim.CertifiedPremium(),Sim.ProjectedProfit(0),Sim.CraftMarksForJob(0));
         return View==EView::Test && Sim.MeetsSpec() && Sim.GetOrder().Lab.LastScore()==8400 &&
-            Sim.ProjectedProfit(0)==84 && Sim.Cash()==435 && !Sim.WasTested(1) &&
+            Sim.CraftMarksForJob(0)==(Craft::Pads|Craft::Stable) &&
+            Sim.CertifiedPremium()==10 && Sim.ProjectedProfit(0)==94 && Sim.Cash()==435 && !Sim.WasTested(1) &&
             Sim.Dispatch()==EDispatch::Bench && !Sim.PairUnlocked();
     });
     if(Rooms)
@@ -1340,6 +1377,7 @@ void AVectraLab::TestStarter()
         Check(57.63f,TEXT("printer feeds at new location"),[this,&Sim](){
             return Sim.Dispatch()==EDispatch::Printed && PrintProgress()>0.f && PrintProgress()<.6f;
         });
+        Key(57.76f,EKeys::Escape);
         Key(58.03f,EKeys::Escape);
         Aim(58.78f,Frame.TransformPosition(FVector(-18.,72.,83.)+PrintedLabelPose(1.f).GetLocation()));
         Verify(59.14f,TEXT("label at the bedroom printer"),EDispatch::Printed);
@@ -1368,7 +1406,7 @@ void AVectraLab::TestStarter()
         });
         At(67.48f,[&Sim](){Sim.Advance(10.);});
         Check(67.92f,TEXT("collect one payment for the moved card"),[&Sim](){
-            return Sim.Dispatch()==EDispatch::Collected && Sim.Cash()==624 && Sim.Statement().Orders==1;
+            return Sim.Dispatch()==EDispatch::Collected && Sim.Cash()==634 && Sim.Statement().Orders==1;
         });
         ReadbackDelay+=18.98f;
     }
@@ -1384,7 +1422,7 @@ void AVectraLab::TestStarter()
             Sim.Advance(60.f);
             if (!Sim.BuyerTesting() || Sim.CanBeginNextOrder() || Sim.FirstApproved() || Sim.LatestApproval().GB) return false;
             Sim.Advance(60.f);
-            if (!Sim.FirstApproved() || !Sim.CanBeginNextOrder() || Sim.Cash()!=624) return false;
+            if (!Sim.FirstApproved() || !Sim.CanBeginNextOrder() || Sim.Cash()!=634) return false;
             SetView(EView::Desk);
             return true;
         };
@@ -1395,21 +1433,28 @@ void AVectraLab::TestStarter()
     Key(50.30f,EKeys::Three);
     Check(50.76f,TEXT("one payout and one open referral"),[this,&Sim](){
         return View==EView::Desk && bOrdersTab && Sim.CanBeginNextOrder() &&
-            Sim.Cash()==624 && Sim.Statement().Orders==1 && Sim.NextBoard().MemoryGB==8;
+            Sim.Cash()==634 && Sim.Statement().Orders==1 && Sim.NextBoard().MemoryGB==8;
     });
     Shot(50.86f,TEXT("StarterReferral.png"));
     Click(51.20f,1250,664);
     Click(51.45f,1250,704);
     Check(51.87f,TEXT("a double click cannot accept the offer"),[this,&Sim](){
-        return View==EView::Desk && bMailOpen && InboxRow==0 && (ReadMail&8) &&
-            Sim.CanBeginNextOrder() && Sim.Cash()==624;
+        return View==EView::Desk && bMailOpen && InboxRow==3 && (ReadMail&8) &&
+            Sim.CanBeginNextOrder() && Sim.Cash()==634;
     });
     Shot(51.99f,TEXT("StarterNora.png"));
+    Click(52.30f,205,242);
+    Check(52.65f,TEXT("open Eli's own follow-up before accepting Nora"),[this,&Sim](){
+        return bMailOpen && InboxRow==0 && Sim.CanBeginNextOrder() && Sim.Statement().Orders==1 && Sim.Cash()==634;
+    });
+    Shot(52.76f,TEXT("StarterThanks.png"));
+    Click(53.12f,201,536);
+    ReadbackDelay+=1.30f;
     Click(52.30f,1250,704);
     At(52.94f,[this,&Sim,Passed](){
         const auto PrepareNora=[&](){
             if (View!=EView::Desk || !bSupplierTab || Sim.JobIndex()!=1 || !Sim.Starter() ||
-                Sim.Cash()!=624 || Sim.Required(2)!=4 || Sim.CartTotal()!=0 || Sim.Kit()!=EKit::Empty ||
+                Sim.Cash()!=634 || Sim.Required(2)!=4 || Sim.CartTotal()!=0 || Sim.Kit()!=EKit::Empty ||
                 Sim.CanBeginNextOrder() || bRigConnected || IsSecured()) return false;
             UE_LOG(LogTemp,Display,TEXT("VECTRA_FIRST_REFERRAL_PASS"));
             FCompanySave NewSlot, Restored;
@@ -1511,6 +1556,13 @@ void AVectraLab::TestStarter()
             const double Air=LocalNews::FirstAiring(Card.ApprovedAt);
             const double Cycle=LocalNews::StorySeconds*LocalNews::StoriesPerEdition;
             const auto Line=[this](double T){return Home.NewsCaption(WorldTime(T));};
+            // Airing three is reserved for a new performance record, if earned.
+            const FString Detail=BonusEarnedUSD>0 ? FString::Printf(TEXT("+$%d awarded for custom engineering"),BonusEarnedUSD) :
+                PersonalRecords.QuietestDBA>0.f && PersonalRecords.QuietestDBA<=35.f ?
+                    FString::Printf(TEXT("Just %.1f dBA under peak city load"),PersonalRecords.QuietestDBA) :
+                    FString(TEXT("Buyer approved the 4 GB model"));
+            UE_LOG(LogTemp,Display,TEXT("First sale guide=%s seller=%s model=%s score=%s third=%s expected=%s"),
+                *Home.NewsGuide(Air-1.),*Line(Air+6.),*Line(Air+Cycle),*Line(Air+Cycle+6.),*Line(Air+Cycle*2.+6.),*Detail);
             if(Card.GB!=4 || !Home.NewsGuide(Air-1.).Contains(WorldTime(Air).ClockText()) ||
                 !Home.NewsGuide(Air).Contains(TEXT("On air now")) ||
                 !Home.NewsGuide(Air+Cycle).Contains(TEXT("On air now")) ||
@@ -1519,7 +1571,7 @@ void AVectraLab::TestStarter()
                 !Line(Air+6.).Contains(ANSI_TO_TCHAR(Card.Seller)) ||
                 !Line(Air+Cycle).Contains(ANSI_TO_TCHAR(Card.Model)) ||
                 !Line(Air+Cycle+6.).Contains(FString::FromInt(Card.Score)) ||
-                !Line(Air+Cycle*2.+6.).Contains(TEXT("4 GB")) ||
+                Line(Air+Cycle*2.+6.)!=Detail ||
                 Line(Air+Cycle*3.)!=LocalNews::Caption(WorldTime(Air+Cycle*3.)) ||
                 Line(Air+36.)!=LocalNews::Forecast(WorldTime(Air+36.)))
             {

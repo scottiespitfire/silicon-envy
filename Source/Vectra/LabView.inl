@@ -22,6 +22,41 @@ const bool HandsOn=Sim.Equipment().Mask!=Vectra::EquipmentLegacy;
 const bool QuickFit=!Sim.Starter() || Sim.Tier()>0;
 const bool HasScrews=Complete && ScrewCount[Design]>0;
 const bool Reversing=Securing && TurnLast<TurnFirst;
+
+// Universal Right-Click Precision Zoom across ALL workbench steps (soldering, reflow, pads, TIM, cooler, screws).
+PrevBenchZoomAlpha = BenchZoomAlpha;
+if (!bAutomated && ViewCamera)
+{
+    const bool WantZoom = !bBenchGuide && PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightMouseButton);
+    BenchZoomAlpha = bReducedMotion ? (WantZoom ? 1.f : 0.f) : FMath::FInterpTo(BenchZoomAlpha, WantZoom ? 1.f : 0.f, Dt, 10.f);
+    const bool bDraggingPartNow = bHoldingPart || bPartLatched;
+    // Zero out pan when dragging a part so RMB zoom smoothly magnifies straight in without cursor drift.
+    const FVector2D TargetPan = (WantZoom && !bDraggingPartNow)
+        ? FVector2D(FMath::Clamp((MX - 620.) / 500., -1., 1.), FMath::Clamp((MY - 450.) / 360., -1., 1.))
+        : FVector2D::ZeroVector;
+    BenchZoomPan = bReducedMotion ? TargetPan : FMath::Vector2DInterpTo(BenchZoomPan, TargetPan, Dt, WantZoom ? 6.5f : 9.f);
+
+    const FRotator BaseAim(-60., Home.BayYaw(), 0.);
+    const double Dist = FMath::Lerp(-87.5, -55.0, double(BenchZoomAlpha));
+    // While painting, keep the die still under the brush. Cursor-driven panning
+    // otherwise moves the SMD collar away before the next input sample.
+    const bool TimZoom = Preparing && Prep[Design]==2 && !GuestMat();
+    const double PanRight = 9.722 + (TimZoom ? -7.0 : double(BenchZoomPan.X) * 14.5) * double(BenchZoomAlpha);
+    const double PanUp = -1.65 - (TimZoom ? 0.0 : double(BenchZoomPan.Y) * 10.5) * double(BenchZoomAlpha);
+    const FVector ZoomEye = LabCenter + BaseAim.RotateVector(FVector(Dist, PanRight, PanUp));
+    ViewCamera->SetActorLocationAndRotation(ZoomEye, BaseAim);
+
+    auto* LensComp = ViewCamera->GetCameraComponent();
+    const float BaseFOV = Preparing ? 37.5f : 44.0f;
+    const float TargetFOV = FMath::Lerp(BaseFOV, 24.0f, BenchZoomAlpha);
+    const float CurFOV = LensComp->FieldOfView;
+    if (!FMath::IsNearlyEqual(CurFOV, TargetFOV, 0.04f))
+        LensComp->SetFieldOfView(bReducedMotion ? TargetFOV : FMath::FInterpTo(CurFOV, TargetFOV, Dt, 10.f));
+    LensComp->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+    LensComp->PostProcessSettings.DepthOfFieldFocalDistance = FMath::Lerp(88.f, 55.f, BenchZoomAlpha);
+    LensComp->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+    LensComp->PostProcessSettings.DepthOfFieldFstop = FMath::Lerp(Preparing ? 2.8f : 4.2f, 5.6f, BenchZoomAlpha);
+}
 #include "BenchMotion.inl"
 
 const FLinearColor BenchHover(.064f,.087f,.095f);
@@ -67,9 +102,9 @@ if (bBenchGuide)
     const FString Steps[]={
         NeedsStencil() ? TEXT("Draw solder paste across the stencil before placing the packages.") : TEXT("Drag the processor onto the square footprint. Follow the corner marks."),
         FString::Printf(TEXT("Fit %d memory packages, %d GB each. Start at M01."),ChipTotal,SampleSpec.PackageGB),
-        HandsOn ? TEXT("Take the heat gun from the left. Hold it over the die to reflow the solder.") : TEXT("Run the reflow head. Heat melts solder under the chips. Let it cool."),
+        HandsOn ? TEXT("Heat every package to 215-235 \u00B0C. Select a damaged joint to rework it.") : TEXT("Run the reflow head. Heat melts solder under the chips. Let it cool."),
         TEXT("Set heat pads on populated memory. They bridge the cooler gap."),
-        TEXT("Dispense paste on the GPU die for even contact with the heatsink."),
+        TEXT("Cover the die. Tape protects the rim from liquid metal. Swab spills at the arrows."),
         TEXT("Seat the heatsink first. Lower the fan shroud over the fins."),
         HandsOn ? TEXT("Drag the driver to any screw. Click the others. Right-click or Backspace to drop.") : TEXT("Tighten the four captive screws. Start at any corner."),
         PowerLead ? TEXT("Seat the PCIe riser and connect the auxiliary power lead.") :
@@ -86,8 +121,7 @@ if (bBenchGuide)
         Text(Steps[I],353,Y,22,Row==I ? White : MutedUI,0,Row==I,950);
     }
     Box(286,644,1028,1,Hairline);
-    Text(BenchBindings.BenchLabel(EKeys::U)+TEXT("  /  Disconnect first. Back out each screw before lifting the shroud."),288,668,20,White);
-    Text(QuickFit ? BenchBindings.BenchLabel(EKeys::F)+TEXT("  /  Quick fit available") : TEXT("Deliver your first card to unlock quick fit."),288,704,19,Signal);
+#include "Guide37.inl"
     UpdateCard();
     return;
 }
@@ -108,20 +142,7 @@ Text(FString(UTF8_TO_TCHAR(Sim.Brand().Models[Design])),126,42,34,White,0,true,4
 Readout(FString::Printf(TEXT("YAW %+04d   TILT %+03d"),FMath::RoundToInt(Turn),FMath::RoundToInt(Tilt)),
         127,84,18,MutedUI);
 
-// Dynamic inspection zoom & subtle background DOF during precision prep steps
-// (Hot-Air Reflow, Memory pads, Liquid Metal), pulling back for cooler mounting.
-if (!bAutomated && ViewCamera)
-{
-    auto* LensComp=ViewCamera->GetCameraComponent();
-    const float TargetFOV=Preparing ? 37.5f : 44.0f;
-    const float CurFOV=LensComp->FieldOfView;
-    if (!FMath::IsNearlyEqual(CurFOV,TargetFOV,0.05f))
-        LensComp->SetFieldOfView(bReducedMotion ? TargetFOV : FMath::FInterpTo(CurFOV,TargetFOV,Dt,5.5f));
-    LensComp->PostProcessSettings.bOverride_DepthOfFieldFocalDistance=true;
-    LensComp->PostProcessSettings.DepthOfFieldFocalDistance=88.f;
-    LensComp->PostProcessSettings.bOverride_DepthOfFieldFstop=true;
-    LensComp->PostProcessSettings.DepthOfFieldFstop=Preparing ? 2.8f : 4.2f;
-}
+// (Camera FOV, precision Right-Click zoom, and DOF are updated above before BenchMotion.inl.)
 
 // (Floating 2D grey smoke blobs removed; liquid-metal spills render directly on the 256x256 die/SMD canvas.)
 
@@ -234,6 +255,40 @@ if (!Compact)
 
 bool Attach=false, Run=false, SaveReference=false, Recall=false, bPeeledFilmThisFrame=false;
 #include "BenchTools.inl"
+// Rehearse one gesture over the real contact. Never intercept a pick or draw over precision work.
+if (bGuided36 && Compact && Fitted<2 && !GuestMat() && !bBenchGuide && !bDragging &&
+    !InHand && !bToolHeld && !bBenchKeyTool && BenchZoomAlpha<.02f && !Click)
+{
+    const FVector2D Socket36=OnGlass(Seat);
+    const double Phase36=bReducedMotion ? .64 : FMath::Fmod(double(Clock),2.6)/2.6;
+    const auto Tint36=Signal.CopyWithNewOpacity(bReducedMotion ? .74f :
+        .35f+.5f*float(FMath::Sin(Phase36*UE_DOUBLE_PI)));
+    if (StencilNow)
+    {
+        const int32 Count36=bReducedMotion ? 20 : FMath::Clamp(int32(Phase36*32.),1,24);
+        for (int32 I36=0;I36<Count36;++I36)
+        {
+            const double From36=(I36-6)*UE_DOUBLE_PI/12.;
+            const double To36=From36+UE_DOUBLE_PI/16.;
+            StrokeBench(Socket36.X+18.*FMath::Cos(From36),Socket36.Y+18.*FMath::Sin(From36),
+                Socket36.X+18.*FMath::Cos(To36),Socket36.Y+18.*FMath::Sin(To36),Tint36,2.f);
+        }
+    }
+    else
+    {
+        const FVector2D Tray36=MatSlot(Fitted,ChipCount);
+        const FVector2D Path36=Socket36-Tray36;
+        const FVector2D Toward36=Path36.GetSafeNormal();
+        const FVector2D Across36(-Toward36.Y,Toward36.X);
+        const double Sweep36=FMath::SmoothStep(0.,.86,Phase36);
+        const FVector2D Tip36=Tray36+Path36*(.15+.76*Sweep36);
+        for (int Side36 : {-1,1})
+        {
+            const FVector2D Tail36=Tip36-Toward36*10.+Across36*(6.*Side36);
+            StrokeBench(Tail36.X,Tail36.Y,Tip36.X,Tip36.Y,Tint36,2.4f);
+        }
+    }
+}
 if (StencilNow)
 {
     Round(1094,738,454,51,5,Graphite);
@@ -260,6 +315,13 @@ else if (Preparing)
     MicroLabel(FString::Printf(TEXT("STEP %d / 3"),Step+1),1491.f,CardY+19.f,Signal,.5f,11.5f);
     Box(1154,CardY+46.f,382,1.f,GlassSpec.CopyWithNewOpacity(0.55f));
     const float Phase=Reflowing ? FMath::Clamp(1.f-float((ReflowUntil-Sim.ElapsedSeconds())/ReflowSeconds),0.f,1.f) : Step>0 ? 1.f : 0.f;
+    const auto FilmPoint=[&](FVector2D UV)
+    {
+        return OnGlass(FVector((UV.X-.5)*5.6,(UV.Y-.5)*5.6,-1.385));
+    };
+    FVector2D SpillUV=FVector2D::ZeroVector;
+    bool HasSpillSite=false;
+#include "BenchRework.inl"
     if (Step==0)
     {
         // Per-chip Hot-Air Reflow across GPU die (0) AND each installed VRAM chip (1..ChipCount).
@@ -275,26 +337,26 @@ else if (Preparing)
             if (ChipDone) ++ReflowedChips;
             const float Sheen=FMath::Clamp((CT-165.f)/55.f,0.f,1.f);
             const FLinearColor JointCol=ChipScorch ? FaultRed : FMath::Lerp(Swatch(0x525A61),Swatch(0xF0F8FF),Sheen);
-            const auto JP=OnGlass((J==0 ? FVector::ZeroVector : MemoryPad(J-1))+FVector(0.,0.,-1.45));
-            const float Half=J==0 ? 24.f : 13.f;
-            for (int32 S=-1; S<=1; S+=2)
+            const FVector Package=(J==0 ? FVector::ZeroVector : MemoryPad(J-1))+FVector(0.,0.,J==0 ? -1.40 : -1.48);
+            const double HX=J==0 ? 2.79 : J<=4 ? .82 : 1.06;
+            const double HY=J==0 ? 2.79 : J<=4 ? 1.06 : .82;
+            const auto JP=OnGlass(Package);
+            float TopEdge=float(JP.Y);
+            for(double SX:{-1.,1.}) for(double SY:{-1.,1.})
             {
-                Box(JP.X+S*Half-2.f,JP.Y-Half*.6f,4.f,Half*1.2f,JointCol);
-                Box(JP.X-Half*.6f,JP.Y+S*Half-2.f,Half*1.2f,4.f,JointCol);
+                const auto P=OnGlass(Package+FVector(HX*SX,HY*SY,0.));
+                const auto U=OnGlass(Package+FVector(HX*SX*.63,HY*SY,0.));
+                const auto V=OnGlass(Package+FVector(HX*SX,HY*SY*.63,0.));
+                TopEdge=FMath::Min(TopEdge,float(P.Y));
+                const auto Tint=ChipDone ? Signal : JointCol;
+                StrokeBench(P.X,P.Y,U.X,U.Y,Tint,1.85f);
+                StrokeBench(P.X,P.Y,V.X,V.Y,Tint,1.85f);
             }
-            if (ChipDone)
-            {
-                Box(JP.X-Half+3.f,JP.Y-Half+3.f,5.f,2.f,White);
-                Box(JP.X+Half-8.f,JP.Y+Half-5.f,5.f,2.f,White);
-                StrokeBench(JP.X-Half-3,JP.Y-Half-3,JP.X+Half+3,JP.Y-Half-3,Signal,1.8f);
-                StrokeBench(JP.X-Half-3,JP.Y+Half+3,JP.X+Half+3,JP.Y+Half+3,Signal,1.8f);
-            }
-            else if (CT>50.f)
-            {
-                Readout(FString::Printf(TEXT("%.0f\u00B0"),CT),JP.X,JP.Y-Half-15.f,11.f,ChipScorch ? FaultRed : WarnAmber,.5f);
-            }
+            if(!ChipDone && CT>50.f)
+                Readout(FString::Printf(TEXT("%.0f\u00B0"),CT),JP.X,TopEdge-14.f,11.f,ChipScorch ? FaultRed : WarnAmber,.5f);
         }
-        const float DispTemp=Reflowing ? PeakChipTemp : (ReflowLiveTempC>30.f ? ReflowLiveTempC : PeakChipTemp);
+        const float SiteTemp=RepairSlot>=0 ? FMath::Max(25.f,ChipReflowTempC[Design][RepairSlot]) : PeakChipTemp;
+        const float DispTemp=Reflowing ? PeakChipTemp : (ReflowLiveTempC>30.f ? ReflowLiveTempC : SiteTemp);
         const bool InBand=DispTemp>=215.f && DispTemp<=235.f;
         const bool ScorchedNow=DispTemp>250.f;
         const FLinearColor TempCol=ScorchedNow ? FaultRed : InBand ? Signal : (DispTemp>235.f ? WarnAmber : ReadoutWhite);
@@ -346,43 +408,55 @@ else if (Preparing)
         const bool LmSel=Def.bUseLiquidMetal;
         const float SelY=CardY+56.f;
         const bool PasteBtnHot=!GuestMat() && Over(1154,SelY,186,32);
-        const bool LmBtnHot=!GuestMat() && Over(1348,SelY,188,32);
+        const bool MetalKit=Sim.BuildSpec().Interface==2;
+        const bool LmBtnHot=MetalKit && !GuestMat() && Over(1348,SelY,188,32);
         Round(1154,SelY,186,32,5,PasteSel ? Signal : (PasteBtnHot ? BenchHover : GlassWell));
-        MicroLabel(TEXT("STD PASTE"),1247,SelY+10,PasteSel ? GlassBase : ReadoutWhite,.5f,12.f);
+        MicroLabel(Sim.BuildSpec().Interface==1 ? TEXT("PRO PASTE") : TEXT("STD PASTE"),1247,SelY+10,PasteSel ? GlassBase : ReadoutWhite,.5f,12.f);
         Round(1348,SelY,188,32,5,LmSel ? FLinearColor(.68f,.84f,.96f,1.f) : (LmBtnHot ? BenchHover : GlassWell));
-        MicroLabel(TEXT("LIQUID METAL -8\u00B0"),1442,SelY+10,LmSel ? GlassBase : ReadoutWhite,.5f,11.5f);
-        if (ControlClick && PasteBtnHot && Def.bUseLiquidMetal)
+        MicroLabel(MetalKit ? TEXT("LIQUID METAL") : TEXT("METAL / NOT ORDERED"),1442,SelY+10,LmSel ? GlassBase : ReadoutWhite,.5f,11.5f);
+        if (ControlClick && PasteBtnHot && (Def.bUseLiquidMetal || bAlcoholEraser))
         {
             Def.bUseLiquidMetal=false;
-            Def.bLiquidMetalShort=false;
+            bAlcoholEraser=bHadPrevPasteUV=false;
+            ToolCharge=0.f;
             Cue(Vectra::UiAdjust);
         }
-        if (ControlClick && LmBtnHot && !Def.bUseLiquidMetal)
+        if (ControlClick && LmBtnHot && (!Def.bUseLiquidMetal || bAlcoholEraser))
         {
             Def.bUseLiquidMetal=true;
+            bAlcoholEraser=bHadPrevPasteUV=false;
+            ToolCharge=0.f;
             Cue(Vectra::UiAdjust);
         }
         const float TapeY=SelY+38.f;
         const bool TapeHot=!GuestMat() && Over(1154,TapeY,186,32);
         const bool CleanHot=!GuestMat() && Over(1348,TapeY,188,32);
         Round(1154,TapeY,186,32,5,Def.bBarrierTapeApplied ? FLinearColor(.22f,.18f,.06f,1.f) : (TapeHot ? BenchHover : GlassWell));
-        const float TapeKW=KeyPill(TEXT("B"),1162,TapeY+5,21.f,false,TapeHot);
+        const float TapeKW=KeyPill(BenchBindings.BenchLabel(EKeys::B),1162,TapeY+5,21.f,false,TapeHot);
         Text(Def.bBarrierTapeApplied ? TEXT("Tape: ON") : TEXT("Barrier Tape"),
              1168+TapeKW,TapeY+7,14.f,Def.bBarrierTapeApplied ? WarnAmber : GlassMicro,0.f,Def.bBarrierTapeApplied,136.f);
         Round(1348,TapeY,188,32,5,bAlcoholEraser ? FLinearColor(.10f,.28f,.36f,1.f) : (CleanHot ? BenchHover : GlassWell));
-        const float CleanKW=KeyPill(TEXT("C"),1356,TapeY+5,21.f,false,CleanHot);
+        const float CleanKW=KeyPill(BenchBindings.BenchLabel(EKeys::C),1356,TapeY+5,21.f,false,CleanHot);
         Text(bAlcoholEraser ? TEXT("Alcohol Swab ON") : TEXT("Clean Die"),
              1362+CleanKW,TapeY+7,14.f,bAlcoholEraser ? FLinearColor(.52f,.94f,1.f) : GlassMicro,0.f,bAlcoholEraser,138.f);
         if (!GuestMat() && ((ControlClick && TapeHot) || Pressed(EKeys::B)))
         {
+            if(Def.bLiquidMetalShort)
+            {
+                ShowToast(TEXT("Swab the exposed contacts before applying tape."),3.f);
+                return;
+            }
             Def.bBarrierTapeApplied=!Def.bBarrierTapeApplied;
-            if (Def.bBarrierTapeApplied) Def.bLiquidMetalShort=false;
-            Cue(Vectra::UiAdjust);
+            RecomputePasteStats(Design);
+            if (Def.bLiquidMetalShort)
+                SetCraftStep(Vectra::Craft::Contact,false,TEXT("Spill / clean die"),OnGlass(FVector::ZeroVector),true);
+            else Cue(Vectra::UiAdjust);
         }
         if (!GuestMat() && ((ControlClick && CleanHot) || Pressed(EKeys::C)))
         {
             bAlcoholEraser=!bAlcoholEraser;
             bHadPrevPasteUV=false;
+            ToolCharge=0.f;
             Cue(Vectra::UiAdjust);
         }
         const int32 DieCovPct=FMath::RoundToInt(FMath::Clamp(Def.ThermalPasteCoverage,0.f,1.f)*100.f);
@@ -390,47 +464,29 @@ else if (Preparing)
         MetricWell(1154,WY,382,102,6.f);
         MicroLabel(bAlcoholEraser ? TEXT("ALCOHOL Q-TIP ERASER") : TEXT("DIE COVERAGE"),1168,WY+12,
             bAlcoholEraser ? FLinearColor(.52f,.94f,1.f) : GlassMicro,0.f,11.5f);
-        if (Def.bLiquidMetalShort) MicroLabel(TEXT("SMD SPILL!"),1522,WY+12,FaultRed,1.f,11.5f);
-        HeroNum(FString::Printf(TEXT("%d%%"),DieCovPct),1168,WY+28,40.f,Def.bLiquidMetalShort ? FaultRed : (DieCovPct>=75 ? Signal : ReadoutWhite));
+        if (Def.bLiquidMetalShort) MicroLabel(bAlcoholEraser ? TEXT("HOLD ")+ToolCaption : BenchBindings.BenchLabel(EKeys::C)+TEXT("  SWAB SPILL"),1522,WY+12,FaultRed,1.f,11.5f);
+        HeroNum(FString::Printf(TEXT("%d%%"),DieCovPct),1168,WY+28,40.f,Def.bLiquidMetalShort ? FaultRed : (Def.ThermalPasteCoverage>=.90f ? Signal : ReadoutWhite));
         SegBar(1168,WY+80,354,8,8,DieCovPct/100.f,Def.bLiquidMetalShort ? FaultRed : (Def.bUseLiquidMetal ? FLinearColor(.78f,.90f,1.f) : Signal));
 
-        // Die perimeter guide + Kapton barrier tape (the real 3D glossy paste bead / mirror-chrome
-        // Liquid Metal puddle expands organically on the silicon die itself).
-        const auto DieP=OnGlass(FVector(0.,0.,-1.37));
-        const float Cell=14.f, HalfGrid=2.f*Cell;
-        if (Def.bBarrierTapeApplied)
-        {
-            const FLinearColor Kapton(.92f,.68f,.12f,.72f);
-            Box(DieP.X-HalfGrid-14.f,DieP.Y-HalfGrid-14.f,2.f*HalfGrid+28.f,10.f,Kapton);
-            Box(DieP.X-HalfGrid-14.f,DieP.Y+HalfGrid+4.f,2.f*HalfGrid+28.f,10.f,Kapton);
-            Box(DieP.X-HalfGrid-14.f,DieP.Y-HalfGrid-4.f,10.f,2.f*HalfGrid+8.f,Kapton);
-            Box(DieP.X+HalfGrid+4.f,DieP.Y-HalfGrid-4.f,10.f,2.f*HalfGrid+8.f,Kapton);
-        }
-        for (int32 S : {-1,1})
-        {
-            StrokeBench(DieP.X-HalfGrid,DieP.Y+S*HalfGrid,DieP.X+HalfGrid,DieP.Y+S*HalfGrid,Signal.CopyWithNewOpacity(.35f),1.2f);
-            StrokeBench(DieP.X+S*HalfGrid,DieP.Y-HalfGrid,DieP.X+S*HalfGrid,DieP.Y+HalfGrid,Signal.CopyWithNewOpacity(.35f),1.2f);
-        }
-        if (Def.bLiquidMetalShort)
-        {
-            Round(DieP.X+HalfGrid+9.f,DieP.Y-8.f,9.f,7.f,3.5f,FLinearColor(.92f,.96f,1.f,.96f));
-            Round(DieP.X+HalfGrid+15.f,DieP.Y+4.f,7.f,6.f,3.f,FaultRed.CopyWithNewOpacity(.85f));
-        }
+#include "BenchFilmGuide.inl"
     }
 
     // Helper to finalize per-chip Hot-Air Reflow across GPU die + all installed VRAM chips.
+    const FVector2D CraftDie=OnGlass(FVector(0.,0.,-1.37));
     const auto CommitSkillReflow=[&]()
     {
         auto& Def=AssemblyDefects[Design];
         const int32 TotalChips=1+ChipCount;
         float MinChipT=999.f, MaxChipT=25.f;
         int32 ColdCount=0;
+        Def.ColdMask=0;
+        BenchRepairSlot[Design]=0;
         for (int32 J=0; J<TotalChips; ++J)
         {
             const float CT=FMath::Max(25.f,ChipReflowTempC[Design][J]);
             MinChipT=FMath::Min(MinChipT,CT);
             MaxChipT=FMath::Max(MaxChipT,CT);
-            if (CT<215.f) ++ColdCount;
+            if (CT<215.f) { ++ColdCount; Def.ColdMask|=uint16(1u<<J); }
         }
         Def.PeakReflowTempC=MaxChipT;
         Def.TotalVramChips=uint8_t(ChipCount);
@@ -438,32 +494,33 @@ else if (Preparing)
         {
             Def.bColdSolderJoint=(ColdCount>0);
             Def.bBoardScorch=true;
-            if (!bReflowScorchTriggered)
+            if (!bReflowScorchTriggered && RepairSlot<0)
             {
-                SiliconQuality[Design]=FMath::Max(0.74f,CurrentSiliconQuality(Design)-0.10f);
+                SiliconQuality[Design]=FounderProfile.AfterScorch(CurrentSiliconQuality(Design));
                 bReflowScorchTriggered=true;
             }
-            Cue(Vectra::UiMiss);
+            SetCraftStep(Vectra::Craft::Joints,false,TEXT("Heat damage"),CraftDie,true);
             ShowToast(FString::Printf(TEXT("Board Scorch (%.0f \u00B0C > 250 \u00B0C) — PCB heat damage & degraded silicon!"),MaxChipT),4.4f);
         }
         else if (ColdCount>0)
         {
             Def.bColdSolderJoint=true;
             Def.bBoardScorch=false;
-            Cue(Vectra::UiMiss);
+            SetCraftStep(Vectra::Craft::Joints,false,TEXT("Cold joint"),CraftDie,true);
             ShowToast(FString::Printf(TEXT("Cold Solder Joint: %d chip(s) below 215 \u00B0C — risk of VRAM/artifact errors in Relay!"),ColdCount),4.4f);
         }
         else
         {
             Def.bColdSolderJoint=false;
             Def.bBoardScorch=false;
-            OptimalStepPulseAt=Clock;
-            Cue(Vectra::UiConfirm);
-            ShowToast(FString::Printf(TEXT("All %d chips cleanly reflowed (215-235 \u00B0C)!"),TotalChips),2.6f);
+            const bool InRange=MinChipT>=215.f && MaxChipT<=235.f;
+            if(InRange) OptimalStepPulseAt=Clock;
+            SetCraftStep(Vectra::Craft::Joints,InRange,InRange ? TEXT("Clean reflow") : TEXT("Above target"),CraftDie,!InRange);
         }
-        Prep[Design]=1;
+        Prep[Design]=HandsOn && ChipCount>0 && PlacedPads[Design].Count()==ChipCount ? 2 : 1;
         bReflowHeatActive=false;
         bReflowScorchTriggered=false;
+        Cooling37=Clock;
         ReflowLiveTempC=25.f;
         bToolHeld=false;
         ToolCharge=0.f;
@@ -471,6 +528,14 @@ else if (Preparing)
         ShowBenchTool(0,{});
     };
 
+    if(Step!=0 && Clock>=Cooling37 && Clock-Cooling37<.48)
+    {
+        const float Fraction=float(Clock-Cooling37)/.48f;
+        Text(TEXT("Fixture cooling"),1154,ToolBarY+8.f,17,ReadoutWhite,0,true);
+        SegBar(1154,ToolBarY+34.f,382,6,12,Fraction,Signal);
+        UpdateCard(); ShowBenchTool(0,{});
+        return;
+    }
     if (Reflowing)
     {
         const TCHAR* PhaseText=Phase<.26f ? TEXT("Preheating") : Phase<.52f ? TEXT("Soaking") :
@@ -478,7 +543,7 @@ else if (Preparing)
         Text(PhaseText,1158,ToolBarY+10.f,20,Signal,0,true);
         Readout(FString::Printf(TEXT("%d%%"),int32(Phase*100.f)),1530,ToolBarY+10.f,20,ReadoutWhite,1);
     }
-    else if (Step==0 && !bAutomated && !GuestMat())
+    else if (Step==0 && (!bAutomated || RepairSlot>=0) && !GuestMat())
     {
         // Per-chip Hot-Air Reflow wand following cursor over GPU die AND each VRAM module.
         const auto TargetPoint=OnGlass(FVector(0.,0.,-1.37));
@@ -488,23 +553,37 @@ else if (Preparing)
         if (HandsOn)
         {
             const bool Hot=PickupBay(1,bToolHeld ? TEXT("Sweep Chips  \u2022  Drop") : TEXT("Sweep Wand"),
-                bToolHeld ? TEXT("R-CLICK") : TEXT("HOLD ")+ToolCaption);
+                bToolHeld ? CancelCaption : TEXT("HOLD ")+ToolCaption);
             BeginStroke(Hot && ControlClick);
             if (bBenchKeyTool)
             {
                 AimedChip=INDEX_NONE;
-                for (int32 J=0; J<TotalChips; ++J) if (ChipReflowTempC[Design][J]<224.f) { AimedChip=J; break; }
+                for (int32 J=0; J<TotalChips; ++J) if ((RepairSlot<0 || J==RepairSlot) && ChipReflowTempC[Design][J]<224.f) { AimedChip=J; break; }
             }
-            else if (Over(TargetPoint.X-46,TargetPoint.Y-46,92,92)) AimedChip=0;
             else
             {
-                for (int32 CI=0; CI<ChipCount; ++CI)
+                // Select the actual package beneath the nozzle. A fixed-size
+                // rectangle missed the outer half of a zoomed die or selected
+                // the wrong bank when opposite pads overlapped in screen space.
+                const FVector LocalRay=Inspection.InverseTransformVector(ViewRay(FVector2D(MX,MY)));
+                if(LocalRay.Z<-.001 && LocalEye.Z>-1.385)
                 {
-                    const auto CP=OnGlass(MemoryPad(CI)+FVector(0.,0.,-1.37));
-                    if (Over(CP.X-34,CP.Y-34,68,68)) { AimedChip=1+CI; break; }
+                    const FVector Hit=LocalEye+LocalRay*((-1.385-LocalEye.Z)/LocalRay.Z);
+                    if(FMath::Abs(Hit.X)<=2.82 && FMath::Abs(Hit.Y)<=2.82) AimedChip=0;
+                    else for(int32 CI=0;CI<ChipCount;++CI)
+                    {
+                        const FVector Delta=Hit-MemoryPad(CI);
+                        if(FMath::Abs(Delta.X)<=(CI<4 ? 1.05 : 1.22) && FMath::Abs(Delta.Y)<=(CI<4 ? 1.22 : 1.05))
+                        {
+                            AimedChip=1+CI;
+                            break;
+                        }
+                    }
                 }
             }
-            const auto AimPt=AimedChip>0 ? OnGlass(MemoryPad(AimedChip-1)+FVector(0.,0.,-1.37)) : TargetPoint;
+            if(RepairSlot>=0 && AimedChip!=RepairSlot) AimedChip=INDEX_NONE;
+            const int32 ReticleChip=AimedChip>=0 ? AimedChip : RepairSlot;
+            const auto AimPt=ReticleChip>0 ? OnGlass(MemoryPad(ReticleChip-1)+FVector(0.,0.,-1.37)) : TargetPoint;
             const auto Tint=bToolHeld && AimedChip!=INDEX_NONE ? White : StudioLime;
             for(int A : {-1,1}) for(int B : {-1,1})
             {
@@ -532,7 +611,7 @@ else if (Preparing)
             if (HeatingNow)
             {
                 AimedChip=INDEX_NONE;
-                for (int32 J=0; J<TotalChips; ++J) if (ChipReflowTempC[Design][J]<224.f) { AimedChip=J; break; }
+                for (int32 J=0; J<TotalChips; ++J) if ((RepairSlot<0 || J==RepairSlot) && ChipReflowTempC[Design][J]<224.f) { AimedChip=J; break; }
             }
         }
 
@@ -573,8 +652,8 @@ else if (Preparing)
             {
                 bReflowScorchTriggered=true;
                 AssemblyDefects[Design].bBoardScorch=true;
-                SiliconQuality[Design]=FMath::Max(0.74f,CurrentSiliconQuality(Design)-0.10f);
-                Cue(Vectra::UiMiss);
+                SiliconQuality[Design]=FounderProfile.AfterScorch(CurrentSiliconQuality(Design));
+                SetCraftStep(Vectra::Craft::Joints,false,TEXT("Heat damage"),CraftDie,true);
                 ShowToast(TEXT("WARNING: >250 \u00B0C BOARD SCORCH! Move wand off chip immediately!"),3.4f);
             }
             if (CT>=268.f) { CommitSkillReflow(); return; }
@@ -593,7 +672,7 @@ else if (Preparing)
             if (ChipReflowTempC[Design][J]>=215.f) ++DoneChips;
             if (ChipReflowTempC[Design][J]>=70.f) ++HeatedAny;
         }
-        if (DoneChips==TotalChips && !HeatingNow) { CommitSkillReflow(); return; }
+        if ((DoneChips==TotalChips || (RepairSlot>=0 && ChipReflowTempC[Design][RepairSlot]>=215.f)) && (!HeatingNow || (AimedChip==INDEX_NONE && bBenchKeyTool))) { CommitSkillReflow(); return; }
         if (HeatedAny>0)
         {
             const float EarlyY=ToolBarY+52.f;
@@ -611,23 +690,156 @@ else if (Preparing)
         const auto DieP=OnGlass(FVector(0.,0.,-1.37));
         auto& Def=AssemblyDefects[Design];
         bool PaintingNow=false;
+        // Direct die-plane projection onto the GPU die's top world Z plane (Board local Z = 0.515).
+        // Uses PlayerOwner->DeprojectScreenPositionToWorld (with ViewRay fallback) directly against
+        // Board->GetComponentTransform() so socket/PCB/syringe meshes and camera zoom can NEVER block or skew hits.
+        bool bOverDieCanvas=false;
+        FVector2D CursorDieUV=FVector2D(0.5,0.5);
+        {
+            FVector RayOrigin = Eye;
+            FVector RayDir = ViewRay(FVector2D(MX,MY)).GetSafeNormal();
+            if (PlayerOwner && Mouse)
+            {
+                FVector DeprojOrigin, DeprojDir;
+                const float ScreenX = Left + MX * Scale;
+                const float ScreenY = Top + MY * Scale;
+                if (PlayerOwner->DeprojectScreenPositionToWorld(ScreenX, ScreenY, DeprojOrigin, DeprojDir))
+                {
+                    RayOrigin = DeprojOrigin;
+                    RayDir = DeprojDir.GetSafeNormal();
+                }
+            }
+            const FTransform DiePlaneXform = Board ? Board->GetComponentTransform() : (FTransform(FVector(0.,0.,-1.9)) * Inspection);
+            const FVector LocalOrigin = DiePlaneXform.InverseTransformPosition(RayOrigin);
+            const FVector LocalDir = DiePlaneXform.InverseTransformVectorNoScale(RayDir);
+            if (LocalDir.Z < -1.e-4 && LocalOrigin.Z > 0.515)
+            {
+                const FVector Hit = LocalOrigin + LocalDir * ((0.515 - LocalOrigin.Z) / LocalDir.Z);
+                constexpr double HalfCM = 2.80;
+                constexpr double PickCM = 3.25;
+                if (FMath::Abs(Hit.X) <= PickCM && FMath::Abs(Hit.Y) <= PickCM)
+                {
+                    bOverDieCanvas = true;
+                    const double ClampedX = FMath::Clamp(Hit.X, -HalfCM, HalfCM);
+                    const double ClampedY = FMath::Clamp(Hit.Y, -HalfCM, HalfCM);
+                    CursorDieUV = FVector2D((ClampedX + HalfCM) / (2. * HalfCM), (ClampedY + HalfCM) / (2. * HalfCM));
+                }
+            }
+        }
+        // Subtle live cursor brush reticle over the GPU die so the player sees exact paint/scrub contact.
+        if (bOverDieCanvas && Mouse)
+        {
+            const double BrushR = (bAlcoholEraser ? 23. : (Def.bUseLiquidMetal ? 16. : 19.))/PasteCanvasRes;
+            const FLinearColor RetTint = bAlcoholEraser ? FLinearColor(.52f,.94f,1.f,.85f)
+                : (Def.bUseLiquidMetal ? FLinearColor(.84f,.92f,1.f,.88f) : (ToolDown ? Signal : White).CopyWithNewOpacity(.82f));
+            for (int32 Seg=0; Seg<16; ++Seg)
+            {
+                const float A0=Seg*2.f*PI/16.f, A1=(Seg+1)*2.f*PI/16.f;
+                const auto P0=FilmPoint(CursorDieUV+FVector2D(FMath::Cos(A0),FMath::Sin(A0))*BrushR);
+                const auto P1=FilmPoint(CursorDieUV+FVector2D(FMath::Cos(A1),FMath::Sin(A1))*BrushR);
+                StrokeBench(P0.X,P0.Y,P1.X,P1.Y,RetTint,1.5f);
+            }
+        }
+        // Helper building collision query params that always ignore held tool/syringe/swab meshes.
+        const auto MakePadTraceParams=[&]()
+        {
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(BenchPadTrace), true);
+            for (const auto& ToolComp : BenchPickups)
+                if (ToolComp)
+                    for (USceneComponent* Child : ToolComp->GetAttachChildren())
+                        if (auto* Prim = Cast<UPrimitiveComponent>(Child)) Params.AddIgnoredComponent(Prim);
+            if (AlcoholSwabProp)
+                for (USceneComponent* Child : AlcoholSwabProp->GetAttachChildren())
+                    if (auto* Prim = Cast<UPrimitiveComponent>(Child)) Params.AddIgnoredComponent(Prim);
+            if (PasteTool)
+                for (USceneComponent* Child : PasteTool->GetAttachChildren())
+                    if (auto* Prim = Cast<UPrimitiveComponent>(Child)) Params.AddIgnoredComponent(Prim);
+            if (ReflowHead)
+                for (USceneComponent* Child : ReflowHead->GetAttachChildren())
+                    if (auto* Prim = Cast<UPrimitiveComponent>(Child)) Params.AddIgnoredComponent(Prim);
+            return Params;
+        };
+        // Allow clicking an already-placed blue thermal pad even during GPU TIM (whether syringe is held or parked) to readjust it!
+        if (HandsOn && !bOverDieCanvas && ControlClick)
+        {
+            int32 HitPad=INDEX_NONE;
+            const FVector WorldRayDir=ViewRay(FVector2D(MX,MY)).GetSafeNormal();
+            FHitResult HitRes;
+            if (GetWorld() && GetWorld()->LineTraceSingleByChannel(HitRes,Eye,Eye+WorldRayDir*220.,ECC_Visibility,MakePadTraceParams()))
+            {
+                if (auto* HitComp=HitRes.GetComponent())
+                    for (int32 I=0; I<ChipCount && I<HeatPads.Num(); ++I)
+                        if (PlacedPads[Design].Has(I) && HeatPads[I].Get()==HitComp) { HitPad=I; break; }
+            }
+            if (HitPad==INDEX_NONE)
+            {
+                const FVector LocalRay=Inspection.InverseTransformVector(WorldRayDir);
+                if (LocalRay.Z<-.001 && LocalEye.Z>-1.31)
+                {
+                    const FVector Hit=LocalEye+LocalRay*((-1.31-LocalEye.Z)/LocalRay.Z);
+                    for (int32 I=0; I<ChipCount; ++I)
+                    {
+                        if (!PlacedPads[Design].Has(I)) continue;
+                        const FVector PadCenter=MemoryPad(I)+FVector(PlacedPadOffset[Design][I].X,PlacedPadOffset[Design][I].Y,0.);
+                        const FVector2D D=FVector2D(Hit.X-PadCenter.X,Hit.Y-PadCenter.Y).GetRotated(-PlacedPadYaw[Design][I]);
+                        if (FMath::Abs(D.X)<=(I<4 ? 0.96 : 1.18) && FMath::Abs(D.Y)<=(I<4 ? 1.18 : 0.96))
+                        { HitPad=I; break; }
+                    }
+                }
+            }
+            if (HitPad!=INDEX_NONE)
+            {
+                PlacedPads[Design].Remove(HitPad);
+                PlacedPadOffset[Design][HitPad]=FVector2D::ZeroVector;
+                PlacedPadYaw[Design][HitPad]=0.f;
+                PlacedPadCov[Design][HitPad]=0.f;
+                PlacedPadOverhang[Design][HitPad]=false;
+                RecomputePadStats(Design,ChipCount);
+                SetCraftStep(Vectra::Craft::Pads,false,TEXT("Pad lifted"),OnGlass(FVector::ZeroVector));
+                Prep[Design]=1;
+                bAlcoholEraser=false;
+                bToolHeld=true;
+                bPadLatched=false;
+                PadPickOrigin=FVector2D(MX,MY);
+                bBenchKeyTool=false;
+                ToolCharge=0.f;
+                bDragging=false;
+                Cue(Vectra::UiInstrument);
+                UpdateCard();
+                return;
+            }
+        }
+        const bool EnterHeldNow = PlayerOwner && PlayerOwner->IsInputKeyDown(ToolInput) && !bBenchGuide && !Pressed(EKeys::BackSpace);
         if (HandsOn)
         {
-            const FString ToolLabel=bAlcoholEraser ? TEXT("Scrub Die  \u2022  Drop") :
+            const FString ToolLabel=bAlcoholEraser ? TEXT("Scrub Die (Alcohol)") :
                 (Def.bUseLiquidMetal ? TEXT("Paint Liquid Metal") : TEXT("Paint Die"));
-            const bool Hot=PickupBay(3,ToolLabel,bToolHeld ? TEXT("R-CLICK") : TEXT("HOLD ")+ToolCaption);
+            const bool Hot=PickupBay(3,ToolLabel,bToolHeld ? TEXT("HOLD LMB") : TEXT("LMB / ")+ToolCaption);
             BeginStroke(Hot && ControlClick);
-            if (!bToolHeld && ControlClick && Over(DieP.X-95,DieP.Y-95,190,190))
+            if (ToolDown && bOverDieCanvas)
             {
                 bToolHeld=true;
                 bBenchKeyTool=false;
-                ToolCharge=0.f;
+                bDragging=false;
+            }
+            // Start on a fresh press, including when switching from the mouse
+            // with the syringe still in hand. Never inherit the last pad press.
+            else if (EnterHeldNow && (BenchEnter || (bToolHeld &&
+                     (bBenchKeyTool || (Pressed(EKeys::Enter) && !Click && !bDragging)))))
+            {
+                if(!bBenchKeyTool)
+                {
+                    bHadPrevPasteUV=false;
+                    ToolCharge=0.f;
+                }
+                bToolHeld=true;
+                bBenchKeyTool=true;
                 bDragging=false;
             }
             if (bToolHeld)
             {
-                PickupPoint=bBenchKeyTool ? DieP : FVector2D(MX,MY);
-                PaintingNow=bBenchKeyTool || ToolDown;
+                PickupPoint=bBenchKeyTool ? DieP : bOverDieCanvas ? FilmPoint(CursorDieUV) : FVector2D(MX,MY);
+                PaintingNow=bBenchKeyTool || (ToolDown && bOverDieCanvas);
                 if (!PaintingNow) bHadPrevPasteUV=false;
             }
             else bHadPrevPasteUV=false;
@@ -635,121 +847,163 @@ else if (Preparing)
         else
         {
             const bool BtnHot=Over(1154,ToolBarY,382,44);
-            const bool HoldKey=PlayerOwner && PlayerOwner->IsInputKeyDown(BenchBindings.Bench(EKeys::F));
+            const bool HoldKey=PlayerOwner && (PlayerOwner->IsInputKeyDown(BenchBindings.Bench(EKeys::F)) ||
+                PlayerOwner->IsInputKeyDown(ToolInput));
             const bool HoldBtn=BtnHot && ToolDown;
-            const bool PaintMouse=ToolDown && Over(DieP.X-100,DieP.Y-100,200,200);
-            Round(1154,ToolBarY,382,44,6,(HoldKey || HoldBtn) ? HoverLime : (BtnHot ? HoverLime : Signal));
-            const float KW=KeyPill(BenchBindings.BenchLabel(EKeys::F),1164,ToolBarY+10,24.f,true,HoldKey || HoldBtn);
+            const bool PaintMouse=ToolDown && bOverDieCanvas;
+            Round(1154,ToolBarY,382,44,6,(HoldKey || HoldBtn || PaintMouse) ? HoverLime : (BtnHot ? HoverLime : Signal));
+            const float KW=KeyPill(TEXT("LMB"),1164,ToolBarY+10,24.f,true,HoldKey || HoldBtn || PaintMouse);
             Text(bAlcoholEraser ? TEXT("Drag to Scrub Die") : TEXT("Hold to Paint Die"),1174+KW,ToolBarY+13,17,GlassBase,0,true,260);
             PaintingNow=HoldKey || HoldBtn || PaintMouse;
             if (!PaintingNow) bHadPrevPasteUV=false;
         }
+        SyringePlungerPress=FMath::FInterpTo(SyringePlungerPress, (PaintingNow && !bAlcoholEraser) ? FMath::Clamp(0.25f+Def.ThermalPasteCoverage*0.75f,0.25f,1.f) : 0.f, Dt, 12.f);
         if (PaintingNow)
         {
-            if (bBenchKeyTool || (!HandsOn && !Over(DieP.X-100,DieP.Y-100,200,200)))
+            if (bBenchKeyTool || (!HandsOn && !bOverDieCanvas))
             {
+                // A keyboard cleanup jumps between contaminated areas. Once
+                // the last spot is gone, release the tool instead of wiping
+                // a line back through the clean centre while Enter is down.
+                if(HandsOn && bAlcoholEraser && !HasSpillSite && !bHadPrevPasteUV && ToolCharge>0.f)
+                {
+                    bToolHeld=false;
+                    bBenchKeyTool=false;
+                    ToolCharge=0.f;
+                    SetCraftStep(Vectra::Craft::Contact,Def.ThermalPasteCoverage>=.90f,TEXT("Spill cleared"),CraftDie);
+                    UpdateCard();
+                    ShowBenchTool(0,{});
+                    return;
+                }
                 // Smooth spiral fill when using keyboard hold
                 ToolCharge=FMath::Min(1.f,ToolCharge+FMath::Min(Dt,.08f)*1.35f);
                 const float Ang=ToolCharge*6.28318f*2.5f;
                 const float Rad=0.28f*ToolCharge;
-                const FVector2D CurUV(0.5+Rad*FMath::Cos(Ang),0.5+Rad*FMath::Sin(Ang));
-                StampPasteCanvas(Design,bHadPrevPasteUV ? PrevPasteUV : CurUV,CurUV,Def.bUseLiquidMetal,bAlcoholEraser);
+                const bool TargetSpill=bAlcoholEraser && HasSpillSite;
+                const FVector2D CurUV=TargetSpill ? SpillUV : FVector2D(0.5+Rad*FMath::Cos(Ang),0.5+Rad*FMath::Sin(Ang));
+                PickupPoint=FilmPoint(CurUV);
+                StampPasteCanvas(Design,bHadPrevPasteUV && !TargetSpill ? PrevPasteUV : CurUV,CurUV,Def.bUseLiquidMetal,bAlcoholEraser);
                 PrevPasteUV=CurUV;
-                bHadPrevPasteUV=true;
-                if (ToolCharge>=0.98f && !bAlcoholEraser)
+                bHadPrevPasteUV=!TargetSpill;
+                if (ToolCharge>=0.98f && !bAlcoholEraser && !Def.bLiquidMetalShort)
                 {
                     FillPasteCanvas(Design,Def.bUseLiquidMetal);
                     Prep[Design]=3;
                     bToolHeld=false; ToolCharge=0.f; bHadPrevPasteUV=false;
-                    Cue(Vectra::UiConfirm);
+                    SetCraftStep(Vectra::Craft::Contact,true,TEXT("Full coverage"),CraftDie);
                     UpdateCard(); PresentPart(); ShowBenchTool(0,{}); return;
                 }
             }
-            else
+            else if (bOverDieCanvas)
             {
-                // Direct 3D board-plane raycast into the 256x256 canvas UV space ([-2.80, +2.80] cm)
-                const FVector LocalRay=Inspection.InverseTransformVector(ViewRay(FVector2D(MX,MY)));
-                if (LocalRay.Z<-.001 && LocalEye.Z>-1.37)
+                const bool HadSpill=Def.bLiquidMetalShort;
+                StampPasteCanvas(Design,bHadPrevPasteUV ? PrevPasteUV : CursorDieUV,CursorDieUV,Def.bUseLiquidMetal,bAlcoholEraser);
+                PrevPasteUV=CursorDieUV;
+                bHadPrevPasteUV=true;
+                PasteAt=Clock-.65;
+                if (!bMuted && Clock-LastPasteSoundAt>=0.14)
                 {
-                    const FVector Hit=LocalEye+LocalRay*((-1.37-LocalEye.Z)/LocalRay.Z);
-                    constexpr double HalfCM=2.80;
-                    if (FMath::Abs(Hit.X)<=HalfCM && FMath::Abs(Hit.Y)<=HalfCM)
-                    {
-                        const FVector2D CurUV((Hit.X+HalfCM)/(2.*HalfCM),(Hit.Y+HalfCM)/(2.*HalfCM));
-                        const bool HadSpill=Def.bLiquidMetalShort;
-                        StampPasteCanvas(Design,bHadPrevPasteUV ? PrevPasteUV : CurUV,CurUV,Def.bUseLiquidMetal,bAlcoholEraser);
-                        PrevPasteUV=CurUV;
-                        bHadPrevPasteUV=true;
-                        PasteAt=Clock-.65;
-                        if (!bMuted && Clock-LastPasteSoundAt>=0.14)
-                        {
-                            LastPasteSoundAt=Clock;
-                            Vectra::PlayThermalPrep(GetWorld(),true,1,bReducedMotion);
-                        }
-                        if (!HadSpill && Def.bLiquidMetalShort)
-                        {
-                            Cue(Vectra::UiMiss);
-                            ShowToast(TEXT("CONDUCTIVE SPILL! Liquid metal reached SMD collar — scrub with [C] Alcohol Swab or apply [B] Tape!"),4.2f);
-                        }
-                        else if (HadSpill && !Def.bLiquidMetalShort && bAlcoholEraser)
-                        {
-                            Cue(Vectra::UiConfirm);
-                            ShowToast(TEXT("SMD spill cleaned with Isopropyl Alcohol swab!"),2.6f);
-                        }
-                    }
-                    else bHadPrevPasteUV=false;
+                    LastPasteSoundAt=Clock;
+                    Vectra::PlayThermalPrep(GetWorld(),true,1,bReducedMotion);
+                }
+                if (!HadSpill && Def.bLiquidMetalShort)
+                {
+                    SetCraftStep(Vectra::Craft::Contact,false,TEXT("Spill / clean die"),CraftDie,true);
+                    ShowToast(FString(TEXT("Metal on contacts. Press "))+BenchBindings.BenchLabel(EKeys::C)+TEXT(" and swab the marked spill."),4.2f);
+                }
+                else if (HadSpill && !Def.bLiquidMetalShort && bAlcoholEraser)
+                {
+                    CraftNotice(TEXT("Spill cleared"),0,CraftDie);
                 }
             }
             UpdateCard();
-            if (Def.ThermalPasteCoverage>=0.85f && !Def.bLiquidMetalShort && Clock-OptimalStepPulseAt>1.4)
-                OptimalStepPulseAt=Clock;
+            if (!Def.bLiquidMetalShort)
+            {
+                const bool FullContact=Def.ThermalPasteCoverage>=.90f;
+                if(FullContact && !(Sim.CraftMarksForJob(Sim.JobIndex())&Vectra::Craft::Contact))
+                    OptimalStepPulseAt=Clock;
+                SetCraftStep(Vectra::Craft::Contact,FullContact,FullContact ? TEXT("Clean contact") : TEXT("Below 90%"),CraftDie);
+            }
         }
     }
     else if (HandsOn)
     {
         // Direct click on any already-placed blue thermal pad picks it back up with tweezers for free readjustment.
+        bool bPickedUpPlacedPad=false;
         if (Step==1 && !bToolHeld && ControlClick && !GuestMat())
         {
-            for (int32 I=0; I<ChipCount; ++I)
+            int32 HitPad=INDEX_NONE;
+            const FVector WorldRayDir=ViewRay(FVector2D(MX,MY)).GetSafeNormal();
+            FCollisionQueryParams PadParams(SCENE_QUERY_STAT(BenchPadRegrab), true);
+            for (const auto& ToolComp : BenchPickups)
+                if (ToolComp)
+                    for (USceneComponent* Child : ToolComp->GetAttachChildren())
+                        if (auto* Prim = Cast<UPrimitiveComponent>(Child)) PadParams.AddIgnoredComponent(Prim);
+            if (AlcoholSwabProp)
+                for (USceneComponent* Child : AlcoholSwabProp->GetAttachChildren())
+                    if (auto* Prim = Cast<UPrimitiveComponent>(Child)) PadParams.AddIgnoredComponent(Prim);
+            FHitResult HitRes;
+            if (GetWorld() && GetWorld()->LineTraceSingleByChannel(HitRes,Eye,Eye+WorldRayDir*220.,ECC_Visibility,PadParams))
             {
-                if (!PlacedPads[Design].Has(I)) continue;
-                const FVector PlacedContact=MemoryPad(I)+FVector(PlacedPadOffset[Design][I].X,PlacedPadOffset[Design][I].Y,-1.37);
-                if (OnContact(FVector2D(MX,MY),PlacedContact,1,I))
+                if (auto* HitComp=HitRes.GetComponent())
+                    for (int32 I=0; I<ChipCount && I<HeatPads.Num(); ++I)
+                        if (PlacedPads[Design].Has(I) && HeatPads[I].Get()==HitComp) { HitPad=I; break; }
+            }
+            if (HitPad==INDEX_NONE)
+            {
+                const FVector LocalRay=Inspection.InverseTransformVector(WorldRayDir);
+                if (LocalRay.Z<-.001 && LocalEye.Z>-1.31)
                 {
-                    PlacedPads[Design].Remove(I);
-                    PlacedPadOffset[Design][I]=FVector2D::ZeroVector;
-                    PlacedPadYaw[Design][I]=0.f;
-                    PlacedPadCov[Design][I]=0.f;
-                    PlacedPadOverhang[Design][I]=false;
-                    RecomputePadStats(Design,ChipCount);
-                    bToolHeld=true;
-                    bBenchKeyTool=false;
-                    ToolCharge=0.f;
-                    bDragging=false;
-                    Cue(Vectra::UiInstrument);
-                    UpdateCard();
-                    break;
+                    const FVector Hit=LocalEye+LocalRay*((-1.31-LocalEye.Z)/LocalRay.Z);
+                    for (int32 I=0; I<ChipCount; ++I)
+                    {
+                        if (!PlacedPads[Design].Has(I)) continue;
+                        const FVector PadCenter=MemoryPad(I)+FVector(PlacedPadOffset[Design][I].X,PlacedPadOffset[Design][I].Y,0.);
+                        const FVector2D D=FVector2D(Hit.X-PadCenter.X,Hit.Y-PadCenter.Y).GetRotated(-PlacedPadYaw[Design][I]);
+                        if (FMath::Abs(D.X)<=(I<4 ? 0.90 : 1.12) && FMath::Abs(D.Y)<=(I<4 ? 1.12 : 0.90))
+                        { HitPad=I; break; }
+                    }
                 }
+            }
+            if (HitPad!=INDEX_NONE)
+            {
+                PlacedPads[Design].Remove(HitPad);
+                PlacedPadOffset[Design][HitPad]=FVector2D::ZeroVector;
+                PlacedPadYaw[Design][HitPad]=0.f;
+                PlacedPadCov[Design][HitPad]=0.f;
+                PlacedPadOverhang[Design][HitPad]=false;
+                RecomputePadStats(Design,ChipCount);
+                SetCraftStep(Vectra::Craft::Pads,false,TEXT("Pad lifted"),OnGlass(FVector::ZeroVector));
+                bToolHeld=true;
+                bPickedUpPlacedPad=true;
+                bPadLatched=false;
+                PadPickOrigin=FVector2D(MX,MY);
+                bBenchKeyTool=false;
+                ToolCharge=0.f;
+                bDragging=false;
+                Cue(Vectra::UiInstrument);
+                UpdateCard();
             }
         }
         const int32 PadNumber=FMath::Max(0,PlacedPads[Design].Next(ChipCount));
-        const auto TargetPoint=OnGlass((Step==1 ? MemoryPad(PadNumber) : FVector::ZeroVector)+FVector(0.,0.,-1.37));
+        const auto TargetPoint=OnGlass((Step==1 ? MemoryPad(PadNumber) : FVector::ZeroVector)+FVector(0.,0.,Step==1 ? -1.31 : -1.37));
         const FString Label=Step==0 ? FString(TEXT("Sweep Wand")) :
             Step==1 ? FString(TEXT("Seat Pad")) :
             FString(TEXT("Paint Die"));
-        const bool CompletedTool=UseTool(Step+1,TargetPoint,Label,Step==0 ? 1.35f : Step==1 ? 0.f : .68f);
-        // Compute actual board-space XY offset where the player holds/releases the tweezers over PadTarget.
+        const bool CompletedTool=bPickedUpPlacedPad ? false : UseTool(Step+1,TargetPoint,Label,Step==0 ? 1.35f : Step==1 ? 0.f : .68f);
+        if (bPickedUpPlacedPad) { PickupKind=2; PickupPoint=FVector2D(MX,MY); }
+        // Compute exact board-space XY offset where the player holds/releases the tweezers over PadTarget.
         const auto MeasurePadPlacement=[&](int32 TargetSocket, FVector2D& OutOffsetXY, float& OutAlignPct, bool& OutOverhang)
         {
             OutOffsetXY=FVector2D::ZeroVector;
             if (!bAutomated && !bBenchKeyTool && TargetSocket>=0 && TargetSocket<8)
             {
-                const FVector Contact=MemoryPad(TargetSocket)+FVector(0.,0.,-1.37);
+                const FVector Contact=MemoryPad(TargetSocket)+FVector(0.,0.,-1.31);
                 const FVector LocalRay=Inspection.InverseTransformVector(ViewRay(FVector2D(MX,MY)));
                 if (LocalRay.Z<-.001 && LocalEye.Z>Contact.Z)
                 {
                     const FVector Delta=LocalEye+LocalRay*((Contact.Z-LocalEye.Z)/LocalRay.Z)-Contact;
-                    OutOffsetXY=FVector2D(FMath::Clamp(Delta.X,-1.08,1.08), FMath::Clamp(Delta.Y,-1.25,1.25));
+                    OutOffsetXY=FVector2D(FMath::Clamp(Delta.X,-1.35,1.35), FMath::Clamp(Delta.Y,-1.45,1.45));
                 }
             }
             const double ChipW=TargetSocket<4 ? 1.65 : 2.09;
@@ -762,9 +1016,9 @@ else if (Preparing)
         // Live alignment feedback while holding tweezers + pad over a VRAM bank
         if (Step==1 && bToolHeld && PadTarget!=INDEX_NONE)
         {
-            const auto PadP=OnGlass(MemoryPad(PadTarget)+FVector(0.,0.,-1.37));
             FVector2D LiveOffsetXY; float AlignPct=100.f; bool Overhang=false;
             MeasurePadPlacement(PadTarget,LiveOffsetXY,AlignPct,Overhang);
+            const auto PadP=OnGlass(MemoryPad(PadTarget)+FVector(LiveOffsetXY.X,LiveOffsetXY.Y,-1.31));
             Round(PadP.X-52,PadP.Y+28,104,24,4,Graphite);
             Readout(Overhang ? FString::Printf(TEXT("OVERHANG %.0f%%"),AlignPct) : FString::Printf(TEXT("ALIGN %.0f%%"),AlignPct),
                     PadP.X,PadP.Y+33,13,Overhang ? WarnAmber : Signal,.5f);
@@ -798,11 +1052,18 @@ else if (Preparing)
                 PlacedPadOverhang[Design][PadTarget]=Overhang;
                 PadAt=Clock;
                 RecomputePadStats(Design,ChipCount);
+                if (Overhang || AlignPct<95.f)
+                    CraftNotice(Overhang?TEXT("Pad overhang"):TEXT("Adjust pad for 95%"),0,OnGlass(MemoryPad(PadTarget)),true);
+                else if (PlacedPads[Design].Count()<ChipCount)
+                    CraftNotice(FString::Printf(TEXT("Pad %d   /   %.0f%% aligned"),PadTarget+1,AlignPct),0,OnGlass(MemoryPad(PadTarget)));
                 if (Overhang) ShowToast(TEXT("Pad overhanging onto nearby SMDs — click pad directly to readjust!"),3.0f);
                 if (PlacedPads[Design].Count()==ChipCount)
                 {
-                    if (AssemblyDefects[Design].PadCoveragePct>=90.f && AssemblyDefects[Design].MisalignedVramPads==0)
-                        OptimalStepPulseAt=Clock;
+                    bool Precise=AssemblyDefects[Design].MisalignedVramPads==0;
+                    for (int32 PadID=0; PadID<ChipCount; ++PadID)
+                        Precise &= PlacedPadCov[Design][PadID]>=95.f;
+                    if (Precise) OptimalStepPulseAt=Clock;
+                    SetCraftStep(Vectra::Craft::Pads,Precise,Precise?TEXT("Precision pads"):TEXT("Recheck pads"),OnGlass(MemoryPad(PadTarget)));
                     Prep[Design]=2;
                 }
                 if (!bMuted) Vectra::PlayThermalPrep(GetWorld(),false,1,bReducedMotion);
@@ -898,7 +1159,9 @@ else if (Preparing)
                 bAlcoholEraser=false;
                 bToolHeld=false; ToolCharge=0.f; bHadPrevPasteUV=false;
                 Prep[Design]=3;
-                Cue(Vectra::UiConfirm);
+                const bool PreciseContact=GoodCov && AssemblyDefects[Design].ThermalPasteCoverage>=.90f;
+                SetCraftStep(Vectra::Craft::Contact,PreciseContact,TEXT("Clean contact"),CraftDie);
+                if(!PreciseContact) Cue(Vectra::UiAdjust);
                 UpdateCard(); PresentPart(); ShowBenchTool(0,{}); return;
             }
         }
@@ -921,14 +1184,14 @@ else if (!Complete)
         const float OverlayH=86.f;
         const float TabX=FilmCenter.X+OverlayW*.5f-52.f;
         const float TabY=FilmCenter.Y-OverlayH*.5f-10.f;
-        TabHot=FilmOn && !InHand && Over(TabX-8.f,TabY-8.f,76.f,36.f);
+        TabHot=FilmOn && !InHand && OnFilmTab37(Sim,FVector2D(MX,MY));
         const double PeelElapsed2D=Clock-FilmPeelAt;
-        const bool PeelAnim2D=!FilmOn && !bReducedMotion && PeelElapsed2D>=0. && PeelElapsed2D<0.40;
+        const bool PeelAnim2D=!FilmOn && !bReducedMotion && PeelElapsed2D>=0. && PeelElapsed2D<0.35;
         if ((FilmOn || PeelAnim2D) && !InHand)
         {
             // Distinct glossy translucent-blue protective plastic sheet + corner PEEL pull-tab,
-            // visibly peeling and curling diagonally off the heatsink over 0.4s.
-            const float PT=PeelAnim2D ? FMath::Clamp(float(PeelElapsed2D/0.40),0.f,1.f) : 0.f;
+            // visibly peeling and curling diagonally off the heatsink over 0.35s.
+            const float PT=PeelAnim2D ? FMath::Clamp(float(PeelElapsed2D/0.35),0.f,1.f) : 0.f;
             const float Ease=PT*PT*(3.f-2.f*PT);
             const float Fade=1.f-Ease;
             const float ShiftX=Ease*78.f, ShiftY=-Ease*62.f;
@@ -959,23 +1222,21 @@ else if (!Complete)
             TrayFilmHot=FilmOn && Over(1138,668,414,44);
             Round(1138,668,414,44,5,FilmOn ? (TrayFilmHot || TabHot ? FLinearColor(.16f,.42f,.54f,1.f) : SurfaceUI) : SurfaceUI);
             Box(1138,668,414,2,FilmOn ? FLinearColor(.35f,.85f,1.f) : Signal);
-            Readout(TEXT("F"),1156,681,17,FilmOn ? FLinearColor(.45f,.92f,1.f) : Signal);
-            Text(FilmOn ? TEXT("Peel protective film  (click tab / R-click)") : TEXT("Protective film peeled \u2014 drag heatsink"),
+            Readout(BenchBindings.BenchLabel(EKeys::F),1156,681,17,FilmOn ? FLinearColor(.45f,.92f,1.f) : Signal);
+            Text(FilmOn ? TEXT("Peel protective film or click tab") : TEXT("Protective film peeled \u2014 drag heatsink"),
                  1182,680,16,FilmOn ? White : Signal,0,FilmOn,358);
         }
         const bool PeelTrigger=FilmOn && !InHand && (
             (ControlClick && (TabHot || TrayFilmHot)) ||
             (!bAutomated && Pressed(EKeys::F)) ||
-            Pressed(EKeys::P) ||
-            (Hot && Pressed(EKeys::RightMouseButton)));
+            Pressed(EKeys::P));
         if (PeelTrigger)
         {
             AssemblyDefects[Design].bCoolerFilmRemoved=true;
             FilmPeelAt=GetWorld()->GetTimeSeconds();
             bPeeledFilmThisFrame=true;
             if (!bMuted) Vectra::PlayPlasticPeel(GetWorld());
-            Cue(Vectra::UiConfirm);
-            ShowToast(TEXT("Protective film peeled off heatsink coldplate."),2.4f);
+            SetCraftStep(Vectra::Craft::Film,true,TEXT("Film removed"),OnGlass(FVector::ZeroVector));
             UpdateCard();
         }
     }
@@ -1001,12 +1262,12 @@ else if (!Complete)
         Readout(FString::Printf(TEXT("%02d/%02d"),StepNumber,ChipTotal+3),1110,CardY+19.f,18,Signal);
         const FString Action=bBenchKeyPart ? ToolCaption+TEXT(" to fit   /   ")+CancelCaption+TEXT(" to cancel") :
             InHand ? (Match ? TEXT("Fit to board") : TEXT("Align with socket")) :
-            FilmOn ? FString(TEXT("F: Peel protective film")) :
+            FilmOn ? FString(TEXT("Peel protective film")) :
             Fitted==2 ? FString(TEXT("Drag Heatsink to board")) : FString(TEXT("Drag "))+Parts[Fitted];
         if (!InHand)
         {
-            Text(Action,1178,CardY+8.f,19,White,0,true,QuickFit ? 245 : 356);
-            Readout(FilmOn ? FString(TEXT("Click PEEL tab or R-click heatsink")) : ToolCaption+TEXT(" to align"),
+            Text(Action,1178,CardY+8.f,19,White,0,true,QuickFit && !FilmOn ? 245 : 356);
+            Readout(FilmOn ? FString(TEXT("Peel before fitting to prevent overheating")) : ToolCaption+TEXT(" to align"),
                     1178,CardY+34.f,14,FilmOn ? FLinearColor(.45f,.92f,1.f) : Signal);
         }
         else Text(Action,1178,CardY+20.f,20,White,0,true,349);
@@ -1022,7 +1283,7 @@ else if (!Complete)
             Box(1108,CardY+58.f,426,1.f,Hairline);
             const bool CardPeelHot=FilmOn && !InHand && Over(1108,CardY+65.f,426,32.f);
             Round(1108,CardY+65.f,426,32.f,4,FilmOn ? (CardPeelHot || TabHot ? FLinearColor(.16f,.42f,.54f,1.f) : Graphite) : Graphite);
-            Readout(FilmOn ? TEXT("F  /  PEEL COLDPLATE PROTECTIVE FILM") : TEXT("COLDPLATE FILM PEELED  \u2713  READY TO MOUNT"),
+            Readout(FilmOn ? BenchBindings.BenchLabel(EKeys::F)+TEXT("  /  PEEL COLDPLATE FILM") : FString(TEXT("COLDPLATE FILM PEELED  \u2713  READY TO MOUNT")),
                     1321,CardY+74.f,13,FilmOn ? FLinearColor(.52f,.93f,1.f) : Signal,.5f);
             if (FilmOn && !InHand && ControlClick && CardPeelHot)
             {
@@ -1030,8 +1291,7 @@ else if (!Complete)
                 FilmPeelAt=GetWorld()->GetTimeSeconds();
                 bPeeledFilmThisFrame=true;
                 if (!bMuted) Vectra::PlayPlasticPeel(GetWorld());
-                Cue(Vectra::UiConfirm);
-                ShowToast(TEXT("Protective film peeled off heatsink coldplate."),2.4f);
+                SetCraftStep(Vectra::Craft::Film,true,TEXT("Film removed"),OnGlass(FVector::ZeroVector));
                 UpdateCard();
             }
         }
@@ -1073,7 +1333,7 @@ else if (!Complete)
     if (!QuickFit && !InHand) Readout(TEXT("MANUAL"),1525,528,16,MutedUI,1);
     const FString Effect=NeedsChip ? FString::Printf(TEXT("%d of %d modules fitted. Next gives %d GB."),
         ChipCount,ChipTotal,(ChipCount+1)*SampleSpec.PackageGB) :
-        Sim.WasTested(Design) ? FString(TEXT("Refit to recall the saved test.")) : Vectra::BuildReason(Fitted);
+        Sim.WasTested(Design) ? FString(TEXT("Refit and retest after changing hardware.")) : Vectra::BuildReason(Fitted);
     Text(InHand && !ClearTray ? FString(TEXT("Right-click to cancel")) : Effect,
         1160,569,20,MutedUI,0,false,370);
     Box(1160,606,370,1,Hairline);
@@ -1147,13 +1407,11 @@ else
                 if (DriverStart<0. && !Testing && (!HandsOn || bDriverPicked) &&
                     ((Hot && (ControlClick || DriverDrop)) || (Next && BenchEnter)))
                 {
+                    const int32 Delta=I^((Packed>>(2*Corner))&3);
+                    ScrewOrder[Design]=uint8(Packed^(Delta<<(2*Slot))^(Delta<<(2*Corner)));
                     TurnDriver(false);
-                    if (DriverStart>=0.)
-                    {
-                        const int32 Delta=I^((Packed>>(2*Corner))&3);
-                        ScrewOrder[Design]=uint8(Packed^(Delta<<(2*Slot))^(Delta<<(2*Corner)));
-                        bToolHeld=false;
-                    }
+                    if (DriverStart>=0.) bToolHeld=false;
+                    else ScrewOrder[Design]=Packed;
                 }
             }
         }
@@ -1209,18 +1467,39 @@ else
             SegBar(1168,WY+78,354,8,10,Sim.Progress(),Signal);
         else
             MicroLabel(SampleSpec.PowerWatts<=75 ? TEXT("60 W  \u2022  SLOT POWER") :
-                (bRiserSeated && !bRigConnected ? TEXT("\u26A0 12VHPWR UNSEATED") : TEXT("RISER + 12VHPWR REQUIRED")),
+                (bRigConnected ? TEXT("RISER + AUX CONNECTED") :
+                    bRiserSeated ? TEXT("AUX POWER DISCONNECTED") : TEXT("RISER + AUX REQUIRED")),
                 1168,WY+76,SampleSpec.PowerWatts>75 && bRiserSeated && !bRigConnected ? WarnAmber : GlassMicro,0.f,11.f);
     }
 
     const float ActY=SumY+SumH-58.f;
     ToolBarY=ActY;
     bToolBarShowGuide=false;
+    if(!Testing && !GuestMat() && PowerPod37 && PowerPod37->IsVisible() && !bToolHeld &&
+        Over(PowerPoint37.X-43.,PowerPoint37.Y-39.,86.,78.))
+    {
+        MicroLabel(ReadyRig37() ? TEXT("POWER ON") : !Secured ? TEXT("SEAT SCREWS") :
+            bRiserSeated ? TEXT("CONNECT AUX") : TEXT("CHECK LEADS"),PowerPoint37.X,PowerPoint37.Y+44.f,
+            ReadyRig37() ? Signal : WarnAmber,.5f,12.f);
+        if(ControlClick)
+        {
+            PressedPower37=Clock;
+            if(ReadyRig37() && !SeatingLead && Sim.StartBenchmark(Revision))
+            {
+                LastTestedTuning=ActiveTuning;
+                ArmRelay37();
+                ViewTest();
+                return;
+            }
+            Cue(Vectra::UiMiss);
+            return;
+        }
+    }
     if (Testing || bRigConnected)
         Run=BenchKey(1154,ActY,382,EKeys::SpaceBar,Testing ? TEXT("View Live Test") :
-            Tested ? TEXT("Open Relay") : TEXT("Run Relay"),!Tested) || Pressed(EKeys::SpaceBar);
+            Tested ? TEXT("Open Relay") : TEXT("Open Relay to tune"),!Tested) || Pressed(EKeys::SpaceBar);
     else if (bExploded)
-        Text(TEXT("Close layers [E] to connect rig"),1158,ActY+13,16,GlassMicro,0,true,370);
+        Text(FString(TEXT("Close layers ["))+BenchBindings.BenchLabel(EKeys::E)+TEXT("] to connect rig"),1158,ActY+13,16,GlassMicro,0,true,370);
     else if (!Secured)
     {
         if (DriverStart>=0.)
@@ -1234,6 +1513,7 @@ else
             if ((DriverHot && ControlClick) || BenchEnter)
             {
                 bDriverPicked=true;
+                PickupPoint=DriverHot ? FVector2D(MX,MY) : FVector2D(1040.,449.);
                 bToolHeld=DriverHot && ControlClick && ToolDown;
                 bDragging=false;
                 Vectra::SetDriverAtRest(Office,false);
@@ -1242,7 +1522,7 @@ else
         }
         else if (HandsOn)
         {
-            const bool DriverHot=PickupBay(4,TEXT("Fasten Screw  \u2022  Drop"),TEXT("R-CLICK"));
+            const bool DriverHot=PickupBay(4,TEXT("Fasten Screw  \u2022  Drop"),CancelCaption);
             if (DriverHot && ControlClick)
             {
                 bDriverPicked=bToolHeld=false;
@@ -1263,13 +1543,14 @@ else
         if (!HandsOn) Attach=BenchKey(1154,ActY,382,EKeys::F,Action,!Tested) || Pressed(EKeys::F);
         if (Separate && Gap<.03f)
         {
-            const auto P=OnGlass(bRiserSeated ? FVector(5.74,5.78,-.89) : FVector(-5.95,-3.7,-1.47));
+            const auto P=OnGlass(bRiserSeated ? FVector(6.45,5.78,-.89) : FVector(-5.91,-3.32,-1.47));
             const bool Hot=Over(P.X-32,P.Y-32,64,64);
             for (int SX : {-1,1}) for (int SY : {-1,1})
             {
                 const float X=P.X+SX*26, Y=P.Y+SY*26;
-                StrokeBench(X,Y,X-SX*13,Y,Hot ? White : Signal,3);
-                StrokeBench(X,Y,X,Y-SY*13,Hot ? White : Signal,3);
+                const FLinearColor RetCol=Hot ? Signal : Swatch(0xDCE4EC);
+                StrokeBench(X,Y,X-SX*13,Y,RetCol,1.5f);
+                StrokeBench(X,Y,X,Y-SY*13,RetCol,1.5f);
             }
             if (HandsOn)
                 Attach=UseTool(bRiserSeated ? 6 : 5,P,bRiserSeated ? TEXT("Connect Power") : TEXT("Seat PCIe Riser"),0.f);
@@ -1278,7 +1559,7 @@ else
     }
 
     float BelowY=SumY+SumH+10.f;
-    if (Tested && !Pinned)
+    if (Tested && (!Pinned || (Runs37.Latest.Id && Runs37.Latest.Id!=Runs37.Pin.Id)))
     {
         SaveReference=BenchKey(1138,BelowY,414,EKeys::M,TEXT("Pin Comparison")) || Pressed(EKeys::M);
         BelowY+=54.f;
@@ -1300,8 +1581,8 @@ else
     }
 }
 
-GlassPanel(36,799,198,46,Signal,false,false,0.90f);
-Text(TEXT("Drag to Orbit"),135,813,16,GlassMicro,.5f,true,182);
+GlassPanel(36,799,204,46,Signal,false,false,0.90f);
+Text(TEXT("LMB Orbit  \u2022  RMB Zoom"),138,813,14.5f,GlassMicro,.5f,true,190);
 if (BenchKey(249,799,170,EKeys::R,TEXT("Reset View"))) Turn=Tilt=0.f;
 const bool Undo=!bToolHeld && Fitted>0 && !Testing && !Reflowing && DriverStart<0. &&
     (BenchKey(442,799,192,EKeys::U,(bRigConnected || bRiserSeated) ? TEXT("Unplug Rig") :
@@ -1354,9 +1635,11 @@ else if (Chosen!=INDEX_NONE && Sim.Select(Chosen,Revision))
 else if (Undo && (bRigConnected || bRiserSeated))
 {
     // Removing a lead cannot lift a fitted part, even on a cached result.
+    UnplugAt37=bReducedMotion ? -10. : Clock;
+    bUnplugPower37=bRigConnected && Sim.GetOrder().Lab.Board().PowerWatts>75;
     bRiserSeated=bRigConnected=false;
     UpdateHarness();
-    if (!bMuted) Vectra::PlayAssembly(GetWorld(),5,true);
+    if (!bMuted) Vectra::PlayAssembly(GetWorld(),5,true,0.f,&LabCenter);
 }
 else if (Undo && HasScrews)
 {
@@ -1392,6 +1675,7 @@ else if (Undo && Fitted==2 && Prep[Design]>0)
             PlacedPadOverhang[Design][LiftedPad]=false;
         }
         RecomputePadStats(Design,ChipCount);
+        SetCraftStep(Vectra::Craft::Pads,false,TEXT("Pad lifted"),OnGlass(FVector::ZeroVector));
         Prep[Design]=1;
         PadAt=-10.;
     }
@@ -1408,6 +1692,16 @@ else if (Undo && Fitted==2 && Prep[Design]>0)
                 PlacedPadOverhang[Design][PIdx]=false;
             }
             RecomputePadStats(Design,ChipCount);
+            SetCraftStep(Vectra::Craft::Pads,false,TEXT("Pad lifted"),OnGlass(FVector::ZeroVector));
+        }
+        if(Prep[Design]==1)
+        {
+            // Undo must allow a fresh thermal cycle even for an over-limit
+            // socket. The repair action can preserve successful neighbours.
+            for(int32 Slot=0;Slot<=ChipCount;++Slot) ChipReflowTempC[Design][Slot]=25.f;
+            ReflowLiveTempC=25.f;
+            bReflowScorchTriggered=bReflowHeatActive=false;
+            SetCraftStep(Vectra::Craft::Joints,false,TEXT("Reflow reset"),OnGlass(FVector::ZeroVector));
         }
         --Prep[Design];
     }
@@ -1417,23 +1711,37 @@ else if (Undo && !ScrewCount[Design] && Sim.UndoFit(Revision))
 {
     ReleasePart();
     Gap=0.f; bExploded=false; FitAt=-10.; bRiserSeated=bRigConnected=false;
-    bVrmScorched[Design]=false;
-    ResetBenchFailure();
+    if(Fitted==3 && bVrmScorched[Design])
+    {
+        bVrmScorched[Design]=false;
+        ShowToast(TEXT("Power stage serviced   /   Refit the cooler and retest"),3.f);
+    }
+    if(!bVrmScorched[Design]) ResetBenchFailure();
     if (Fitted==3)
     {
         ScrewCount[Design]=0;
-        Prep[Design]=1; // Replace thermal material after removing the cooler.
-        ClearPasteCanvas(Design);
+        Prep[Design]=PlacedPads[Design].Count()==ChipCount ? 2 : 1; // Leave undisturbed memory pads in place.
+        // The cooler takes the central film with it. Conductive residue on
+        // the collar remains in place to be swabbed after lifting it.
+        if(PasteKindMask[Design].Num()==PasteCanvasRes*PasteCanvasRes &&
+            PasteMask[Design].Num()==PasteKindMask[Design].Num())
+        {
+            for(int32 Row=0;Row<PasteCanvasRes;++Row)
+                for(int32 Col=0;Col<PasteCanvasRes;++Col)
+                {
+                    const int32 At=Row*PasteCanvasRes+Col;
+                    if(PasteKindMask[Design][At]==2 && (Row<40 || Row>215 || Col<40 || Col>215)) continue;
+                    PasteMask[Design][At]=PasteKindMask[Design][At]=0;
+                }
+            DiePaintMask[Design]=0;
+            bPasteCanvasDirty=true;
+        }
+        else ClearPasteCanvas(Design);
+        RecomputePasteStats(Design);
         bAlcoholEraser=false;
-        PadAlignSum[Design]=0.f;
-        PadAlignCount[Design]=0;
-        AssemblyDefects[Design].bThermalPasteApplied=false;
-        AssemblyDefects[Design].ThermalPasteCoverage=0.f;
-        AssemblyDefects[Design].bLiquidMetalShort=false;
-        AssemblyDefects[Design].MisalignedVramPads=0;
-        AssemblyDefects[Design].PadCoveragePct=100.f;
+        RecomputePadStats(Design,ChipCount);
     }
-    if (Fitted<=3)
+    if (Fitted<=2)
     {
         PlacedPads[Design]={};
         for (int32 PIdx=0; PIdx<8; ++PIdx) { PlacedPadOffset[Design][PIdx]=FVector2D::ZeroVector; PlacedPadYaw[Design][PIdx]=0.f; }
@@ -1450,7 +1758,7 @@ else if (!StencilNow && !Preparing && !Complete && !bPeeledFilmThisFrame && !Coo
 {
     if (Fitted==0)
     {
-        RollSiliconQuality(Design);
+        if(!bSiliconRolled[Design]) RollSiliconQuality(Design);
         ResetAssemblyDefects(Design,true);
         ResetBenchFailure();
     }
@@ -1461,7 +1769,7 @@ else if (!StencilNow && !Preparing && !Complete && !bPeeledFilmThisFrame && !Coo
 else if (Attach) ConnectRig();
 else if (Run) { ShowBenchTool(0,{}); StartTest(); return; }
 else if (Recall) { ShowBenchTool(0,{}); ViewTest(); return; }
-else if (SaveReference && Sim.Mount(Revision)) Cue(Vectra::UiPin);
+else if (SaveReference && Sim.Mount(Revision,true)) { Pin37(); Cue(Vectra::UiPin); }
 else if (ToggleLayers) { bExploded=!bExploded; bRiserSeated=bRigConnected=false; }
 const float LayerTarget=bExploded ? 1.f : 0.f;
 Gap=bReducedMotion ? LayerTarget : FMath::FInterpTo(Gap,LayerTarget,Dt,7.f);

@@ -1,25 +1,29 @@
 // The working tip of a tool is the cursor. All contact points use the same
 // board projection as the chip tray, including a turned or pitched cradle.
-bool ToolDown=PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+bool ToolDown=PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton) ||
+    (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton));
 #if !UE_BUILD_SHIPPING
 if (bTestPointer) ToolDown=bTestHeld;
 #endif
-if (!bToolHeld) bBenchKeyTool=false;
-if (bDriverPicked && DriverStart<0. && (Pressed(EKeys::RightMouseButton) || Pressed(EKeys::BackSpace)))
+if (!bToolHeld) { bBenchKeyTool=false; bPadLatched=false; }
+if (bDriverPicked && DriverStart<0. && Pressed(EKeys::BackSpace))
 {
     bDriverPicked=bToolHeld=false;
+    bPadLatched=false;
     Vectra::SetDriverAtRest(Office,true);
 }
 if (bToolHeld && !bBenchKeyTool && Pressed(EKeys::BackSpace))
 {
     bToolHeld=false;
+    bPadLatched=false;
     ToolCharge=0.f;
 }
-if (Pressed(EKeys::RightMouseButton) || (!Mouse && !bBenchKeyTool) ||
+if ((!Mouse && !bBenchKeyTool && !ToolDown) ||
     (bBenchKeyTool && (Click || !bBenchEnterDown || PlayerOwner->WasInputKeyJustReleased(ToolInput) ||
         Pressed(EKeys::BackSpace))))
 {
     bBenchKeyTool=bToolHeld=false;
+    bPadLatched=false;
     ToolCharge=0.f;
 }
 const auto BeginStroke=[&](bool PointerStart)
@@ -27,6 +31,8 @@ const auto BeginStroke=[&](bool PointerStart)
     if (!PointerStart && !BenchEnter) return;
     bBenchKeyTool=BenchEnter;
     bToolHeld=true;
+    bPadLatched=false;
+    PadPickOrigin=FVector2D(MX,MY);
     ToolCharge=0.f;
     bDragging=false;
 };
@@ -52,10 +58,12 @@ const auto PickupBay=[&](int32 Kind,const FString& Label,const FString& Shortcut
         }
     }
     const float BX=1154.f, BY=ToolBarY, BW=382.f, BH=44.f;
-    Round(BX-1.f,BY-1.f,BW+2.f,BH+2.f,7.f,Hot ? Signal.CopyWithNewOpacity(0.75f) : GlassSpec.CopyWithNewOpacity(0.65f));
-    Round(BX,BY,BW,BH,6.f,Hot ? BenchHover : GlassWell);
-    Box(BX+6.f,BY,BW-12.f,1.f,Hot ? Signal.CopyWithNewOpacity(0.8f) : GlassSpec.CopyWithNewOpacity(0.55f));
-    const float KW=KeyPill(Shortcut,BX+10.f,BY+10.f,24.f,false,Hot);
+    const bool CardHot=!Picked && Over(BX,BY,BW,BH);
+    const bool AnyHot=Hot || CardHot;
+    Round(BX-1.f,BY-1.f,BW+2.f,BH+2.f,7.f,AnyHot ? Signal.CopyWithNewOpacity(0.75f) : GlassSpec.CopyWithNewOpacity(0.65f));
+    Round(BX,BY,BW,BH,6.f,AnyHot ? BenchHover : GlassWell);
+    Box(BX+6.f,BY,BW-12.f,1.f,AnyHot ? Signal.CopyWithNewOpacity(0.8f) : GlassSpec.CopyWithNewOpacity(0.55f));
+    const float KW=KeyPill(Shortcut,BX+10.f,BY+10.f,24.f,false,AnyHot);
     const float GuideReserve=bToolBarShowGuide ? 106.f : 12.f;
     Text(Label,BX+18.f+KW,BY+12.f,17.f,ReadoutWhite,0.f,true,BW-KW-24.f-GuideReserve);
     if (bToolBarShowGuide)
@@ -65,7 +73,7 @@ const auto PickupBay=[&](int32 Kind,const FString& Label,const FString& Shortcut
         Text(TEXT("Guide"),BX+BW-86.f+GW,BY+12.f,16.f,GlassMicro,0.f,true,54.f);
     }
     PickupKind=Kind;
-    return Hot;
+    return AnyHot;
 };
 int32 PadTarget=INDEX_NONE;
 const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Duration)
@@ -81,14 +89,33 @@ const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Durat
         if (bBenchKeyTool) PadTarget=Run.Next(ChipCount);
         else if (bToolHeld)
         {
-            for (int32 I=0; I<ChipCount; ++I)
+            const FVector LocalRay=Inspection.InverseTransformVector(ViewRay(FVector2D(MX,MY)));
+            if (LocalRay.Z<-.001 && LocalEye.Z>-1.31)
             {
-                if (Run.Has(I)) continue;
-                const FVector Contact=MemoryPad(I)+FVector(0.,0.,-1.37);
-                if (!OnContact(FVector2D(MX,MY),Contact,1,I)) continue;
-                PadTarget=I;
-                Point=OnGlass(Contact);
-                break;
+                const FVector Hit=LocalEye+LocalRay*((-1.31-LocalEye.Z)/LocalRay.Z);
+                double BestDist=1.e9;
+                for (int32 I=0; I<ChipCount; ++I)
+                {
+                    // Include occupied sockets in the nearest-site decision.
+                    // A drop between two modules must never jump to the empty one.
+                    const FVector PadPos=MemoryPad(I);
+                    const double DX=Hit.X-PadPos.X;
+                    const double DY=Hit.Y-PadPos.Y;
+                    const double ShortAxis=I<4 ? DX : DY;
+                    const double LongAxis=I<4 ? DY : DX;
+                    // Allow free off-center/crooked drops within a generous window around each VRAM bank.
+                    if (FMath::Abs(ShortAxis)<=1.35 && FMath::Abs(LongAxis)<=1.55)
+                    {
+                        const double D2=DX*DX+DY*DY;
+                        if (FMath::Abs(D2-BestDist)<.26) PadTarget=INDEX_NONE;
+                        else if (D2<BestDist)
+                        {
+                            BestDist=D2;
+                            PadTarget=Run.Has(I) ? INDEX_NONE : I;
+                            Point=OnGlass(PadPos+FVector(0.,0.,-1.31));
+                        }
+                    }
+                }
             }
         }
     }
@@ -110,6 +137,42 @@ const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Durat
         Box(Point.X-41,Point.Y+37,82,6,Graphite);
         Box(Point.X-40,Point.Y+38,80*FMath::Min(1.f,ToolCharge),4,StudioLime);
     }
+    if (Kind==2 && !bBenchKeyTool)
+    {
+        // Support BOTH click-to-pick + click-to-place AND hold-to-drag for thermal pads!
+        if (!bPadLatched)
+        {
+            if (ToolDown)
+            {
+                PickupPoint=FVector2D(MX,MY);
+                return false;
+            }
+            // Mouse released: if cursor barely moved from pickup point, latch the pad in tweezers
+            // so a quick click on a placed pad or dock does NOT immediately re-drop it!
+            if ((FVector2D(MX,MY)-PadPickOrigin).Size()<=14.)
+            {
+                bPadLatched=true;
+                PickupPoint=FVector2D(MX,MY);
+                return false;
+            }
+            // Otherwise the player dragged & released: drop right at the release cursor offset!
+        }
+        else
+        {
+            // Latched in tweezers: keep following cursor until the player clicks LMB to place!
+            if (!Click)
+            {
+                PickupPoint=FVector2D(MX,MY);
+                return false;
+            }
+        }
+        const bool CompleteStroke=OverContact;
+        if (CompleteStroke) PickupKind=0;
+        bToolHeld=false;
+        bPadLatched=false;
+        ToolCharge=0.f;
+        return CompleteStroke;
+    }
     if (ToolCharge<1.f && (bBenchKeyTool ? Duration>0.f : ToolDown))
     {
         PickupPoint=bBenchKeyTool ? Point : FVector2D(MX,MY);
@@ -118,6 +181,7 @@ const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Durat
     const bool CompleteStroke=OverContact && (Duration==0.f || ToolCharge>=1.f);
     if (CompleteStroke) PickupKind=0;
     bToolHeld=false;
+    bPadLatched=false;
     ToolCharge=0.f;
     return CompleteStroke;
 };
@@ -134,44 +198,34 @@ if (StencilNow)
         if (!ToolDown) { bToolHeld=false; }
         else if (OverBoard) ToolCharge=FMath::Min(1.f,ToolCharge+FMath::Min(Dt,.08f)/.95f);
     }
-    // Deposit clean metallic silver solder-paste micro-dots onto GPU & VRAM BGA pad arrays.
-    const int32 TotalArrays=1+ChipTotal;
-    const float ProgressArrays=ToolCharge*float(TotalArrays);
-    for (int I=-1; I<ChipTotal; ++I)
-    {
-        const int32 ArrIdx=I+1;
-        const float ArrFrac=FMath::Clamp(ProgressArrays-float(ArrIdx),0.f,1.f);
-        const auto Solder=OnGlass((I<0?FVector::ZeroVector:MemoryPad(I))+FVector(0.,0.,-1.67));
-        const int W=I<0 ? 6 : 2;
-        const int TotalRows=2*W+1;
-        for(int J=-W;J<=W;J++)
-            for(int K=-W;K<=W;K++)
-            {
-                const float RowT=float(J+W)/float(FMath::Max(1,TotalRows-1));
-                const bool Deposited=ArrFrac>0.f && RowT<=ArrFrac;
-                const FLinearColor DotCol=Deposited ? Swatch(0xDCE8EE) : BenchDim.CopyWithNewOpacity(.55f);
-                Round(Solder.X+J*8-1.8f,Solder.Y+K*8-1.8f,3.6f,3.6f,1.8f,DotCol);
-            }
-    }
-    // Precision solder-paste syringe nozzle tip following cursor (or current BGA array when holding Enter).
-    const int32 CurArr=FMath::Clamp(FMath::FloorToInt(ProgressArrays),0,TotalArrays-1);
-    const auto AutoTip=OnGlass((CurArr==0 ? FVector::ZeroVector : MemoryPad(CurArr-1))+FVector(0.,0.,-1.67));
-    const FVector2D Tip=(bToolHeld && !bBenchKeyTool && Mouse) ? FVector2D(MX,MY) : AutoTip;
-    // Sleek angled metallic syringe nozzle + calibrated barrel (replaces old full-board sliding paddle).
-    DrawLine(Left+Tip.X*Scale,Top+Tip.Y*Scale,Left+(Tip.X+14.f)*Scale,Top+(Tip.Y-26.f)*Scale,Swatch(0xDCE4E7),3.0f*Scale);
-    DrawLine(Left+(Tip.X+14.f)*Scale,Top+(Tip.Y-26.f)*Scale,Left+(Tip.X+42.f)*Scale,Top+(Tip.Y-76.f)*Scale,bToolHeld ? Signal : Swatch(0x283236),11.0f*Scale);
-    DrawLine(Left+(Tip.X+22.f)*Scale,Top+(Tip.Y-40.f)*Scale,Left+(Tip.X+30.f)*Scale,Top+(Tip.Y-54.f)*Scale,Signal,11.5f*Scale);
-    Round(Tip.X-3.f,Tip.Y-3.f,6.f,6.f,3.f,bToolHeld ? White : Signal);
+    // Each pass covers one fifth of the GPU or one VRAM footprint. The
+    // physical silver rows share these progress intervals in BenchStencil.
+    const double Pass=double(ToolCharge)*(5.+ChipTotal);
+    const int32 Current=FMath::Clamp(FMath::FloorToInt(Pass),0,4+ChipTotal);
+    const double T=Pass-Current;
+    const int32 Bank=Current-5;
+    const double Across=(Current%2 ? 1.-T : T)*2.-1.;
+    const FVector Nozzle=Bank<0 ? FVector((Current-2)*1.04,Across*2.466,.19) :
+        MemoryPad(Bank)+FVector(Bank<4 ? 0. : Across*.849,Bank<4 ? Across*.849 : 0.,.19);
+    PickupKind=3;
+    PickupPoint=(bToolHeld && !bBenchKeyTool && Mouse) ? FVector2D(MX,MY) :
+        OnGlass((bReducedMotion ? FVector(0.,0.,.19) : Nozzle)+FVector(0.,0.,-1.9));
+    SyringePlungerPress=bToolHeld ? ToolCharge : 0.f;
 
-    // Compact NVIDIA-styled solder paste instruction pill.
-    Box(X-56,Y-74,376,44,Hairline);
-    Box(X-55,Y-73,374,42,SurfaceUI);
-    Box(X-55,Y-73,374*ToolCharge,2,Signal);
-    Text(TEXT("Hold LMB / ")+ToolCaption+TEXT(" to dispense BGA solder dots"),X+132,Y-61,17,White,.5f,true,356);
+    // Clean obsidian-glass BGA solder prompt card with integrated progress bar & percentage.
+    const float CardX=X-58.f, CardY=Y-88.f, CardW=382.f, CardH=56.f;
+    Round(CardX-1.f,CardY-1.f,CardW+2.f,CardH+2.f,6.f,Swatch(0x2D353F));
+    Round(CardX,CardY,CardW,CardH,5.f,Swatch(0x0E1115).CopyWithNewOpacity(0.94f));
+    Text(TEXT("Hold LMB / ")+ToolCaption+TEXT(" to dispense BGA solder dots"),CardX+14.f,CardY+10.f,15.5f,White,0.f,true,302.f);
+    Readout(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(ToolCharge*100.f)),CardX+CardW-14.f,CardY+11.f,14.5f,Signal,1.f);
+    Round(CardX+14.f,CardY+37.f,CardW-28.f,7.f,3.5f,GlassBase);
+    if (ToolCharge>0.01f)
+        Round(CardX+14.f,CardY+37.f,(CardW-28.f)*FMath::Clamp(ToolCharge,0.f,1.f),7.f,3.5f,Signal);
     if (ToolCharge>=.985f)
     {
         if(!RequestMat(EMatOp::Stencil)) bStenciled[Design]=true;
         bToolHeld=false;
+        SyringePlungerPress=0.f;
         ToolCharge=0.f;
         Cue(Vectra::UiConfirm);
     }

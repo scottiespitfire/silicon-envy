@@ -15,6 +15,7 @@ namespace VectraUI
     UTexture2D* StudioLogo(bool Icon);
 
     // Mipmapped studio product renders (null if absent; callers fall back cleanly).
+    UTexture2D* CustomerSnapshot(int32 Index);
     UTexture2D* StudioPartArt(int32 PartId);
     UTexture2D* StudioPantryArt(int32 GoodId);
 }

@@ -13,7 +13,7 @@ namespace Vectra
             if(!Gear.Valid() || P.Bay>1 || P.HasBayPose>1 || P.Positioned>1) return false;
             // Mirror the apartment finish and rail encodings. Switches are live.
             const auto RugStep=(P.Bits>>20)&7u;
-            if((P.Bits&Switches) || (P.Bits>>29) || RugStep==7u || (P.Layout&3)==3 ||
+            if((P.Bits&Switches) || (P.Bits&(1u<<29)) || RugStep==7u || (P.Layout&3)==3 ||
                 (P.Layout&12)==12 || ((P.Layout&16) && RugStep==2u)) return false;
             for(int I : {5,7,9,12,14,16,18})
                 if(((P.Bits>>I)&3u)==3u) return false;

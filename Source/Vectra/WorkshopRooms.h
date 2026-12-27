@@ -25,6 +25,7 @@ namespace Vectra
     void UpdateDeskLead(AActor* Office,const FTransform& DeskPose,bool IsCustom);
     // 0 closes the panel, 1 fully opens it. The controller owns timing and collision.
     void SetPatioDoor(AActor* Rig, float Fraction);
+    void UseToolDocks(AActor* Rig, bool Active);
     void SetDriverAtRest(AActor* Rig, bool AtRest);
     void SetLabWindow(AActor* Rig, float Fraction);
 }

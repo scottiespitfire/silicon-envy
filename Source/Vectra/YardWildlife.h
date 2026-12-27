@@ -132,9 +132,11 @@ namespace Vectra::Yard
             const double Open=FMath::SmoothStep(.003,.23,Flight);
             FVector Foot=FMath::Lerp(Bough,Rail,U);
             Foot+=FVector(44.*Flight,12.*Hop,104.*Flight+490.5*HopTime*HopTime*Hop*(1.-Hop));
-            const double Turn=FMath::SmoothStep(7.1,7.46,T);
-            const double PerchedYaw=53.+52.*FMath::SmoothStep(4.46,4.81,T)+90.*Turn
-                +89.*FMath::SmoothStep(14.45,14.75,T)+129.*FMath::SmoothStep(20.34,20.72,T);
+            // The rail runs along Y. Face each hop and walk the feet around
+            // between them, finishing before the second launch crouch.
+            const double Steps=FMath::Clamp((T-13.35)/.14,0.,8.);
+            const double PerchedYaw=53.+37.*FMath::SmoothStep(4.46,4.81,T)+22.5*Steps
+                +143.*FMath::SmoothStep(20.34,20.72,T);
             // Follow the tangent of the flight arc in both directions. Blend
             // into a level landing as the feet unfold over the perch.
             const double Direction=T<18.3 ? 1. : -1.;
@@ -171,10 +173,23 @@ namespace Vectra::Yard
             {
                 // Three splayed toes and a rear hallux. With the ankle at .14 cm
                 // each toe meets the flat rail at Z=98. Fold the whole foot in flight.
-                const FVector Ankle(.65+.16*Side-Open*2.67,Side*1.48,.14+Open*2.52+Bend+.8*Spring);
+                FVector Ankle(.65+.16*Side-Open*2.67,Side*1.48,.14+Open*2.52+Bend+.8*Spring);
+                double ToeYaw=Side*7.;
+                if(Steps>0. && Steps<8.)
+                {
+                    // Each foot advances 45 degrees on its own beat. Counter
+                    // the body's yaw so the other foot grips a fixed spot.
+                    const double BeatIndex=(Steps-(Side<0. ? 1. : 0.))*.5;
+                    const double Planted=FMath::FloorToDouble(BeatIndex);
+                    const double Transfer=FMath::SmoothStep(0.,.5,BeatIndex-Planted);
+                    const double Offset=45.*(Planted+Transfer)-22.5*Steps;
+                    Ankle=FRotator(0.,Offset,0.).RotateVector(Ankle);
+                    Ankle.Z+=.84*4.*Transfer*(1.-Transfer);
+                    ToeYaw+=Offset;
+                }
                 const FVector Knee(-.41,Side*1.69,3.31);
                 Dark.Piece(Body,(Knee+Ankle)*.5,{(Knee-Ankle).Size()+.23,.36,.36},(Knee-Ankle).Rotation());
-                const FTransform Toes=FTransform(FRotator(-14.*Open,Side*7.,0.),Ankle)*Body;
+                const FTransform Toes=FTransform(FRotator(-14.*Open,ToeYaw,0.),Ankle)*Body;
                 Dark.Piece(Toes,{1.07,0.,0.},{2.54,.32,.30});
                 Dark.Piece(Toes,{.78,Side*.42,-.012},{2.08,.28,.28},{0.,Side*28.,0.});
                 Dark.Piece(Toes,{.69,-Side*.35,-.012},{1.88,.28,.28},{0.,-Side*27.,0.});

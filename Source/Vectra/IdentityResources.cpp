@@ -21,6 +21,8 @@ namespace VectraUI::Identity
         TStrongObjectPtr<UTexture2D> Logos[2];
         TStrongObjectPtr<UTexture2D> PartArt[5];
         TStrongObjectPtr<UTexture2D> PantryArt[5];
+        TStrongObjectPtr<UTexture2D> Installations[3];
+        bool bTriedInstall[3]{};
         bool bTriedFamily = false;
         bool bTriedLogo[2]{};
         bool bTriedPart[5]{};
@@ -47,6 +49,7 @@ namespace VectraUI::Identity
             for (auto& Logo : Logos) Logo.Reset();
             for (auto& T : PartArt) T.Reset();
             for (auto& T : PantryArt) T.Reset();
+            for(auto& T:Installations) T.Reset();
         }
 
         void LoadFamily()
@@ -249,6 +252,12 @@ namespace VectraUI::Identity
             return LoadCardArt(PartArt[Id], bTriedPart[Id], TEXT("Identity/Parts"), Files[Id]);
         }
 
+        UTexture2D* Install(int32 Id)
+        {
+            static const TCHAR* const Files[]={TEXT("user0.png"),TEXT("user1.png"),TEXT("user2.png")};
+            if(Id<0 || Id>=3) return nullptr;
+            return LoadCardArt(Installations[Id],bTriedInstall[Id],TEXT("Identity/Customers"),Files[Id]);
+        }
         UTexture2D* GetPantryArt(int32 Id)
         {
             static const TCHAR* Files[5] = {
@@ -302,4 +311,10 @@ UTexture2D* VectraUI::StudioPantryArt(int32 GoodId)
 {
     if (!IsInGameThread() || !GEngine || IsEngineExitRequested()) return nullptr;
     return Identity::Resources().GetPantryArt(GoodId);
+}
+
+UTexture2D* VectraUI::CustomerSnapshot(int32 Index)
+{
+    if(!IsInGameThread() || !GEngine || IsEngineExitRequested()) return nullptr;
+    return Identity::Resources().Install(Index);
 }

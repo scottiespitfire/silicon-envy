@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BenchmarkTelemetry.h"
+#include "Foundry.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -28,8 +29,15 @@ namespace Vectra
         LiquidMetalShort = 3 // Conductive liquid-metal spill shorted SMD components
     };
 
+    // Diagnostic channels are independent of the existing shutdown codes.
+    enum class EBenchSymptom : uint8_t
+    {
+        None, ProcessorContact, MemoryContact, MemoryHeat, CoolerContact, Spill, ClockLimit, CoreHeat
+    };
+
     struct FBenchTuningConfig
     {
+        FEdition Product{};
         float SiliconQualityMin = 0.88f;
         float SiliconQualityMax = 1.14f;
         float ThrottleStartTempC = 88.f;
@@ -53,10 +61,14 @@ namespace Vectra
         uint8_t MisalignedVramPads = 0;   // Overhanging pads reducing heatsink contact pressure
         uint8_t TotalVramChips = 0;       // Total populated VRAM packages
         float PeakReflowTempC = 225.f;    // Peak solder reflow temperature reached
+        float AppliedMetalFraction = -1.f;
+        uint16_t ColdMask = 0; // Bit 0 processor, bits 1..8 memory. Zero retains the legacy aggregate.
+
+        bool operator==(const FAssemblyDefects&) const = default;
 
         bool HasAnyDefect() const
         {
-            return bColdSolderJoint || bBoardScorch || !bCoolerFilmRemoved ||
+            return ColdMask || bColdSolderJoint || bBoardScorch || !bCoolerFilmRemoved ||
                    !bThermalPasteApplied || ThermalPasteCoverage < 0.80f ||
                    MissingVramPads > 0 || MisalignedVramPads > 0 || PadCoveragePct < 80.f ||
                    bLiquidMetalShort;
@@ -121,6 +133,7 @@ namespace Vectra
         bool PowerUnstable = false;
         bool ClockUnstable = false;
         EBenchFailReason FailReason = EBenchFailReason::None;
+        EBenchSymptom Symptom = EBenchSymptom::None;
         bool operator==(const FTunedMetrics&) const = default;
     };
 
@@ -133,10 +146,10 @@ namespace Vectra
 
     inline int32_t RequiredScoreFor(const FBoardSpec& Board)
     {
-        if (Board.MemoryGB <= 4)  return 8000;
-        if (Board.MemoryGB <= 8)  return 11000;
-        if (Board.MemoryGB <= 16) return 18000;
-        if (Board.MemoryGB <= 24) return 20000;
+        if (Board.Score <= 8400)  return 8000;
+        if (Board.Score <= 11200)  return 11000;
+        if (Board.Score <= 18450) return 18000;
+        if (Board.Score <= 20160) return 20000;
         return 21000;
     }
 
@@ -155,14 +168,23 @@ namespace Vectra
         FTunedBenchResult Out;
         Out.Reading = R;
         const float ScorchPenalty = Defects.bBoardScorch ? 0.08f : 0.f;
-        const float SQ = std::clamp(SiliconQuality - ScorchPenalty, 0.72f, 1.25f);
+        const auto& Build=Cfg.Product;
+        // A qualified chip meets its advertised grade at factory settings.
+        // The lottery primarily changes leakage and headroom. Apply the grade
+        // floor before player tuning, thermal throttling and assembly faults.
+        const float SQ = std::clamp(SiliconQuality - ScorchPenalty + Build.GainPct()*.01f, 0.72f, 1.25f);
+        const int32_t Target = RequiredScoreFor(Board);
+        const float Qualified = float(Target) / float(std::max(1, Board.Score));
+        const float Throughput = std::max(Qualified, 1.f + .20f*(SiliconQuality-1.f) + Build.GainPct()*.01f) - ScorchPenalty;
         const float PL = float(Tuning.PowerLimitPct) / 100.f;
-        const float MaxStableCore = 75.f + (SQ - 0.88f) * 650.f + (PL - 1.0f) * 180.f;
-        const float MaxStableMem = 150.f + (SQ - 0.88f) * 1350.f + (PL - 1.0f) * 200.f;
+        const float MaxStableCore = std::max(0.f,75.f + float(Build.Headroom()) + (SQ - 0.88f) * 650.f + (PL - 1.0f) * 180.f);
+        const float MaxStableMem = std::max(0.f,150.f + ((Build.Tech&512)?65.f:0.f) + float(FEdition::Delta(Build.Ram,-35,65)) + (SQ - 0.88f) * 1350.f + (PL - 1.0f) * 200.f);
         const float BaseNoise = 22.f + 32.f * std::log10(std::max(1.f, R.FanRPM / 550.f));
-        const int32_t EffectiveVram = Defects.bColdSolderJoint
-            ? std::max(Board.PackageGB, Board.MemoryGB - Board.PackageGB)
-            : Board.MemoryGB;
+        const bool ProcessorOpen = (Defects.ColdMask & 1u) != 0;
+        int MissingBanks = Defects.ColdMask == 0 && Defects.bColdSolderJoint ? 1 : 0;
+        for (int Slot=1; Slot<=std::min(8,Board.ChipsRequired()); ++Slot)
+            if (Defects.ColdMask & (1u<<Slot)) ++MissingBanks;
+        const int32_t EffectiveVram = std::max(0,Board.MemoryGB - MissingBanks * Board.PackageGB);
 
         Out.Metrics.SiliconQuality = SQ;
         Out.Metrics.MaxStableCoreMHz = MaxStableCore;
@@ -170,7 +192,10 @@ namespace Vectra
         Out.Metrics.EffectiveVramGB = EffectiveVram;
         Out.Metrics.VramTempC = R.Celsius + 6.f;
 
-        if (Tuning.IsStock() && std::abs(SiliconQuality - 1.f) < 1e-4f && !Defects.HasAnyDefect())
+        if (!(Build.Tech&64) && Build.GainPct()==0 && Build.WattsPct()==0 && Build.CoolingC()==0 && !Build.Interface && !Build.Headroom() &&
+            !Defects.bUseLiquidMetal && Defects.AppliedMetalFraction<=0.f && Tuning.IsStock() && std::abs(SiliconQuality - 1.f) < 1e-4f &&
+            !Defects.HasAnyDefect() && Defects.ThermalPasteCoverage>=1.f && Defects.PadCoveragePct>=100.f &&
+            R.Celsius<Cfg.ThrottleStartTempC && R.Celsius<Cfg.CrashTempC && R.Celsius<Cfg.ScorchedVrmTempC)
         {
             Out.Metrics.NoiseDBA = BaseNoise;
             Out.Metrics.EfficiencyFPSW = (R.Watts > 1.f) ? (R.FPS / R.Watts) : 0.f;
@@ -194,11 +219,15 @@ namespace Vectra
         const float PowerThrottle = (PL < 1.f) ? (1.f - 0.50f * (1.f - PL)) : (1.f + 0.16f * (PL - 1.f));
         const float PowerDrawFactor = std::clamp(PL, 0.75f, 1.25f) *
             (1.f + 0.55f * std::max(0.f, CoreDelta) + 0.25f * std::max(0.f, MemDelta));
-        const float Watts = std::max(22.f, 22.f + (R.Watts - 22.f) * PowerDrawFactor * LeakageFactor);
+        const float Demand = std::max(22.f, 22.f + (R.Watts - 22.f) * PowerDrawFactor * LeakageFactor * (1.f+Build.WattsPct()*.01f));
+        // A slot-only board has no auxiliary supply to draw from.
+        const float Watts = Board.PowerWatts<=75 ? std::min(Demand,75.f) : Demand;
 
+        const float Metal=Defects.AppliedMetalFraction<0.f ? (Defects.bUseLiquidMetal?1.f:0.f) :
+            std::clamp(Defects.AppliedMetalFraction,0.f,1.f);
         const float PasteDeltaC = !Defects.bThermalPasteApplied ? 0.f :
-            Defects.bUseLiquidMetal ? (-8.5f * std::clamp(Defects.ThermalPasteCoverage, 0.f, 1.f)) :
-            (Tuning.Cooling == 1 ? -5.5f : 0.f);
+            -std::clamp(Defects.ThermalPasteCoverage,0.f,1.f)*
+            (8.5f*Metal+((Build.Interface==1 || Tuning.Cooling==1)?5.5f:0.f)*(1.f-Metal));
         const float FanMult = (Tuning.FanCurveSteps <= -2) ? 0.72f :
                               (Tuning.FanCurveSteps >= 3)  ? 1.38f :
                               std::clamp(1.f + 0.12f * float(Tuning.FanCurveSteps), 0.68f, 1.45f);
@@ -222,18 +251,17 @@ namespace Vectra
 
         const float Celsius = std::clamp(
             34.f + (BaseRise * (0.55f + 0.45f * HeatLoad) + OcHeatC) / std::max(0.55f, FanThermalDiv)
-                + PasteDeltaC + FilmPenaltyC + PastePenaltyC + OverhangPenaltyC + ScorchHeatC,
+                + (float(Build.CoolingC()) + PasteDeltaC) * FastLoadRamp + FilmPenaltyC + PastePenaltyC + OverhangPenaltyC + ScorchHeatC,
             30.f, 114.f);
 
-        // Missing or under-covered VRAM thermal pads spike VRAM temperature under load.
-        const float MissingPadRatio = (Defects.TotalVramChips > 0)
-            ? std::clamp(float(Defects.MissingVramPads) / float(Defects.TotalVramChips), 0.f, 1.f)
-            : (Defects.MissingVramPads > 0 ? 1.f : 0.f);
+        // Report the hottest memory package. Adding healthy banks does not
+        // cool the one left without a pad.
+        const float MissingPadRatio = Defects.MissingVramPads > 0 ? 1.f : 0.f;
         const float UnderCoverRatio = std::clamp((100.f - Defects.PadCoveragePct) / 100.f, 0.f, 1.f);
         const float VramDefectRatio = std::max(MissingPadRatio, UnderCoverRatio);
         const float VramRamp = std::clamp(Progress / 0.42f, 0.f, 1.f);
         const float VramTempC = std::clamp(
-            Celsius + 6.f + VramDefectRatio * 36.f * VramRamp + std::max(0.f, MemMHz) * 0.016f * VramRamp,
+            Celsius + 6.f + VramDefectRatio * 42.f * VramRamp + std::max(0.f, MemMHz) * 0.016f * VramRamp,
             34.f, 122.f);
         const bool VramOverheat = VramTempC >= 100.f;
 
@@ -245,13 +273,13 @@ namespace Vectra
         const float VramThrottleDrop = VramOverheat ? std::clamp((VramTempC - 100.f) * 0.015f, 0.04f, 0.18f) : 0.f;
         const float ThermalDrop = (Celsius >= Cfg.ThrottleStartTempC ? (0.04f + 0.14f * ThrottleSeverity) : 0.f) + VramThrottleDrop;
 
-        const float ClockMHz = std::max(200.f, (R.ClockMHz + CoreMHz) * PowerThrottle * (1.f - std::min(0.45f, ThermalDrop)));
+        const float ClockMHz = std::max(200.f, (R.ClockMHz + CoreMHz) * PowerThrottle * (Watts/Demand) * (1.f - std::min(0.45f, ThermalDrop)));
         const float ClockRatio = (R.ClockMHz > 1.f) ? (ClockMHz / R.ClockMHz) : 1.f;
         const float MemBoost = 1.f + 0.10f * (MemMHz / 500.f);
-        const float ColdSolderPenalty = Defects.bColdSolderJoint ? 0.86f : 1.f;
-        const float FPS = std::max(1.f, R.FPS * SQ * ClockRatio * MemBoost * ColdSolderPenalty);
+        const float ColdSolderPenalty = MissingBanks ? 0.86f : 1.f;
+        const float FPS = std::max(0.f, R.FPS * Throughput * ClockRatio * MemBoost * ColdSolderPenalty);
         const float ThermalFanDriver = std::max(Celsius, VramTempC - 10.f);
-        const float FanRPM = std::clamp(R.FanRPM * FanMult * (1.f + 0.24f * std::max(0.f, (ThermalFanDriver - 60.f) / 22.f)), 600.f, 3600.f);
+        const float FanRPM = std::clamp(R.FanRPM * ((Build.Tech&64)?.92f:1.f) * (1.f+.01f*float(FEdition::Delta(Build.Cooler,14,-12))) * FanMult * (1.f + 0.24f * std::max(0.f, (ThermalFanDriver - 60.f) / 22.f)), 600.f, 3600.f);
         const float NoiseDBA = 22.f + 32.f * std::log10(std::max(1.f, FanRPM / 550.f));
 
         const float CoreOvershoot = std::max(0.f, (CoreMHz - MaxStableCore) / 50.f);
@@ -264,43 +292,64 @@ namespace Vectra
         const float TempArtifact = (Celsius > Cfg.ArtifactTempC) ?
             std::clamp((Celsius - Cfg.ArtifactTempC) / std::max(1.f, Cfg.CrashTempC - Cfg.ArtifactTempC), 0.f, 1.f) : 0.f;
         const float VramArtifact = (VramTempC > 100.f) ? std::clamp((VramTempC - 100.f) / 10.f, 0.f, 1.f) : 0.f;
-        const float ColdSolderArtifact = (Defects.bColdSolderJoint && Progress > 0.15f) ? 0.62f : 0.f;
+        const float ColdSolderArtifact = (MissingBanks && Progress > 0.15f) ? 0.62f : 0.f;
         const float CoreNear = std::clamp((CoreMHz - (MaxStableCore - 25.f)) / 50.f, 0.f, 1.f);
         const float MemNear = std::clamp((MemMHz - (MaxStableMem - 50.f)) / 100.f, 0.f, 1.f);
         const float ClockArtifact = std::clamp(std::max(CoreNear, MemNear), 0.f, 1.f);
         const float ArtifactLevel = std::clamp(std::max(std::max(TempArtifact, VramArtifact), std::max(ClockArtifact, ColdSolderArtifact)), 0.f, 1.f);
 
         EBenchFailReason FailReason = EBenchFailReason::None;
+        const bool PoorContact = !Defects.bCoolerFilmRemoved || !Defects.bThermalPasteApplied ||
+                                 Defects.ThermalPasteCoverage < .80f || Defects.MisalignedVramPads;
+        EBenchSymptom Symptom = EBenchSymptom::None;
         float CrashProgress = 1.1f;
         if (Defects.bLiquidMetalShort)
         {
+            Symptom = EBenchSymptom::Spill;
             FailReason = EBenchFailReason::LiquidMetalShort;
             CrashProgress = 0.06f; // Immediate electrical short on power-on
         }
+        else if (ProcessorOpen)
+        {
+            Symptom = EBenchSymptom::ProcessorContact;
+            FailReason = EBenchFailReason::DriverTimeout;
+            CrashProgress = 0.08f;
+        }
         else if (Celsius > Cfg.ScorchedVrmTempC)
         {
+            Symptom = PoorContact ? EBenchSymptom::CoolerContact : EBenchSymptom::CoreHeat;
             FailReason = EBenchFailReason::ScorchedVRM;
             CrashProgress = std::clamp(Progress, 0.10f, 1.f);
         }
         else if (Celsius > Cfg.CrashTempC || VramTempC > 108.f)
         {
+            Symptom = Celsius <= Cfg.CrashTempC ? EBenchSymptom::MemoryHeat :
+                      PoorContact ? EBenchSymptom::CoolerContact : EBenchSymptom::CoreHeat;
             FailReason = EBenchFailReason::DriverTimeout;
             CrashProgress = std::clamp(Progress, 0.15f, 1.f);
         }
         else if (ClockUnstable)
         {
+            Symptom = EBenchSymptom::ClockLimit;
             FailReason = EBenchFailReason::DriverTimeout;
             CrashProgress = std::clamp(0.88f - 0.30f * ClockOvershoot, 0.28f, 0.92f);
         }
-        else if (Defects.bColdSolderJoint)
+        else if (MissingBanks)
         {
+            Symptom = EBenchSymptom::MemoryContact;
             FailReason = EBenchFailReason::DriverTimeout;
-            CrashProgress = 0.64f; // Intermittent drop during City fly-through load
+            CrashProgress = EffectiveVram ? 0.64f : 0.12f;
         }
+        else if (ThermalThrottle)
+            Symptom = Celsius < Cfg.ThrottleStartTempC ? EBenchSymptom::MemoryHeat :
+                      PoorContact ? EBenchSymptom::CoolerContact : EBenchSymptom::CoreHeat;
 
         const bool PowerUnstable = ClockUnstable || FailReason != EBenchFailReason::None;
         const float ScoreScale = std::clamp(ClockRatio * MemBoost * ColdSolderPenalty, 0.55f, 1.35f);
-        const int32_t TunedScore = int32_t(std::lround(float(Board.Score) * SQ * ScoreScale));
+        // Company approval consumes the score directly. A fault on the final
+        // sample must never become shippable if the frame missed the abort.
+        const int32_t RawScore = int32_t(std::lround(float(Board.Score) * Throughput * ScoreScale));
+        const int32_t TunedScore = PowerUnstable ? std::min(RawScore,Target-1) : RawScore;
         const float EffectiveVRAMUsage = std::min(R.VRAMGB, float(EffectiveVram));
 
         Out.Reading = {Watts, Celsius, ClockMHz, R.Usage, FanRPM, FPS, EffectiveVRAMUsage};
@@ -315,8 +364,16 @@ namespace Vectra
         Out.Metrics.PowerUnstable = PowerUnstable;
         Out.Metrics.ClockUnstable = ClockUnstable;
         Out.Metrics.FailReason = FailReason;
+        Out.Metrics.Symptom = Symptom;
+        if (ProcessorOpen || !EffectiveVram || Defects.bLiquidMetalShort)
+        {
+            // A card that never initialized cannot draw a frame or produce a score.
+            Out.Reading.FPS = Out.Reading.ClockMHz = Out.Reading.Usage = Out.Reading.VRAMGB = 0.f;
+            Out.Metrics.TunedScore = 0;
+            Out.Metrics.EfficiencyFPSW = 0.f;
+        }
         Out.PassedSpec = (FailReason == EBenchFailReason::None) && !PowerUnstable &&
-                         !Defects.bColdSolderJoint && !Defects.bLiquidMetalShort &&
+                         !ProcessorOpen && !MissingBanks && !Defects.bLiquidMetalShort &&
                          (TunedScore >= RequiredScoreFor(Board));
         return Out;
     }
@@ -396,6 +453,28 @@ namespace Vectra
         bool bActive = false;
     };
 
+    // Sample the complete two-second load interval, independent of render rate.
+    // A fan that slows at the end cannot hide a louder reading earlier in the run.
+    inline int LoadPremiumMarks(const FBoardSpec& Spec,int Target,const FGpuTuning& Tune,float SQ,
+                                const FBenchTuningConfig& Config,const FAssemblyDefects& Defects,float Through=1.f)
+    {
+        if (Through<BenchPeakStart || Spec.MemoryGB<8 || Defects.HasAnyDefect()) return 0;
+        float MaxC=0.f,MaxRpm=0.f;
+        int FinalScore=0;
+        for(int Sample=0;Sample<=40;++Sample)
+        {
+            const auto Load=ReadBenchmarkTuned(Spec,BenchPeakStart+(std::min(Through,1.f)-BenchPeakStart)*(float(Sample)/40.f),
+                                              Tune,SQ,Config,Defects);
+            const auto& M=Load.Metrics;
+            if(!Load.PassedSpec || M.ThermalThrottle || M.VramOverheat || M.PowerUnstable || M.ClockUnstable ||
+               M.FailReason!=EBenchFailReason::None || !(Load.Reading.Celsius>0.f) || !(Load.Reading.FanRPM>0.f)) return 0;
+            MaxC=std::max(MaxC,Load.Reading.Celsius);
+            MaxRpm=std::max(MaxRpm,Load.Reading.FanRPM);
+            FinalScore=M.TunedScore;
+        }
+        return Craft::LoadMarks(Spec.MemoryGB,Target,FinalScore,MaxC,MaxRpm,true);
+    }
+
     inline FCustomerChallenge ChallengeForJob(int32_t JobIndex)
     {
         switch (JobIndex)
@@ -410,7 +489,13 @@ namespace Vectra
 
     inline bool EvaluateChallenge(int32_t JobIndex, const FTunedBenchResult& FlybySample, const FTunedBenchResult& PeakSample)
     {
-        if (!FlybySample.PassedSpec || !PeakSample.PassedSpec) return false;
+        // A passing score can survive a brief throttle. Customer tuning
+        // challenges also require a stable run at both measurement points.
+        const auto Stable=[](const FTunedBenchResult& S) {
+            return S.PassedSpec && !S.Metrics.ThermalThrottle && !S.Metrics.VramOverheat &&
+                   !S.Metrics.PowerUnstable && !S.Metrics.ClockUnstable && S.Metrics.FailReason==EBenchFailReason::None;
+        };
+        if (!Stable(FlybySample) || !Stable(PeakSample)) return false;
         switch (JobIndex)
         {
         case 1: return FlybySample.Reading.FPS >= 60.f && PeakSample.Reading.Watts <= 115.f;
@@ -419,5 +504,60 @@ namespace Vectra
         case 4: return PeakSample.Metrics.TunedScore >= 21800;
         default: return false;
         }
+    }
+
+    // Integer sample boundaries match Relay's 20 Hz trace, including both
+    // endpoints. A skipped render frame must not hide an earlier shutdown.
+    inline constexpr int BenchRunHz = 20;
+    inline constexpr int BenchRunTicks = int(FCompanySimulation::BenchmarkSeconds * BenchRunHz);
+    inline constexpr int HairpinFirstTick = 71*BenchRunHz/10;
+    inline constexpr int HairpinLastTick = 84*BenchRunHz/10;
+    inline constexpr int PeakFirstTick = BenchRunTicks-2*BenchRunHz;
+    struct FBenchRunSummary
+    {
+        int FirstFaultTick = -1;
+        FTunedBenchResult Fault{}, Final{};
+        float HairpinMinFPS = 0.f, PeakMaxWatts = 0.f;
+        bool Stable = false;
+    };
+
+    inline FBenchRunSummary ReadBenchmarkRun(const FBoardSpec& Spec,const FGpuTuning& Tune,float SQ,
+                                             const FBenchTuningConfig& Cfg,const FAssemblyDefects& Defects)
+    {
+        FBenchRunSummary Run;
+        bool Stable = true;
+        for (int Tick=0; Tick<=BenchRunTicks; ++Tick)
+        {
+            const float Progress = float(Tick)/BenchRunTicks;
+            const auto S = ReadBenchmarkTuned(Spec,Progress,Tune,SQ,Cfg,Defects);
+            const auto& M = S.Metrics;
+            if (M.FailReason!=EBenchFailReason::None && Progress>=M.CrashProgress)
+            {
+                Run.FirstFaultTick = Tick;
+                Run.Fault = S;
+                return Run;
+            }
+            if (M.ThermalThrottle || M.VramOverheat || M.PowerUnstable || M.ClockUnstable)
+                Stable = false;
+            if (Tick==HairpinFirstTick) Run.HairpinMinFPS = S.Reading.FPS;
+            else if (Tick>HairpinFirstTick && Tick<=HairpinLastTick)
+                Run.HairpinMinFPS = std::min(Run.HairpinMinFPS,S.Reading.FPS);
+            if (Tick>=PeakFirstTick) Run.PeakMaxWatts = std::max(Run.PeakMaxWatts,S.Reading.Watts);
+            if (Tick==BenchRunTicks) Run.Final = S;
+        }
+        Run.Stable = Stable;
+        return Run;
+    }
+
+    inline bool EvaluateRunChallenge(int Job,const FBoardSpec& Spec,const FGpuTuning& Tune,float SQ,
+                                     const FBenchTuningConfig& Cfg,const FAssemblyDefects& Defects)
+    {
+        if (!ChallengeForJob(Job).bActive || !Tune.Valid()) return false;
+        const auto Run = ReadBenchmarkRun(Spec,Tune,SQ,Cfg,Defects);
+        if (!Run.Stable || !Run.Final.PassedSpec) return false;
+        if (Job==1)
+            return Spec.MemoryGB==8 && Run.HairpinMinFPS>=60.f && Run.PeakMaxWatts<=115.f;
+        const auto Fly = ReadBenchmarkTuned(Spec,BenchFlightStart+.25f,Tune,SQ,Cfg,Defects);
+        return EvaluateChallenge(Job,Fly,Run.Final);
     }
 }

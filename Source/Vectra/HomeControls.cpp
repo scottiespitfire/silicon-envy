@@ -32,7 +32,7 @@ namespace Vectra
     {
         using FBatch = UInstancedStaticMeshComponent;
         using FDye = UMaterialInstanceDynamic;
-        constexpr int32 PaintShift=5, PaperShift=7, RugShift=9, PrintBit=1<<11;
+        constexpr int32 PaintShift=5, PaperShift=7, RugShift=9;
         constexpr uint32 RugMask=63u<<20;
         // 0 is the original position, 1..2 move toward the window or kitchen,
         // and 3..7 move one to five steps in the opposite direction.
@@ -823,7 +823,7 @@ namespace Vectra
                 for (auto* T : {ShopName,ShopProduct,ShopSpec}) T->SetTextMaterial(UnlitText);
             LocalShop->SetVisibility(false,true);
 
-            // Two safe hanging points on this wall. Moving the entire frame
+            // Eight safe hanging points on this wall. Moving the entire frame
             // keeps the glass, mount and original coastal print together.
             Print=NewObject<USceneComponent>(B.Owner);
             Print->SetMobility(EComponentMobility::Movable);
@@ -1033,7 +1033,8 @@ namespace Vectra
             Tint(Pile,Rugs[Rug]);
             Tint(Binding,Trim[Rug]);
             MoveRug(Bits);
-            Print->SetRelativeLocation(Bits&PrintBit ? FVector(-44.,226,211.) : FVector(33.,226,157.));
+            const auto& Hook=WallPrint::Hooks[WallPrint::Index(Bits)];
+            Print->SetRelativeLocation({Hook.X,226.,Hook.Z});
             const int Top=(Bits>>DecorShift[2])&3, Finish=(Bits>>DecorShift[3])&3;
             Tint(Ceiling,Ceilings[Top]);
             Tint(BedroomCeiling,Top==0 ? Bedroom[0] : Ceilings[Top]);
@@ -1125,6 +1126,7 @@ namespace Vectra
             Scene->Circuits[3].Set((Active & (1u<<3))==0);
         }
         for(auto* Part:Scene->ArtParts) Part->SetVisibility(HasArt,true);
+        if(Scene->Print) Scene->Print->SetVisibility(HasArt,true);
         if(Scene->Books) Scene->Books->SetVisibility(HasArt,true);
         if(Scene->Plant) Scene->Plant->SetVisibility(HasPlants,true);
         if(Scene->LeftPlant) Scene->LeftPlant->SetVisibility(HasPlants,true);
@@ -1192,7 +1194,7 @@ namespace Vectra
 
     bool FHomeControls::ChairInteract(FVector Eye,FVector Aim,bool Pressed,FString& Prompt,FString& Status)
     {
-        if (!Scene || !Scene->Chair || Aim.Z>-.36 || (Eye.Y>220.)!=(Seats.CustomChair && Seats.ChairY>220.)) return false;
+        if (!MoveInReady(3) || !Scene || !Scene->Chair || Aim.Z>-.36 || (Eye.Y>220.)!=(Seats.CustomChair && Seats.ChairY>220.)) return false;
         if (Seats.CustomChair)
         {
             if (!AimChair(Eye,Aim)) return false;
@@ -1765,15 +1767,27 @@ namespace Vectra
     const TCHAR* FHomeControls::LiveRoomIssue(const FSeats& P,uint8 Layout,FVector Pose,bool HasBench,const FVector* Person) const
     {
         if (const TCHAR* Issue=RoomIssue(P,Layout,Pose,HasBench,Person)) return Issue;
-        if (!bIndoorCat) return nullptr;
         using namespace WorkshopMovement;
+        if(MoveInBits!=MovingCartons::All)
+        {
+            const double Rail=HomeOffset(Layout&DeskMask);
+            if(CartonsHit(P.Desk(Rail),MoveInBits) ||
+               ((MoveInBits&1) && CartonsHit(P.Couch(),MoveInBits)) ||
+               ((MoveInBits&2) && CartonsHit(P.Console(),MoveInBits)) ||
+               ((MoveInBits&8) && CartonsHit(ChairPose(P,Rail,(Layout&ChairOut)!=0),MoveInBits)) ||
+               (HasBench && CartonsHit(FTurned(Pose.X,Pose.Y,Pose.Z),MoveInBits)))
+                return TEXT("A moving box is in the way");
+        }
+        if (!bIndoorCat) return nullptr;
         const auto Desk=P.Desk(HomeOffset(Layout&DeskMask));
         const auto Current=Seats.Desk(HomeOffset(CommittedLayout&DeskMask));
         const bool DeskMoved=Desk.X!=Current.X || Desk.Y!=Current.Y || Desk.C!=Current.C || Desk.S!=Current.S;
         const bool BenchMoved=!bHasBench || (Installing() && Install==EInstall::Bench) ||
             !Pose.Equals(bFreeBay ? SavedBay : bBayInset ? FVector(-30.,445.,0.) : FVector(0.,460.,0.),.001);
-        if(P.CustomChair && (P.ChairX!=Seats.ChairX || P.ChairY!=Seats.ChairY || P.ChairYaw!=Seats.ChairYaw) &&
-           P.Swivel().Hits(CatFoot.X,CatFoot.Y,36.,36.)) return TEXT("Leave room for the cat");
+        const auto Proposed=ChairPose(P,HomeOffset(Layout&DeskMask),(Layout&ChairOut)!=0);
+        const auto Existing=ChairPose(Seats,HomeOffset(CommittedLayout&DeskMask),(CommittedLayout&ChairOut)!=0);
+        if((Proposed.X!=Existing.X || Proposed.Y!=Existing.Y || Proposed.C!=Existing.C || Proposed.S!=Existing.S) &&
+           Proposed.Hits(CatFoot.X,CatFoot.Y,36.,36.)) return TEXT("Leave room for the cat");
         if ((DeskMoved && Desk.Hits(CatFoot.X,CatFoot.Y,36.,36.)) ||
             (HasBench && BenchMoved && FTurned(Pose.X,Pose.Y,Pose.Z).Hits(CatFoot.X,CatFoot.Y,36.,36.)))
             return TEXT("Leave room for the cat");
@@ -1869,8 +1883,7 @@ namespace Vectra
         const double Rail=HomeOffset(Layout&DeskMask);
         const auto Desk=P.Desk(Rail);
         const auto Couch=P.Couch();
-        const auto Seat=P.CustomChair ? P.Swivel() :
-            FTurned(-80.5+Rail,-131.+((Layout&ChairOut)?ChairTravel:0.),0.,33.5,33.);
+        const auto Seat=ChairPose(P,Rail,(Layout&ChairOut)!=0);
         // Live previews and chair rolls supply the occupant. Existing V14
         // records were allowed under the wall-mounted TV. Keep the original
         // geometry for the no-occupant save check so those files still load.
@@ -1978,6 +1991,7 @@ namespace Vectra
             const bool LegacyDesk=!P.OnDesk[0] && !P.OnDesk[1] && !P.CustomDesk && !Bench && P.PrinterX==-20. && P.PrinterY==53.;
             bool Printer=!FrontDesk || LegacyDesk,Carton=Printer,Mat=!Bench,Screen=!Bench;
             bool Reach=!Person || Person->Y>200. || Person->X>7.;
+            bool ChairReach=!Person || !P.CustomChair || Seat.Y>220.;
             for(int N=0;N<Next.Num();++N)
             {
                 const int I=Next[N]%W,J=Next[N]/W;
@@ -1998,6 +2012,7 @@ namespace Vectra
                 };
                 if(!Start) Start=Connect(-295.,-32.);
                 if(!Reach) Reach=Connect(Person->X,Person->Y);
+                if(!ChairReach) ChairReach=ChairInReach(Seat,PX,PY);
                 if(!Media)
                 {
                     // Keep the receiver and swivel screen within reach of a
@@ -2006,7 +2021,7 @@ namespace Vectra
                     const double Front=(PY-Cabinet.Y)*Cabinet.C-(PX-Cabinet.X)*Cabinet.S;
                     Media=Front>=45. && Front<=155. && Side>=-145. && Side<=60.;
                 }
-                if(Sit && Door && PC && Carton && Printer && Stove && Start && Reach && Media && Mat && Screen) return nullptr;
+                if(Sit && Door && PC && Carton && Printer && Stove && Start && Reach && Media && Mat && Screen && ChairReach) return nullptr;
                 const auto Push=[&](int Col,int Row){
                     if(Col<0 || Col>=W || Row<0 || Row>=H) return;
                     const int K=Col+Row*W;
@@ -2023,6 +2038,7 @@ namespace Vectra
             if(!Mat || !Screen) return TEXT("Leave standing room in front of the mat and screen");
             if(!Stove) return TEXT("Leave an aisle to the stove");
             if(!Sit) return TEXT("Leave room to sit and stand");
+            if(!ChairReach) return TEXT("Keep a path to the desk chair");
             if(!Media) return TEXT("Face the cabinet toward an open aisle");
             return TEXT("Keep a way back to the door");
         };
@@ -2205,10 +2221,12 @@ namespace Vectra
             Seen[Start]=1;
             bool Exit=false,Mat=!Bench,Screen=!Bench,Window=false,Bed=false,PC=!Desk,Carton=!Desk,Printer=!Desk;
             bool Player=!Occupant || Occupant->Y<228. || Occupant->X>7.;
+            bool ChairReach=!Occupant || !HasChair;
             for(int Read=0;Read<Queue.Num();++Read)
             {
                 const int N=Queue[Read],I=N%NX,J=N/NX;
                 const double X=MinX+Pitch*I,Y=245+Pitch*J;
+                if(!ChairReach) ChairReach=ChairInReach(Seat,X,Y);
                 if(Bench) Interior::CheckBenchApproach(*Bench,X,Y,Mat,Screen,Gear);
                 if(Desk) Interior::CheckDeskApproach(*Desk,X,Y,PrinterY,PC,Carton,Printer);
                 Exit|=X==0. && Y>=605.;
@@ -2222,7 +2240,7 @@ namespace Vectra
                     Player=(Clear(X,Y,PX,Y) && Clear(PX,Y,PX,PY)) ||
                            (Clear(X,Y,X,PY) && Clear(X,PY,PX,PY));
                 }
-                if(Exit && Mat && Screen && Window && Bed && Player && PC && Carton && Printer) return nullptr;
+                if(Exit && Mat && Screen && Window && Bed && Player && PC && Carton && Printer && ChairReach) return nullptr;
                 const auto Step=[&](int Col,int Row)
                 {
                     if(Col<0 || Col>=NX || Row<0 || Row>=NY) return;
@@ -2234,6 +2252,7 @@ namespace Vectra
                 Step(I+1,J); Step(I-1,J); Step(I,J-1); Step(I,J+1);
             }
             if(!Player) return TEXT("You need a path back to the door");
+            if(!ChairReach) return TEXT("Keep a path to the desk chair");
             if(!Mat || !Screen) return TEXT("Leave standing room in front of the mat and screen");
             if(!PC) return TEXT("Keep access to the home computer");
             if(!Carton || !Printer) return TEXT("Leave room at the label printer and carton");
@@ -2366,6 +2385,7 @@ namespace Vectra
         if(Row==6)
             for(int I=0;I<2;++I)
                 if(Seating().OnDesk[I]!=Seats.OnDesk[I] || Seating().PotX[I]!=Seats.PotX[I] || Seating().PotY[I]!=Seats.PotY[I]) return true;
+        if(Row==5) return ((DecorPreview()^Choices)&WallPrint::Mask)!=0;
         if((Row==6 && (Diff&RotatePot)) || (Row==7 && (Diff&RotateBooks))) return true;
         if(Row==RugRow && (((DecorPreview()^Choices)&RugMask) || (Diff&RotateRug) ||
            (Decorating() && !CurrentRug().Equals(InitialRug,.001)))) return true;
@@ -2403,6 +2423,7 @@ namespace Vectra
         using namespace Interior;
         if(Row==DeskRow) return LayoutPreview()&DeskMask;
         if(Row==FloorRow) return (LayoutPreview()&WoodMask)>>2;
+        if(Row==5) return WallPrint::Index(DecorPreview());
         if(Row==ChairRow) return (LayoutPreview()&ChairOut) ? 1 : 0;
         if(Row==BenchRow) return BayInset() ? 1 : 0;
         if(Row<0 || Row>=DecorRows) return 0;
@@ -2411,6 +2432,12 @@ namespace Vectra
 
     const TCHAR* FHomeControls::DecorName(int32 Row,int32 Option)
     {
+        if(Row==5 && Option>=0 && Option<WallPrint::Count)
+        {
+            constexpr const TCHAR* Hooks[]={TEXT("Low right"),TEXT("High mid-left"),TEXT("Low left"),TEXT("High left"),
+                TEXT("Low mid-left"),TEXT("High mid-right"),TEXT("Low mid-right"),TEXT("High right")};
+            return Hooks[Option];
+        }
         if(Row<0 || Row>=DecorRows || Option<0 || Option>=((Row==5 || Row==BenchRow || Row==ChairRow) ? 2 : 3)) return TEXT("");
         return Interior::Options[Row][Option];
     }
@@ -2447,7 +2474,7 @@ namespace Vectra
             else { Remember(); bFloatingBay=false; bPreviewInset=!bPreviewInset; bDraftFree=false; }
             return;
         }
-        const int32 Count=(Row==5 || Row==ChairRow) ? 2 : 3;
+        const int32 Count=Row==5 ? WallPrint::Count : Row==ChairRow ? 2 : 3;
         const int32 Next=(DecorIndex(Row)+Count+Delta%Count)%Count;
         if(Next==DecorIndex(Row)) return;
         if(Row==DeskRow || Row==ChairRow || Row==FloorRow)
@@ -2503,7 +2530,8 @@ namespace Vectra
         }
         const int32 Shift=DecorShift[Row];
         if(Row==0) Preview=(Preview&~(3u<<26))|(Next==int32((Choices>>PaintShift)&3u) ? Choices&(3u<<26) : 0u);
-        Preview=(Preview&~(DecorMask(Row)<<Shift))|(uint32(Next)<<Shift);
+        Preview=Row==5 ? WallPrint::Set(Preview,Next) :
+            (Preview&~(DecorMask(Row)<<Shift))|(uint32(Next)<<Shift);
         if(Row==6) ShowSeats(DraftSeats);
         Scene->Apply(Preview);
     }
@@ -2515,7 +2543,8 @@ namespace Vectra
         // area to the right of the palette, without moving the walking pawn.
         FVector Aim;
         if(Painting()) { Position={-11.,505.,143.5}; Facing={0.,90.,0.}; return; }
-        if(ActiveRow==DeskRow && DeskPose().GetLocation().Y>220.)
+        if((ActiveRow==DeskRow && DeskPose().GetLocation().Y>220.) ||
+           (ActiveRow==ChairRow && Seating().CustomChair && Seating().ChairY>220.))
         {
             Position={-242.,396.,246.};
             Facing=FRotator(-80.,0.,0.);
@@ -2538,7 +2567,7 @@ namespace Vectra
             case FloorRow: Position={-301.,177.,215.}; Aim={-202.,-39.,1.}; break;
             case RugRow: Position={-406.,-81.,264.}; Facing={-43.,0.,0.}; return;
             case BenchRow: Position={-256.,BayPose().Y>220. ? 335. : -125.,188.}; Aim=BayPoint({-12.,451.,83.}); break;
-            case 5: Position={-65.,390.,163.}; Aim={-21.,226.,169.}; break;
+            case 5: Position={-28.,423.,200.}; Aim={-28.,226.,191.}; break;
             case 6:
             {
                 if(Seating().OnDesk[0])
@@ -2666,8 +2695,8 @@ namespace Vectra
         int32 Light=INDEX_NONE;
         if(Front && (OnWall(Switches[0],11.,14.) || At({-197.,0.,249.},25.,204.))) Light=0;
         else if(Back && (OnWall(Switches[1],11.,14.) || At({-194.,461.,278.},22.,204.))) Light=1;
-        else if(Front && At(Lamps[0],20.,190.)) Light=2;
-        else if(Back && At(Lamps[1],19.,190.)) Light=3;
+        else if(MoveInReady(4) && Front && At(Lamps[0],20.,190.)) Light=2;
+        else if(MoveInReady(4) && Back && At(Lamps[1],19.,190.)) Light=3;
         else if(bHasBench && (BayPose().Y>220. ? Back : Front) && At(BayPoint(Lamps[2]),16.,184.)) Light=4;
         if(Light!=INDEX_NONE)
         {

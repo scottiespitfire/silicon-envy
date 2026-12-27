@@ -7,6 +7,14 @@ if (bHouseholdShop)
 // Circuit Supply. The five lines use the same prices, counts and order as the carton.
 // Each catalogue illustration reuses a cached set of display-scale triangles.
 static_assert(Vectra::PartCount==5);
+const bool BlueprintHot=Over(108,729,251,51);
+if ((Click && BlueprintHot) || Pressed(EKeys::F))
+{
+    VenturePage=1; VentureRow=0; VentureNote.Reset(); Cue(Vectra::UiOpen); return;
+}
+const auto& SupplySpec=Sim.BuildSpec();
+const int32 FanCount=Sim.Foundry().Fans(Sim.JobIndex());
+const int32 SupplyCapacity=Sim.Capacity(Sim.JobIndex());
 const FKey AddKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
 const bool FillLine=PlayerOwner->IsInputKeyDown(EKeys::LeftShift) || PlayerOwner->IsInputKeyDown(EKeys::RightShift);
 const bool Guided=StarterJob || !Vectra::BulkAddUnlocked(Sim.Tier());
@@ -92,13 +100,17 @@ const int32 Needed=Sim.Pieces();
 const bool Full=Count==Needed;
 const bool CanPay=Sim.CartReady();
 const int32 GearDue=Sim.Equipment().Remaining();
-const bool SetupNeeded=!Purchased && GearDue>0;
+const bool SetupNeeded=!Purchased && !Sim.Equipment().BuildReady();
 // A partial cart cannot be purchased. Project the entire required kit and
 // only unbought equipment. A receipt shows today's balance without a debit.
 const int32 StoreBalance=Purchased ? Sim.Cash() : Sim.Cash()-Sim.PartsCost()-GearDue;
 const bool StoreShort=!Purchased && StoreBalance<0;
 const FString SupplyID=FString::Printf(TEXT("CS-%04d"),Sim.JobIndex()+1);
 const FString MemoryLine=Digits(Sim.Required(Vectra::MemoryItem))+TEXT(" x ")+GB(Target.PackageGB);
+// Qualification describes new stock, never the measured state of an old or repaired card.
+const bool NoraQuote=StarterJob && !EliJob && !CustomBuyer && !Purchased;
+const FString SupplyPower=Digits(Target.PowerWatts)+(Target.PowerWatts<=75 ?
+    TEXT(" W  /  Slot power only") : TEXT(" W  /  Riser + auxiliary lead"));
 const auto StoreCheck=[&](float X,float Y,FLinearColor Color){
     Stroke(X,Y,X+5,Y+5,Color,2.5); Stroke(X+5,Y+5,X+15,Y-7,Color,2.5);
 };
@@ -147,7 +159,7 @@ for (int32 I=0;I<5;++I)
 }
 Outline(214,543,40,40,PreviewLine==1 ? Guide : Track);
 Round(219,548,30,30,2,PreviewLine==1 ? Guide : Track);
-for (int32 I=0;I<Sim.Catalog(Vectra::MemoryItem).Required;++I)
+for (int32 I=0;I<FMath::Max(Sim.Catalog(Vectra::MemoryItem).Required,Sim.Required(Vectra::MemoryItem));++I)
 {
     const bool Side=I>=4;
     const float X=Side ? (I%2 ? 260.f : 194.f) : (I%2 ? 236.f : 215.f);
@@ -166,8 +178,9 @@ if (PreviewLine==3)
 if (PreviewLine==4)
 {
     Outline(138,529,192,68,Guide);
-    for (float U : {187.f,281.f})
+    for (int32 Fan=0;Fan<FanCount;++Fan)
     {
+        const float U=234.f+(Fan-(FanCount-1)*.5f)*(FanCount==3 ? 62.f : 94.f);
         Round(U-28,535,56,56,28,Guide);
         Round(U-26,537,52,52,26,SurfaceUI);
         for (int32 J=0;J<7;++J)
@@ -179,24 +192,31 @@ if (PreviewLine==4)
     }
 }
 const TCHAR* PartUse[]={TEXT("Prepared board"),TEXT("GPU package"),TEXT("Memory modules"),
-    TEXT("Heatsink"),TEXT("Dual-fan shroud")};
+    TEXT("Heatsink"),FanCount==1 ? TEXT("Single fan") : FanCount==3 ? TEXT("Triple fan") : TEXT("Dual-fan shroud")};
 const FString Purpose[]={DeskPlatform+TEXT(" routes power"),TEXT("The GPU draws each"),
-    TEXT("Each module holds ")+GB(Target.PackageGB),TEXT("Paste transfers heat"),TEXT("The fans move air")};
+    TEXT("Each module holds ")+GB(Target.PackageGB),SupplySpec.Interface==2 ? TEXT("Liquid metal moves heat") : TEXT("Paste transfers heat"),FanCount==1 ? TEXT("The fan moves air") : TEXT("The fans move air")};
 const TCHAR* PurposeEnd[]={TEXT("and data to the chips."),TEXT("frame of the city test."),
     TEXT("of textures and frames."),TEXT("from the chip to the fins."),TEXT("through the metal fins.")};
 Text(PartUse[PreviewLine],113,635,23,White,0,true,246);
-Text(Purpose[PreviewLine],113,670,20,ProductDetail,0,false,246);
-Text(PurposeEnd[PreviewLine],113,697,20,ProductDetail,0,false,246);
-Text(PreviewLine==2 ? MemoryLine+TEXT("  =  ")+GB(Target.MemoryGB) :
-    PreviewLine==0 ? Digits(Target.PowerWatts)+(Target.PowerWatts<=75 ? TEXT(" W   /   Slot power") : TEXT(" W   /   Extra lead")) :
-    PreviewLine==1 ? DeskPlatform+TEXT(" board required") :
-    PreviewLine==3 ? FString(TEXT("Sits above the chip")) : FString(TEXT("Fits over the heatsink")),
-    113,743,19,Guide,0,true,249);
+if (NoraQuote && PreviewLine==1)
+{
+    Text(TEXT("Grade 1.00+ at delivery."),113,670,20,ProductDetail,0,false,246);
+    Text(TEXT("Test any tune in Relay."),113,697,20,ProductDetail,0,false,246);
+}
+else
+{
+    Text(Purpose[PreviewLine],113,670,20,ProductDetail,0,false,246);
+    Text(PurposeEnd[PreviewLine],113,697,20,ProductDetail,0,false,246);
+}
+Round(108,729,251,51,5,BlueprintHot ? Bright : Raised);
+Text(TEXT("F    Blueprint"),233,743,21,BlueprintHot ? Ink : Guide,.5f,true,224);
 
 const bool CustomModelName=!CurrentModel.IsEmpty() && !CurrentModel.Equals(TEXT("VX 90"));
 const FString BrowserModel=CustomModelName ? CurrentModel : DeskPlatform;
-Text(BrowserModel+TEXT("   /   ")+GB(Target.MemoryGB)+TEXT("   /   ")+DeskAccount,420,132,32,White,0,true,Sim.JobIndex()>=1 ? 540 : 717);
-Text(MemoryLine+TEXT(" modules    /    ")+Money(Sim.PartsCost())+(Purchased ? TEXT(" paid") : TEXT(" kit total")),
+Text(BrowserModel+TEXT("   /   ")+GB(SupplyCapacity)+TEXT("   /   ")+DeskAccount,420,132,32,White,0,true,Sim.JobIndex()>=1 ? 540 : 717);
+const FString SupplyBrief=StarterJob ? MemoryLine+TEXT("    /    ")+SupplyPower+
+    (EliJob ? TEXT("") : TEXT("    /    Quick Fit unlocked")) : MemoryLine+TEXT(" modules");
+Text(SupplyBrief+TEXT("    /    ")+Money(Sim.PartsCost())+(Purchased ? TEXT(" paid") : TEXT(" kit total")),
     420,173,21,ProductDetail,0,false,746);
 Text(Purchased ? TEXT("Paid in full") : TEXT("Free delivery"),1446,136,22,Guide,1,true);
 Text(Purchased ? SupplyID :
@@ -209,12 +229,17 @@ if (Sim.JobIndex()>=1)
     Text(Vectra::TrendBadge(TrendNow),1130,138,12.5f,Guide,.5f,true,302.f);
 }
 
+// Power is bundled into the PCB price. These are deltas against the
+// reference option, not a second checkout charge or a guaranteed pass.
+const TCHAR* PowerChoice=SupplySpec.Power==2 ? TEXT("Efficient    +$6 / -5% load") :
+    SupplySpec.Power==1 ? TEXT("Economy    -$2 / +4% load") : TEXT("Efficient option   +$6 / -5% load");
 const FString PartDetails[]={
-    Digits(Target.PowerWatts)+(Target.PowerWatts<=75 ? TEXT(" W fits the 75 W PCIe slot") : TEXT(" W needs an extra power lead")),
-    DeskPlatform+TEXT(" only   /   Renders each frame"),
-    MemoryLine+TEXT(" = ")+GB(Target.MemoryGB)+TEXT("    /    ")+
+    NoraQuote ? FString(PowerChoice) : Digits(Target.PowerWatts)+(Target.PowerWatts<=75 ? TEXT(" W fits the 75 W PCIe slot") : TEXT(" W needs an extra power lead")),
+    NoraQuote ? FString(TEXT("Qualified core grade 1.00+")) : DeskPlatform+TEXT(" only   /   Renders each frame"),
+    MemoryLine+TEXT(" = ")+GB(SupplyCapacity)+TEXT("    /    ")+
         Money(Sim.Catalog(Vectra::MemoryItem).Price*Sim.Required(Vectra::MemoryItem))+TEXT(" total"),
-    TEXT("Draws heat away from the GPU"),TEXT("Moves air through the heatsink")
+    SupplySpec.Interface==2 ? TEXT("Liquid metal interface") : SupplySpec.Interface==1 ? TEXT("Premium thermal paste") : TEXT("Draws heat away from the GPU"),
+    Digits(FanCount)+(FanCount==1 ? TEXT(" fan over the heatsink") : TEXT(" fans over the heatsink"))
 };
 for(int32 I=0;I<Vectra::PartCount;++I)
 {
@@ -232,7 +257,24 @@ for(int32 I=0;I<Vectra::PartCount;++I)
     Round(X+Edge,Y+Edge,326-2*Edge,265-2*Edge,4,Hover?Raised:CardBase);
     const FLinearColor Studio=Hover?Granite:Stone;
     Round(X+4,Y+4,318,128,3,Studio);
-    if (UTexture2D* PartTex=VectraUI::StudioPartArt(I); PartTex && PartTex->GetResource() && PartTex->GetSizeX()>0)
+    if (I==4 && FanCount!=2)
+    {
+        Round(X+34,Y+22,258,92,11,Graphite);
+        for (int32 Fan=0;Fan<FanCount;++Fan)
+        {
+            const float U=X+163+(Fan-(FanCount-1)*.5f)*83.f;
+            Round(U-38,Y+30,76,76,38,Hairline);
+            Round(U-35,Y+33,70,70,35,SurfaceUI);
+            for (int32 Blade=0;Blade<9;++Blade)
+            {
+                const float Angle=2*PI*Blade/9;
+                Stroke(U+9*FMath::Cos(Angle),Y+68+9*FMath::Sin(Angle),
+                    U+31*FMath::Cos(Angle+.38f),Y+68+31*FMath::Sin(Angle+.38f),Track,6);
+            }
+            Round(U-9,Y+59,18,18,9,Guide);
+        }
+    }
+    else if (UTexture2D* PartTex=VectraUI::StudioPartArt(I); PartTex && PartTex->GetResource() && PartTex->GetSizeX()>0)
     {
         const FVector2D P0(Left+(X+5)*Scale,Top+(Y+5)*Scale);
         const FVector2D Sz(316.f*Scale,126.f*Scale);
@@ -301,7 +343,7 @@ if (SetupNeeded && !Full)
     CheckoutUI.Type(Money(Subtotal)+TEXT(" / ")+Money(Sim.PartsCost()),1424,549,20,BodyText,500,1,146);
 }
 else StoreMoney(549,Purchased ? TEXT("Parts paid") : TEXT("Cart subtotal"),Subtotal,BodyText);
-if (SetupNeeded) StoreMoney(574,TEXT("Workshop setup"),GearDue,WarnAmber);
+if (GearDue && !Purchased) StoreMoney(574,SetupNeeded ? TEXT("Workshop setup") : TEXT("Printer reserve"),GearDue,WarnAmber);
 else if (!Purchased && !Full) StoreMoney(574,TEXT("Left to add"),Sim.PartsCost()-Subtotal,BodyText);
 else if (!Purchased) StoreMoney(574,TEXT("Cash"),Sim.Cash(),BodyText);
 StoreMoney(599,Purchased ? TEXT("Cash") : StoreShort ? TEXT("Short by") : TEXT("Balance after"),
@@ -312,6 +354,11 @@ if (Purchased)
     CheckoutUI.Type(SupplyID,1424,574,20,BodyText,500,1,106);
     StoreCheck(1147,639,Mint);
     Text(TEXT("Paid in full"),1178,628,21,Mint,0,true,244);
+}
+else if (Full && NoraQuote)
+{
+    CheckoutUI.Type(SupplyCapacity==8 ? TEXT("Optional $25 in Relay") : TEXT("Extra memory selected"),1144,631,19,Guide,600,0,281);
+    CheckoutUI.Body(SupplyCapacity==8 ? TEXT("Turn min 60 FPS   /   Peak max 115 W") : TEXT("The $25 turn bonus needs 8 GB."),1144,658,18,BodyText,0,281);
 }
 else if (Full)
 {

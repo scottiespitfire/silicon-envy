@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 
 #include "StudioRecordings.h"
+#include "CraftChime.h"
 
 namespace Vectra
 {
@@ -18,16 +19,25 @@ namespace Vectra
         UiNavigate, UiOpen, UiBack, UiAdjust, UiAdd, UiRemove, UiCheckout, UiConfirm,
         UiPin, UiCompare, UiInstrument, UiReady, UiBooked, UiMail, UiResearch, UiPaid,
         UiTile, UiBoost, UiMiss, UiReward, UiPhoneOpen, UiPhoneClose, UiPhoneTab, UiPhoneNotify,
-        MachineSwitch, MachineSpin, StudioCueCount
+        MachineSwitch, MachineSpin,
+        CraftClick, CraftLift, CraftPeak, CraftRework, CraftFixed, CraftPass, CraftPaid,
+        UiSale, UiReview, StudioCueCount
     };
 
+    constexpr int32 RewardIndex(EStudioCue Kind)
+    {
+        return Kind==UiResearch?0:Kind==UiSale?1:Kind==UiReview?2:INDEX_NONE;
+    }
+
     // Game thread only. Cache the dry gestures, never a player's mix level.
-    inline const TArray<int16>& StudioSamples(EStudioCue Kind)
+    inline const TArray<int16>& StudioSamples(EStudioCue Kind,bool Alternate=false)
     {
         constexpr int32 Rate=48000;
-        static TArray<int16> Bank[StudioCueCount];
-        TArray<int16>& Data=Bank[Kind];
+        const int32 Reward=RewardIndex(Kind);
+        static TArray<int16> Bank[StudioCueCount+3];
+        TArray<int16>& Data=Bank[Alternate && Reward>=0 ? int32(StudioCueCount)+Reward : int32(Kind)];
         if (!Data.IsEmpty()) return Data;
+        if (Reward>=0 && Craft::ReadReward(Data,2*Reward+int32(Alternate))) return Data;
 
         const auto Extend=[&](int32 Size)
         {
@@ -86,6 +96,10 @@ namespace Vectra
         // Quiet movements, directional basket feedback, and a separate payment cadence.
         switch (Kind)
         {
+        case CraftClick: case CraftLift: case CraftPeak: case CraftRework:
+        case CraftFixed: case CraftPass: case CraftPaid:
+            Craft::RenderStrike(Data,int32(Kind)-int32(CraftClick));
+            break;
         case UiNavigate:   Tap(0,44,1.f,2150.f); break;
         case UiOpen:       Tap(0,78,.93f,2650.f); break;
         case UiBack:       Tap(0,56,.76f,1950.f); break;
@@ -100,11 +114,13 @@ namespace Vectra
         case UiReady:      Tone(0,139,659.26f,1730.f); Tone(97,169,659.26f,1600.f); break;
         case UiBooked:     Tone(0,223,493.88f,2160.f); Tone(104,297,659.26f,2110.f); break;
         case UiResearch:
+        case UiReview:
         case UiMail:
             Tone(0,221,987.77f,2080.f);
             Tone(104,290,739.99f,2100.f);
             if (Kind==UiResearch) Tone(224,244,1108.73f,1620.f);
             break;
+        case UiSale:
         case UiPaid:
             Tone(0,265,440.f,2320.f); Tone(90,301,554.37f,2250.f); Tone(180,380,659.26f,2150.f);
             break;
@@ -172,7 +188,9 @@ namespace Vectra
         if (Gain<=0.f) return;
 
         constexpr int32 Rate=48000;
-        const auto& Samples=StudioSamples(Kind);
+        static bool Alternate[3]{};
+        const int32 Reward=RewardIndex(Kind);
+        const auto& Samples=StudioSamples(Kind,Reward>=0 && Alternate[Reward]);
         auto* Wave=NewObject<USoundWaveProcedural>();
         Wave->SetSampleRate(Rate);
         Wave->NumChannels=1;
@@ -180,6 +198,7 @@ namespace Vectra
         Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
         if (auto* Voice=UGameplayStatics::SpawnSound2D(World,Wave,Gain))
         {
+            if (Reward>=0) Alternate[Reward]=!Alternate[Reward];
             FTimerHandle Stop;
             World->GetTimerManager().SetTimer(Stop,FTimerDelegate::CreateWeakLambda(Voice,
                 [Voice](){ Voice->Stop(); }),Wave->Duration+.08f,false);

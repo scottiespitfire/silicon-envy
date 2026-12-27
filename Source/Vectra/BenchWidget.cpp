@@ -1,7 +1,8 @@
 #include "BenchWidget.h"
 
 #include "VectraLab.h"
-#include "BenchmarkTelemetry.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "WorkshopPalette.h"
 #include "WorkshopType.h"
 #include "Components/WidgetComponent.h"
@@ -85,13 +86,17 @@ namespace Vectra
                 FSlateDrawElement::MakeText(Out, Layer + 1, G, Str, Font, ESlateDrawEffect::None, Tint);
             };
 
-            const auto& Spec = F.Starter ? StarterBoards[FMath::Clamp(F.Selection, 0, StarterCount - 1)]
-                                         : Boards[FMath::Clamp(F.Selection, 0, BoardCount - 1)];
-            const bool Failed = !F.Running && F.FailState != EBenchFailReason::None;
-            const bool PreTest = !F.Running && !F.Ready && !Failed;
-            const float P = F.Running ? F.Progress : Failed ? FMath::Clamp(F.FailProgress, 0.05f, 1.f) : 1.f;
-            const auto TunedAt = ReadBenchmarkTuned(Spec, P, F.Tuning, F.SiliconQuality, F.Config, F.Defects);
+            const auto& Run = F.Run;
+            const bool Trace = Run.Id>0;
+            const bool Failed = Trace && Run.FaultTick>=0;
+            const float P = F.Progress;
+            const bool Boot = F.Running && P*FCompanySimulation::BenchmarkSeconds<1.12f;
+            const auto TunedAt = Trace ? Run.Sample(P) : FTunedBenchResult{};
             const auto& R = TunedAt.Reading;
+            const FBenchTuningConfig Limits{};
+            const FString Dash=TEXT("\u2014");
+            const float ScaleW = 20.f * FMath::CeilToFloat(FMath::Max(40.f,
+                FMath::Max(float(Run.Spec.PowerWatts), FMath::Max(Run.PeakWatts,R.Watts))) * 1.08f / 20.f);
 
             // Outer frame & top Relay header bar (matches TestMonitor.inl 1:1)
             Box(0, 0, 1440, 810, Graphite);
@@ -104,29 +109,27 @@ namespace Vectra
 
             // Top 4 telemetry gauges (BOARD POWER / GPU TEMP / VRAM TEMP / CORE CLOCK)
             for (float DivX : {466.f, 588.f, 710.f, 832.f, 954.f}) Box(DivX, 20, 1, 40, Hairline);
-            const FLinearColor TempCol = R.Celsius > F.Config.CrashTempC ? FaultRed : (R.Celsius >= F.Config.ThrottleStartTempC ? WarnAmber : ReadoutWhite);
+            const FLinearColor TempCol = R.Celsius > Limits.CrashTempC ? FaultRed : (R.Celsius >= Limits.ThrottleStartTempC ? WarnAmber : ReadoutWhite);
             const FLinearColor VramCol = TunedAt.Metrics.VramTempC > 105.f ? FaultRed : (TunedAt.Metrics.VramTempC >= 95.f ? WarnAmber : ReadoutWhite);
             const FLinearColor ClkCol = TunedAt.Metrics.ClockUnstable ? FaultRed : (TunedAt.Metrics.ThermalThrottle ? WarnAmber : ReadoutWhite);
             const auto TopGauge = [&](float GX, const TCHAR* Name, const FString& Val, FLinearColor ValCol)
             {
                 DrawLabel(Name, GX, 14, 13, MutedUI, true);
-                DrawLabel(Val, GX, 38, 19, ValCol, true);
+                DrawLabel(Trace ? Val : Dash, GX, 38, 19, Trace ? ValCol : MutedUI, true);
             };
             TopGauge(480, TEXT("POWER"), FString::Printf(TEXT("%d W"), FMath::RoundToInt(R.Watts)), TunedAt.Metrics.PowerUnstable ? WarnAmber : ReadoutWhite);
             TopGauge(602, TEXT("GPU TEMP"), FString::Printf(TEXT("%.1f \u00B0C"), R.Celsius), TempCol);
             TopGauge(724, TEXT("VRAM TEMP"), FString::Printf(TEXT("%.1f \u00B0C"), TunedAt.Metrics.VramTempC), VramCol);
             TopGauge(846, TEXT("CORE CLK"), FString::Printf(TEXT("%s MHz"), *FormatDigits(FMath::RoundToInt(R.ClockMHz))), ClkCol);
 
-            // Status pill (PRE-TEST / LIVE / COMPLETE / CRASHED / SCORCHED / SHORTED)
-            const FLinearColor BadgeCol = Failed ? FaultRed : PreTest ? HoverLime : Signal;
-            const FLinearColor BadgeBg = Failed ? FMath::Lerp(SurfaceUI, FaultRed, .18f) : FMath::Lerp(SurfaceUI, Signal, .08f);
-            const TCHAR* BadgeText = F.Running ? TEXT("LIVE") :
-                F.FailState == EBenchFailReason::LiquidMetalShort ? TEXT("SHORTED") :
-                F.FailState == EBenchFailReason::ScorchedVRM ? TEXT("SCORCHED") :
-                Failed ? TEXT("CRASHED") :
-                (F.Stage < 4 || !F.Connected) ? TEXT("STANDBY") :
-                PreTest ? TEXT("PRE-TEST") : TEXT("COMPLETE");
-            DrawLabel(F.ModelName + FString::Printf(TEXT(" / %d GB"), Spec.MemoryGB), 974, 28, 19, ReadoutWhite, false, true);
+            const FLinearColor BadgeCol = Failed ? FaultRed : !Trace ? MutedUI :
+                !F.Running && !Run.Passed ? WarnAmber : Signal;
+            const FLinearColor BadgeBg = FMath::Lerp(SurfaceUI, BadgeCol, .12f);
+            const TCHAR* BadgeText = Boot ? TEXT("POWER ON") : F.Running ? TEXT("LIVE") :
+                Failed ? TEXT("FAULT") : Trace ? TEXT("LAST RUN") : TEXT("IDLE");
+            const FString Card = Trace ? FString::Printf(TEXT("#%02d  /  %d GB"),Run.Id,Run.Spec.MemoryGB) :
+                F.Connected ? TEXT("Connected") : TEXT("No active test");
+            DrawLabel(Card, 974, 28, 19, ReadoutWhite, false, true);
             Box(1243, 20, 151, 40, BadgeBg);
             Box(1258, 35, 10, 10, BadgeCol);
             DrawLabel(BadgeText, 1278, 29, 17, BadgeCol, true);
@@ -135,11 +138,11 @@ namespace Vectra
             Box(972, 81, 1, 615, Hairline);
 
             // Left headline: Board power + big readout + duration
-            DrawLabel(TEXT("Board power"), 46, 106, 26, ReadoutWhite, false, true);
-            DrawLabel(FString::Printf(TEXT("%d W"), FMath::RoundToInt(R.Watts)), 44, 140, 50, Failed ? FaultRed : Signal, true);
+            DrawLabel(Trace && !F.Running ? TEXT("Last run  /  Board power") : TEXT("Board power"), 46, 106, 26, ReadoutWhite, false, true);
+            DrawLabel(Trace ? FString::Printf(TEXT("%d W"), FMath::RoundToInt(R.Watts)) : Dash, 44, 140, 50, BadgeCol, true);
             Box(735, 113, 1, 64, Hairline);
-            DrawLabel(PreTest ? TEXT("PREVIEW") : F.Running ? TEXT("ELAPSED") : Failed ? TEXT("FAULT AT") : TEXT("DURATION"), 756, 113, 15, MutedUI, true);
-            DrawLabel(FString::Printf(TEXT("%.2f s"), P * FCompanySimulation::BenchmarkSeconds), 756, 142, 28, Failed ? FaultRed : ReadoutWhite, true);
+            DrawLabel(F.Running ? TEXT("ELAPSED") : Failed ? TEXT("FAULT AT") : TEXT("DURATION"), 756, 113, 15, MutedUI, true);
+            DrawLabel(Trace ? FString::Printf(TEXT("%.2f s"), P * FCompanySimulation::BenchmarkSeconds) : Dash, 756, 142, 28, Failed ? FaultRed : ReadoutWhite, true);
 
             // Main telemetry graph (Board power trace)
             constexpr float GX = 110.f, GY = 212.f, GW = 810.f, GH = 196.f;
@@ -147,32 +150,34 @@ namespace Vectra
             {
                 const float V = GY + I * 0.25f * GH;
                 Box(GX, V, GW, 1, Hairline);
-                DrawLabel(FString::FromInt(FMath::RoundToInt(450.f * (1.f - I * 0.25f))), 48, V - 9.f, 15, MutedUI, true);
+                if (Trace) DrawLabel(FString::FromInt(FMath::RoundToInt(ScaleW * (1.f - I * 0.25f))), 48, V - 9.f, 15, MutedUI, true);
             }
             for (int32 I = 0; I <= 6; ++I)
                 DrawLabel(FString::FromInt(2 * I) + TEXT("s"), GX + GW * I / 6.f - 8.f, GY + GH + 9.f, 14, MutedUI, true);
 
             const FLinearColor TraceCol = Failed ? FaultRed : Signal;
             const FLinearColor FillCol = FMath::Lerp(Graphite, TraceCol, 0.12f);
-            constexpr int32 Samples = 90;
+            // Every third tick of the 20 Hz simulation, plus the exact current or fault sample.
+            constexpr int32 Samples = BenchRunTicks / 3;
             FVector2D PrevPt(GX, GY + GH);
-            for (int32 I = 0; I <= Samples; ++I)
+            for (int32 I = 0; Trace && I <= Samples; ++I)
             {
                 const float T = FMath::Min(P, float(I) / Samples);
-                const float Watts = ReadBenchmark(Spec, T, F.Tuning, F.SiliconQuality, F.Config, F.Defects).Watts;
-                const float PY = GY + GH * (1.f - FMath::Clamp(Watts / 450.f, 0.f, 1.f));
+                const float Watts = T==P ? R.Watts : Run.Sample(T).Reading.Watts;
+                const float PY = GY + GH * (1.f - FMath::Clamp(Watts / ScaleW, 0.f, 1.f));
                 const FVector2D CurPt(GX + GW * T, PY);
                 if (I > 0)
                 {
-                    if (!PreTest) Box(PrevPt.X, FMath::Max(PrevPt.Y, CurPt.Y) + 2.f, FMath::Max(1.f, CurPt.X - PrevPt.X - 1.f), GY + GH - FMath::Max(PrevPt.Y, CurPt.Y) - 2.f, FillCol);
-                    if (!PreTest || (I % 2) == 0) Stroke(PrevPt, CurPt, 2.6f, TraceCol);
+                    const float FillY = float(FMath::Max(PrevPt.Y,CurPt.Y)) + 2.f;
+                    if (FillY < GY+GH) Box(PrevPt.X,FillY,FMath::Max(1.f,float(CurPt.X-PrevPt.X)-1.f),GY+GH-FillY,FillCol);
+                    Stroke(PrevPt, CurPt, 2.6f, TraceCol);
                 }
                 PrevPt = CurPt;
                 if (T >= P) break;
             }
 
             // Right column: 7 telemetry channel cards (matches TestMonitor.inl)
-            DrawLabel(F.Running ? TEXT("TELEMETRY") : PreTest ? TEXT("ESTIMATED") : TEXT("FINAL SAMPLE"), 1004, 104, 16, MutedUI, true);
+            DrawLabel(F.Running ? TEXT("TELEMETRY") : !Trace ? TEXT("IDLE") : Failed ? TEXT("AT FAULT") : TEXT("LAST RUN"), 1004, 104, 16, MutedUI, true);
             struct FChan { const TCHAR* Name; const TCHAR* Unit; float Ceil; float FBenchReading::* Field; bool Dec; };
             const FChan Chans[] = {
                 {TEXT("Board power"), TEXT("W"), 450.f, &FBenchReading::Watts, false},
@@ -193,39 +198,38 @@ namespace Vectra
                 const float Val = R.*Chans[I].Field;
                 const FString ValStr = Chans[I].Dec ? FString::Printf(TEXT("%.1f %s"), Val, Chans[I].Unit)
                                                     : FString::Printf(TEXT("%s %s"), *FormatDigits(FMath::RoundToInt(Val)), Chans[I].Unit);
-                DrawLabel(ValStr, 1278, RowY + 20, 19, Active ? Signal : ReadoutWhite, true);
+                DrawLabel(Trace ? ValStr : Dash, 1278, RowY + 20, 19, Active ? Signal : ReadoutWhite, true);
             }
 
-            // Bottom-left Tuning & Status panel (#16191C / #282D32 / #76B900)
             Box(44, 438, 880, 140, SurfaceUI);
-            Box(44, 438, 880, 2, Signal);
-            DrawLabel(TEXT("RELAY TUNING"), 58, 448, 16, Signal, true);
-            DrawLabel(FString::Printf(TEXT("CORE %+d MHz   \u2022   MEM %+d MHz   \u2022   PL %d%%"),
-                F.Tuning.ClockOffsetMHz(), F.Tuning.MemClockOffsetMHz(), F.Tuning.PowerLimitPct), 210, 448, 15, ReadoutWhite, true);
-            Box(56, 476, 856, 1, Hairline);
-            const auto DrawBar = [&](float BX, float BY, const TCHAR* Name, float Frac, const FString& Val)
+            Box(44, 438, 880, 2, BadgeCol);
+            if (Boot)
             {
-                DrawLabel(Name, BX, BY, 14, MutedUI, false, true);
-                DrawLabel(Val, BX + 290, BY, 14, Signal, true);
-                Box(BX, BY + 24, 380, 5, Hairline);
-                Box(BX, BY + 24, 380.f * FMath::Clamp(Frac, 0.f, 1.f), 5, Signal);
-            };
-            DrawBar(58, 488, TEXT("Core Clock Offset"), float(F.Tuning.ClockOffsetSteps + 4) / 14.f, FString::Printf(TEXT("%+d MHz"), F.Tuning.ClockOffsetMHz()));
-            DrawBar(486, 488, TEXT("Memory Clock Offset"), float(F.Tuning.MemClockSteps + 4) / 14.f, FString::Printf(TEXT("%+d MHz"), F.Tuning.MemClockOffsetMHz()));
-            DrawBar(58, 534, TEXT("Power Limit"), float(F.Tuning.PowerLimitPct - 80) / 45.f, FString::Printf(TEXT("%d%%"), F.Tuning.PowerLimitPct));
-            const TCHAR* FanLabel = F.Tuning.FanCurveMode() == EFanCurveMode::Quiet ? TEXT("Quiet") :
-                                    F.Tuning.FanCurveMode() == EFanCurveMode::Aggressive ? TEXT("Aggressive") : TEXT("Balanced");
-            DrawBar(486, 534, TEXT("Fan Curve"), F.Tuning.FanCurveMode() == EFanCurveMode::Quiet ? 0.25f : F.Tuning.FanCurveMode() == EFanCurveMode::Aggressive ? 1.f : 0.6f, FanLabel);
+                const int32 Banks=Run.Spec.ChipsRequired();
+                const int32 Seen=F.ReducedMotion ? Banks : FMath::Min(Banks,1+FMath::FloorToInt(P*FCompanySimulation::BenchmarkSeconds*Banks/.90f));
+                const int32 Detected=FMath::Min(Seen*Run.Spec.PackageGB,TunedAt.Metrics.EffectiveVramGB);
+                DrawLabel(TEXT("POWER ON  /  MEMORY CHECK"),65,460,18,Signal,true);
+                DrawLabel(FString::Printf(TEXT("%d / %d GB"),Detected,Run.Spec.MemoryGB),65,496,36,ReadoutWhite,true);
+            }
+            else if (Trace)
+            {
+                DrawLabel(F.Running ? TEXT("ACTIVE TUNING") : TEXT("LAST RUN  /  TUNING"),65,460,18,MutedUI,true);
+                DrawLabel(FString::Printf(TEXT("CORE %+d MHz    MEM %+d MHz    POWER %d%%"),
+                    Run.Tune.ClockOffsetMHz(), Run.Tune.MemClockOffsetMHz(), Run.Tune.PowerLimitPct),
+                    65,505,23,ReadoutWhite,true);
+            }
+            else
+            {
+                DrawLabel(TEXT("AWAITING A TEST"),65,460,18,MutedUI,true);
+                DrawLabel(TEXT("Measurements appear after power-on."),65,505,23,ReadoutWhite,false);
+            }
 
             // Bottom summary strip
             Box(44, 594, 880, 88, SurfaceUI);
-            const int32 FinalScore = F.LastScore > 0 ? F.LastScore : TunedAt.Metrics.TunedScore;
             if (Failed)
             {
-                DrawLabel(F.FailState == EBenchFailReason::LiquidMetalShort ? TEXT("FAIL  /  LIQUID METAL SHORT CIRCUIT") :
-                          F.FailState == EBenchFailReason::ScorchedVRM ? TEXT("FAIL  /  SCORCHED VRM (>102 \u00B0C)") :
-                          TEXT("FAIL  /  DRIVER TIMEOUT / INSTABILITY CRASH"), 60, 610, 21, FaultRed, false, true);
-                DrawLabel(TEXT("Interact [E] to adjust tuning or return to workbench"), 60, 644, 17, MutedUI, false);
+                DrawLabel(F.FaultDetail,60,610,21,FaultRed,false,true);
+                DrawLabel(TEXT("Test stopped  /  Inspect the card before restarting."),60,644,17,MutedUI,false);
             }
             else if (F.Running)
             {
@@ -233,25 +237,27 @@ namespace Vectra
                 Box(60, 650, 840, 8, Hairline);
                 Box(60, 650, 840.f * P, 8, Signal);
             }
-            else if (F.Ready)
+            else if (Trace)
             {
-                const bool Pass = F.MeetsSpec && FinalScore >= F.RequiredScore && TunedAt.PassedSpec;
                 DrawLabel(FString::Printf(TEXT("%s   /   %s PTS   (TARGET %s PTS)"),
-                    Pass ? TEXT("PASS") : TEXT("BELOW SPEC"), *FormatDigits(FinalScore), *FormatDigits(F.RequiredScore)),
-                    60, 610, 22, Pass ? Signal : WarnAmber, true);
-                DrawLabel(Pass ? TEXT("Card meets buyer contract — ready to pack") : TEXT("Open Relay [E] to tune clocks and re-test"), 60, 644, 17, ReadoutWhite, false);
+                    Run.Passed ? TEXT("PASS") : TEXT("BELOW SPEC"), *FormatDigits(Run.Score), *FormatDigits(Run.Target)),
+                    60, 610, 22, BadgeCol, true);
+                DrawLabel(F.Removed ? TEXT("Card removed  /  Last test retained") :
+                    Run.Passed ? TEXT("Test complete  /  Result saved") : TEXT("Check the buyer target and retest."),
+                    60,644,17,ReadoutWhite,false);
             }
             else
             {
-                DrawLabel(FString::Printf(TEXT("TARGET %s PTS   \u2022   %d GB VRAM"), *FormatDigits(F.RequiredScore), F.RequiredVRAM), 60, 610, 21, Signal, true);
-                DrawLabel(F.Connected ? TEXT("Press E to open Relay, tune clocks & run 12 s benchmark") : TEXT("Assemble card and connect test rig at workbench"), 60, 644, 17, ReadoutWhite, false);
+                DrawLabel(FString::Printf(TEXT("TARGET %s PTS   /   %d GB VRAM"),*FormatDigits(F.RequiredScore),F.RequiredVRAM),60,610,21,Signal,true);
+                DrawLabel(F.Removed ? TEXT("Card removed") : F.Connected ? TEXT("Open Relay to power on the card.") :
+                    TEXT("Assemble the card and connect the test rig."),60,644,17,ReadoutWhite,false);
             }
 
             // Bottom bar
             Box(0, 696, 1440, 114, SurfaceUI);
             Box(0, 696, 1440, 1, Hairline);
-            DrawLabel(TEXT("E  Open Relay"), 46, 738, 22, Signal, false, true);
-            DrawLabel(F.Starter ? TEXT("Simulated workload  /  VX 10") : TEXT("Simulated workload  /  VX 90"), 560, 740, 20, MutedUI, false);
+            DrawLabel(F.Removed ? TEXT("Rig idle") : TEXT("Relay"),46,738,22,Signal,false,true);
+            DrawLabel(TEXT("Simulated workload"),560,740,20,MutedUI,false);
             return Layer + 2;
         }
 
@@ -263,6 +269,12 @@ namespace Vectra
 void AVectraLab::SyncBenchWidget()
 {
     if (!Mode || !Office || !Office->GetRootComponent()) return;
+#if !UE_BUILD_SHIPPING
+    // The legacy monitor fixture compares projected and widget glass.
+    static const bool ProjectedOnly = FParse::Param(FCommandLine::Get(),TEXT("VectraMonitorTest")) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("VectraWidgetPilot"));
+    if (ProjectedOnly) return;
+#endif
     const auto& Company = Mode->Simulation;
     const bool HasPC = Company.Equipment().Has(Vectra::EquipComputer) && !WaitingEquipment.Has(Vectra::EquipComputer);
     const bool Show = !bTitle && HasPC && (View == EView::Walk || View == EView::Lab || GetWorld()->GetTimeSeconds() < StationReadyAt);
@@ -313,12 +325,7 @@ void AVectraLab::SyncBenchWidget()
     const bool Reveal = !BenchWidget->IsVisible();
     if (Reveal) BenchWidget->SetVisibility(true);
 
-    const int32 ActiveSel = Company.GetOrder().Lab.Selection();
-    const Vectra::FGpuTuning BenchTune = Company.IsRunning() ? LastTestedTuning : ActiveTuning;
-    const Vectra::FBenchFace Snapshot(
-        Company, bRigConnected, BenchTune, CurrentSiliconQuality(ActiveSel),
-        GetBenchTuningConfig(), CurrentAssemblyDefects(ActiveSel),
-        BenchFailState, BenchFailProgress);
+    const Vectra::FBenchFace Snapshot(Company,Runs37,bRigConnected,BenchFailDetail,bReducedMotion);
     const auto Face = StaticCastSharedPtr<Vectra::SBenchFace>(BenchWidget->GetSlateWidget());
     if (Face && (Face->UpdateFace(Snapshot) || Reveal))
     {

@@ -9,6 +9,7 @@ class UMaterialInterface;
 
 namespace Vectra
 {
+    void MatchDeliveryFinish(AActor* Stock,AActor* ReferenceRig);
     // The carton carries up to twelve pieces in five packages. The
     // chips share one carrier during transfer, then leave it one at a time.
     struct FDeliveryPieces
@@ -18,6 +19,7 @@ namespace Vectra
         TWeakObjectPtr<AActor> Insert;
         TWeakObjectPtr<AActor> Organizer;
         TWeakObjectPtr<AActor> Items[Packages];
+        int32 CoolerLayout = 2;
     };
 
     struct FDeliveryProps
@@ -41,4 +43,5 @@ namespace Vectra
     // show Stock. Pass 1 for reduced motion or on a direct state restoration.
     void UpdateDeliveryPieces(const FDeliveryPieces& Pieces, bool bOpen, int32 Unpacked, float Progress, int32 PurchasedChips);
     void UpdateBenchKit(AActor* BenchKit, int32 Fitted, int32 ChipsFitted, int32 PurchasedChips);
+    void UpdateDeliveryCoolers(FDeliveryPieces& Pieces, AActor* Stock, AActor* Carry, AActor* BenchKit, int32 Layout);
 }

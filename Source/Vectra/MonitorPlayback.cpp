@@ -61,7 +61,9 @@ void AVectraLab::TestMonitorPilot()
         ScrewCount[0]=4;
         bRigConnected=true;
         Aim(-93.,391.);
-        return S.StartBenchmark(S.Revision());
+        if(!S.StartBenchmark(S.Revision())) return false;
+        ArmRelay37();
+        return S.IsRunning() && Runs37.Active.Id!=0;
     });
     Verify(2.f,TEXT("live glass"),[this,Pilot](){
         if (!Mode->Simulation.IsRunning() || View!=EView::Walk) return false;
@@ -87,7 +89,7 @@ void AVectraLab::TestMonitorPilot()
     Shot(13.70f,TEXT("FinalPanel.png"));
     Key(14.f,EKeys::E);
     At(15.05f,[this](){
-        TestPointer=FVector2D(1388,155);
+        TestPointer=FVector2D(1224,79); // Centre of the Relay history tab.
         bTestPointer=bTestPress=true;
     });
     Verify(15.42f,TEXT("completed test in Relay history"),[this](){
@@ -99,7 +101,11 @@ void AVectraLab::TestMonitorPilot()
         bTestPointer=bTestPress=true;
     });
     Verify(16.f,TEXT("locate memory-limited second turn"),[this](){
-        return bTestLog && LogPosition*12.f>7.65f && LogPosition*12.f<7.95f;
+        const auto& Run=Runs37.Latest;
+        return bTestLog && Run.Id && Run.Score==18450 &&
+            LogPosition*Vectra::BenchRunTicks>=Vectra::HairpinFirstTick-.001f &&
+            LogPosition*Vectra::BenchRunTicks<=Vectra::HairpinLastTick+.001f &&
+            FMath::IsNearlyEqual(Run.Sample(LogPosition).Reading.FPS,Run.Hairpin,.001f);
     });
     Shot(16.24f,TEXT("LowPoint.png"));
     At(16.40f,[this](){ bTestPointer=false; });

@@ -14,10 +14,18 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+#include "BoardState37.inl"
+
 void AVectraLab::OpenTitle()
 {
     using namespace Vectra;
     PauseInteractions(false,true);
+    Entry36.Reset();
+    CarryHands.Hide();
+    bEntry36=false;
+    EliReply36=0;
+    bGuided36=true;
+    Ledger36={};
     SettingsStart=-1.;
     ActiveSlot=INDEX_NONE;
     Mode->bCompanyPaused=true;
@@ -29,7 +37,7 @@ void AVectraLab::OpenTitle()
     SelectedSlot=0;
     TitleCursor=0;
     bTitleSlots=bTitleNew=false;
-    bBrandView=false;
+    bBrandView=false; VenturePage=-1; VentureRow=0; VentureNote.Reset(); AppliedLook=INDEX_NONE;
     TitlePointer=FVector2D(-1.,-1.);
     TitleFocusAt=-1.;
     int64 Latest=-1;
@@ -46,7 +54,8 @@ void AVectraLab::OpenTitle()
     TitleLastSlot=SelectedSlot;
     // Frame the live apartment behind the title. Clear carried objects and
     // temporary workstation poses before a different company can be opened.
-    Mode->Simulation=FCompanySimulation{};
+    // The first title is the same modest desk the player is about to inherit.
+    Mode->Simulation=Latest<0 ? FCompanySimulation::NewCompany() : FCompanySimulation{};
     PreviousKit=EKit::Empty;
     SpinProp.Reset();
     bSpinApp=bSpinPending=false;
@@ -90,6 +99,13 @@ void AVectraLab::OpenTitle()
     PhoneFeedbackText.Reset(); ToastText.Reset();
     PhoneFeedbackUntil=ToastUntil=-10.;
     bPizzaEverOrdered=false;
+    FoldCarton();
+    PendingCarton=INDEX_NONE;
+    bPhoneCursor=bArrivalAlert=false;
+    bMakingFounder=false;
+    FounderProfile={};
+    KeyPickupAt=-1.;
+    ArrivalKeys.Show(false);
     MoveInBits=0x7F;
     PizzaState=PizzaKind=PizzaSlices=0;
     PizzaDue=0.;
@@ -97,7 +113,9 @@ void AVectraLab::OpenTitle()
     ActiveTuning=LastPassingTuning=Vectra::FGpuTuning::Stock();
     LastTestedTuning=Vectra::FGpuTuning::Stock();
     HasLastPassing=false;
+    Runs37={}; Outcome37={};
     bEvalPendingAfterRun=false;
+    bCraftEvaluated=false; CraftAt=CraftSoundAt=-10.; CraftLabel.Reset();
     bBotChatEscConsumed=false;
     bBinnedDie=false;
     PersonalRecords=Vectra::FPersonalRecords{};
@@ -182,11 +200,32 @@ void AVectraLab::StartSlot(bool bNew)
     if (bNew)
     {
         Record=FCompanySave{};
-        Record.State=FCompanySimulation::NewCompany().Snapshot();
+        auto Startup=FCompanySimulation::NewCompany();
+        if(bMakingFounder)
+        {
+            auto Identity=Startup.Brand();
+            const FString Person=FounderName.TrimStartAndEnd();
+            const FString BrandName=FounderBusiness.TrimStartAndEnd();
+            if(Person.Len()>20 || BrandName.Len()>20) return;
+            FMemory::Memzero(Identity.Company,sizeof(Identity.Company));
+            FMemory::Memzero(FounderDraft.Name,sizeof(FounderDraft.Name));
+            FMemory::Memcpy(Identity.Company,TCHAR_TO_ANSI(*BrandName),BrandName.Len());
+            FMemory::Memcpy(FounderDraft.Name,TCHAR_TO_ANSI(*Person),Person.Len());
+            if(!FounderDraft.Valid() || !Startup.SetBrand(Identity,Startup.Revision()))
+            {
+                MenuNotice=TEXT("Use at least one letter or number in each name.");
+                return;
+            }
+            Record.Work.Founder=FounderDraft;
+            Record.Work.Landing=FounderDraft.Keys ? 0 : 1;
+            Record.Work.Guided=bGuided36;
+            Record.Work.Account.Push(0,0,Startup.Cash(),1);
+        }
+        Record.State=Startup.Snapshot();
         // Fresh move-in: apartment starts empty with moving boxes to unpack,
         // and balcony telescope / weather station are ordered from the Phone (Q).
         Record.Work.Rail.Owned=0;
-        Record.Work.MoveInBits=0;
+        Record.Work.MoveInBits=bMakingFounder && FounderDraft.Keys ? 0x7F : 0;
 #if !UE_BUILD_SHIPPING
         // Existing menu/autosave regressions explicitly exercise the old three-contract family.
         if (bAutomated && FParse::Param(FCommandLine::Get(),TEXT("VectraRetailFixture")))
@@ -233,7 +272,22 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     Home.PickedAt=Record.Work.PickedAt;
     Presets=Record.Work.Presets;
     InstrumentSetup=Record.Work.Rail;
+    OpenMovingBox=PendingCarton=INDEX_NONE;
+    bArrivalAlert=false;
+    bMakingFounder=false;
+    Entry36.Reset();
+    FounderProfile=Record.Work.Founder;
+    bEntry36=!Visiting && Record.Work.Landing!=0;
+    bGuided36=Record.Work.Guided!=0;
+    EliReply36=Record.Work.Reply;
+    Ledger36=Record.Work.Account;
+    if(!Ledger36.Count) Ledger36.Push(0,0,Record.State.Cash,WorldTime(Record.State.History.Elapsed).Day);
+    CarryHands.Left.Look.Apply(FounderProfile);
+    CarryHands.Right.Look.Apply(FounderProfile);
+    Phone3D.Look.Apply(FounderProfile);
     MoveInBits=Record.Work.MoveInBits & 0x7F;
+    KeyPickupAt=-1.;
+    ArrivalKeys.Show(!Visiting && !bEntry36 && !FounderProfile.Keys && !(MoveInBits&64));
     PizzaState=Record.Work.PizzaState;
     PizzaKind=Record.Work.PizzaKind;
     PizzaSlices=Record.Work.PizzaSlices;
@@ -245,6 +299,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
         (Record.Work.HasLastPassing ? Record.Work.LastPassingTuning : Record.Work.ActiveTuning);
     HasLastPassing=Record.Work.HasLastPassing!=0;
     bEvalPendingAfterRun=bMidRun;
+    bCraftEvaluated=false; CraftAt=CraftSoundAt=-10.; CraftLabel.Reset();
     bBotChatEscConsumed=false;
     bBinnedDie=false;
     CoopBot.Reset();
@@ -319,6 +374,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     LastSaveRevision=Mode->Simulation.Revision();
     Mode->bCompanyPaused=bTitle=false;
     bCartonOpen=Record.bCartonOpen;
+    Cooling37=UnplugAt37=ConnectAt=-10.;
     bRigConnected=Record.bRigConnected;
     bRiserSeated=Record.Work.Riser!=0;
     bWindowOpen=Record.bWindowOpen;
@@ -344,6 +400,15 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
             (Record.bRigConnected || Mode->Simulation.IsRunning() || Mode->Simulation.Dispatch()!=EDispatch::Bench))
             ScrewCount[I]=4;
     }
+    LoadBoard37(Record.Work);
+    Runs37=Record.Work.Runs37;
+    ResetBenchFailure();
+    if(bMidRun && !Visiting) ArmRelay37();
+    else if(!Visiting && Runs37.Latest.Id && Runs37.Latest.FaultTick>=0 &&
+            Runs37.Latest.Job==Mode->Simulation.JobIndex() && Mode->Simulation.Assembled() &&
+            Runs37.Latest.Spec==Mode->Simulation.GetOrder().Lab.Board() &&
+            Runs37.Latest.Defects==CurrentAssemblyDefects(Record.State.Selection))
+        Diagnose37(Runs37.Latest,false);
     bDeskVisited=Record.bDeskVisited;
     InboxRow=PlotIndex=ShopRow=HouseholdRow=0;
     bHouseholdShop=false;
@@ -361,8 +426,27 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     NextSaveAt=ArrivedAt+.5;
     Walker->MouseSpeed=LookSpeed;
     SetView(EView::Walk);
+    if(!Visiting && !bDeskVisited && MoveInBits==0 && Mode->Simulation.Starter())
+        Walker->SetLook(FounderProfile.Keys ? -36.f : -40.f,FounderProfile.Keys ? -33.f : -32.1f);
     AllowClickAt=ArrivedAt+.20;
     MenuNotice.Reset();
+}
+
+bool AVectraLab::PayHome36(bool Rent)
+{
+    if(!Mode || ActiveSlot<0 || bEntry36 || !SaveProgress(true)) return false;
+    auto& Company=Mode->Simulation;
+    const int Day=Vectra::WorldTime(Company.ElapsedSeconds()).Day;
+    const int Due=Rent ? Ledger36.Rent(Day) : Ledger36.Utilities(Day);
+    const auto Prior=Company;
+    const auto OldLedger=Ledger36;
+    if(!Company.PayLease(Due,Company.Revision())) return false;
+    (Rent ? Ledger36.RentPaid : Ledger36.UtilityPaid)+=Due;
+    Ledger36.Push(Rent?6:7,-Due,Company.Cash(),Day);
+    if(SaveProgress(true)) return true;
+    Ledger36=OldLedger;
+    Company=Prior;
+    return false;
 }
 
 bool AVectraLab::SaveProgress(bool bForce)
@@ -371,6 +455,7 @@ bool AVectraLab::SaveProgress(bool bForce)
     if (ActiveSlot<0 || !Mode || bTitle) return true;
     const double Now=GetWorld()->GetTimeSeconds();
     if (!bForce && Now<NextSaveAt) return !bSaveFailed;
+    if(Runs37.Active.Id && !Mode->Simulation.IsRunning()) RecordRelay37(Outcome37.FirstFaultTick>=0);
     auto Save=CaptureCompany();
     const auto& Sim=Mode->Simulation;
     const auto& Last=Slots[ActiveSlot];
@@ -391,6 +476,7 @@ bool AVectraLab::SaveProgress(bool bForce)
         bSaveFailed=true;
         return false;
     }
+    Ledger36=Save.Work.Account;
     Slots[ActiveSlot]=Save;
     SlotStatus[ActiveSlot]=ESaveStatus::Valid;
     LastSaveRevision=Sim.Revision();
@@ -436,6 +522,12 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     Save.Work.Presets=Presets;
     Save.Work.Rail=InstrumentSetup;
     Save.Work.MoveInBits=MoveInBits;
+    Save.Work.Founder=FounderProfile;
+    Save.Work.Guided=bGuided36;
+    Save.Work.Landing=bEntry36;
+    Save.Work.Reply=EliReply36;
+    Save.Work.Account=Ledger36;
+    if(ActiveSlot>=0) Save.Work.Account.Capture(Slots[ActiveSlot].State,Save.State,WorldTime(Sim.ElapsedSeconds()).Day);
     Save.Work.PizzaState=PizzaState;
     Save.Work.PizzaKind=PizzaKind;
     Save.Work.PizzaSlices=PizzaSlices;
@@ -489,5 +581,9 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     Save.bDeskVisited=bDeskVisited;
     Save.bWindowOpen=bWindowOpen;
     Save.bPatioOpen=bPatioOpen;
+    if(Sim.GetOrder().IsShipped() && Runs37.Latest.Job==Sim.JobIndex() && Runs37.Latest.Passed)
+        Runs37.Shipped[Sim.JobIndex()]=Runs37.Latest;
+    Save.Work.Runs37=Runs37;
+    SaveBoard37(Save.Work);
     return Save;
 }

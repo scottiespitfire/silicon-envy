@@ -1,12 +1,22 @@
 #pragma once
 
 #include "KitchenGeometry.h"
+#include "MakerGlyphs.h"
 
 // Centimetres in the existing assembly frames. The PCB, removable parts,
 // impellers and tool each own their sections. No ticking mesh generation.
 namespace VectraHardware
 {
     inline const FName StripeTag(TEXT("VX90BrandStripe"));
+    inline const FName ShellTag(TEXT("MakerShell"));
+    inline const FName InteriorTag(TEXT("MakerRecess"));
+    inline const FName TrimTag(TEXT("MakerTrim"));
+    inline const FName ChromeTag(TEXT("MakerChrome"));
+    inline const FName FrameTag(TEXT("MakerFrame"));
+    inline const FName RotorTags[]={TEXT("MakerRotorA"),TEXT("MakerRotorB"),TEXT("MakerRotorC")};
+    inline const FName PackTag(TEXT("MakerCarton"));
+    inline const FName BandTag(TEXT("MakerBand"));
+    inline const FName DieTag(TEXT("MakerDie"));
 
     struct FMetalwork : KitchenGeometry::FShape
     {
@@ -137,6 +147,27 @@ namespace VectraHardware
         }
     };
 
+    // Small physical print die, shared by the shroud and both mailer poses.
+    // Rewrite this section only when a company, design or generation changes.
+    inline void Imprint(UProceduralMeshComponent* Mesh,int32 Design,int32 Generation,
+                        FVector LogoAt,double Width,FVector SeriesAt,double Height)
+    {
+        if(!Mesh) return;
+        FMetalwork Print;
+        const auto Stroke=[&](FVector Center,double Size)
+        {
+            return [Center,Size,&Print](double X,double Y,double U,double V,double W)
+            {
+                Print.Line(Center+FVector(-Y,X,0.)*Size,Center+FVector(-V,U,0.)*Size,W*Size);
+            };
+        };
+        Vectra::MakerGlyphs::Logo(Design,Stroke(LogoAt,Width));
+        Vectra::MakerGlyphs::Generation(FMath::Clamp(Generation,1,99),Stroke(SeriesAt,Height));
+        Mesh->SetMaterial(1,Mesh->GetMaterial(0));
+        Mesh->CreateMeshSection(1,Print.Points,Print.Indices,Print.Normals,Print.UV,
+            TArray<FColor>(),Print.Tangents,false);
+    }
+
     struct FHardware
     {
         UMaterialInterface* Surface;
@@ -195,6 +226,19 @@ namespace VectraHardware
             Nickel.Housing({0,0,.357},{3.81,3.81,.064},.10);
             Die.Housing({0,0,.435},{3.62,3.62,.103},.053);
             Print.Stamp({0,0,.489},.52);
+            // Laser-etched orientation corner and wafer trace on the die.
+            // Leave the middle strip free for compound and the player mark.
+            Print.PadFace({-1.41,-1.41,.490},.079,12);
+            for (int32 I=0;I<24;++I)
+            {
+                const double Y=-.92+I*.08;
+                Print.Line({.95,Y,.490},{I%5==0 ? 1.35 : 1.27,Y,.490},I%3==1 ? .056 : .026);
+            }
+            for (int32 I=0;I<6;++I)
+                for (int32 J=0;J<6;++J)
+                    if(I==0 || J==0 || ((0x5B937U>>((I*7+J)%19))&1U))
+                        Print.Line({-1.45+I*.081,.92+J*.081,.490},
+                                   {-1.39+I*.081,.92+J*.081,.490},.060);
             for (double S : {-1.,1.})
             {
                 for (int32 I=-5; I<=5; ++I)
@@ -436,6 +480,90 @@ namespace VectraHardware
             Finish(Parent,Porcelain,{.275f,.143f,.066f},.36f,.1f);
         }
 
+        // Board-local, not a cable accessory. The outer rail of the heatsink
+        // ends at X 5.27. The receptacle is soldered immediately outboard.
+        // The mating face lies at 6.45 and the cable approaches along -X.
+        UProceduralMeshComponent* PowerSocket(USceneComponent* Parent) const
+        {
+            FMetalwork Shell,Terminals;
+            const auto Wall=[&](double X,double Y,double Z,double L,double W,double H)
+            {
+                Shell.Block({X,5.78+Y,1.01+Z},{L,W,H});
+            };
+            Wall(5.53,0.,-.005,.39,3.29,1.47);
+            Wall(5.92,0.,-.704,1.06,3.31,.19);
+            Wall(5.92,0., .714,1.06,3.31,.112);
+            for (double S : {-1.,1.})
+            {
+                Wall(6.075,1.537*S,.02,.75,.202,1.267);
+                Wall(6.075,1.028*S,.57,.75,.804,.172);
+                Wall(5.68,1.476*S,-.812,.60,.22,.134);
+                Wall(5.976,1.616*S,-.06,.492,.148,.68);
+            }
+            // Six columns of paired current contacts. The thin top pocket
+            // takes only the four sense contacts and keys the orientation.
+            Wall(6.069,0.,0.,.75,2.9,.071);
+            Wall(6.069,0.,.477,.75,2.9,.052);
+            for(int32 I=0; I<6; ++I)
+            {
+                const double Y=(I-2.5)*.49;
+                if(I<5) Wall(6.069,Y+.245,0.,.75,.069,.978);
+                for(double Sign : {-1.,1.})
+                    Terminals.Block({5.970,5.78+Y,1.01+Sign*.245},{.542,.104,.104});
+                Terminals.Joint({5.502,5.78+Y,.152},.365,.204,.18,.039);
+            }
+            for(int32 I=0; I<4; ++I)
+                Terminals.Block({5.98,5.78+(I-1.5)*.278,1.585},{.533,.086,.062});
+            // Moulded latch stop and alignment chevron visible past the fins.
+            Wall(6.13,0.,.828,.25,.74,.131);
+            for(double S : {-1.,1.})
+                Terminals.Line({6.02,5.78+S*.94,1.786},{6.303,5.78+S*.94,1.786},.086);
+            auto* Body=Finish(Parent,Shell,Graphite,.47f,.05f);
+            Finish(Body,Terminals,{.83f,.54f,.181f},.25f,.79f);
+            return Body;
+        }
+
+        // Captive PH1 head with sloping walls down to the actual cross recess.
+        // The bit engages .055 cm below the top. Screw and coil have distinct
+        // transforms so driving never resizes the head or shifts its axis.
+        static void ScrewHead(FMetalwork& Steel,FMetalwork& Recess,FVector P)
+        {
+            Steel.Revolve(P,{{.132,-.199},{.134,-.114},{.259,-.105},
+                {.269,-.09},{.251,-.035},{.215,0.}},24);
+            const auto Polar=[&](int32 I)
+            {
+                const double A=I*UE_DOUBLE_PI/12.;
+                return P+FVector(.215*FMath::Cos(A),.215*FMath::Sin(A),0.);
+            };
+            for(int32 Quadrant=0;Quadrant<4;++Quadrant)
+            {
+                const FRotator R(0.,Quadrant*90.,0.);
+                const FVector Groove[]={{.161,0.,0.},{.161,.044,0.},{.093,.044,0.},
+                    {.059,.059,0.},{.044,.093,0.},{.044,.161,0.},{0.,.161,0.}};
+                const FVector Depth(0.,0.,-.076);
+                for(int32 J=0;J<6;++J)
+                {
+                    const FVector A=R.RotateVector(Groove[J]),B=R.RotateVector(Groove[J+1]);
+                    const int32 K=Quadrant*6+J;
+                    Steel.Face(P+A,Polar(K),Polar(K+1),P+B);
+                    Steel.Face(P+A,P+B,P+B*.75+Depth,P+A*.75+Depth);
+                }
+            }
+            Recess.PadFace(P+FVector(0.,0.,-.075),.179,20);
+        }
+
+        static void ScrewSpring(FMetalwork& Steel)
+        {
+            TArray<FVector> Path;
+            Path.Reserve(41);
+            for(int32 I=0;I<=40;++I)
+            {
+                const double A=I*UE_DOUBLE_PI/10.;
+                Path.Add({.217*FMath::Cos(A),.217*FMath::Sin(A),.008+.307*I/40.});
+            }
+            Steel.Tube(Path,.022,FVector::UpVector,7);
+        }
+
         void Radiator(USceneComponent* Parent) const
         {
             FMetalwork Foil,Fold,Nickel,Copper,Insulator;
@@ -631,24 +759,35 @@ namespace VectraHardware
             Finish(Parent,Contacts,FLinearColor::FromSRGBColor(FColor(251,249,240)),.43f,.02f);
         }
 
-        void Casing(USceneComponent* Parent)
+        // The four captive screws, fin returns and outside dimensions are
+        // fixed. Change just the five existing sections on a layout switch.
+        static double RotorY(int32 Layout,int32 Index)
+        {
+            return Layout==3 ? (Index-1)*9.30 : (Index==0 ? -8.15 : 8.15);
+        }
+        static double RotorScale(int32 Layout) { return Layout==3 ? .79 : 1.; }
+
+        void Casing(USceneComponent* Parent,int32 Layout=2,bool Recut=false)
         {
             FMetalwork Body,Shadow,Edge,Bright,Paint;
             // Join a circular inlet to its square frame. These are real
             // openings with visible stator spokes and separate metal lips.
-            for (double Side : {-1.,1.})
+            const bool Triple=Layout==3;
+            const double Factor=RotorScale(Layout);
+            const double HalfBay=Triple ? 4.65 : 5.83;
+            for(int32 Bay=0;Bay<Layout;++Bay)
             {
-                const FVector Center(0.,Side*8.15,0.);
-                auto Corner=[Center](int32 I,double Size,double Z)
+                const FVector Center(0.,RotorY(Layout,Bay),0.);
+                auto Corner=[Center,HalfBay](int32 I,double Size,double Z)
                 {
-                    const double A=UE_DOUBLE_PI*(I/48.+.25);
+                    const double A=2.*UE_DOUBLE_PI*(I/96.+.125);
                     const FVector R(FMath::Cos(A),FMath::Sin(A),0.);
-                    return Center+R*(Size/FMath::Max(FMath::Abs(R.X),FMath::Abs(R.Y)))+FVector(0.,0.,Z);
+                    return Center+R*FVector(Size,HalfBay,0.)/FMath::Max(FMath::Abs(R.X),FMath::Abs(R.Y))+FVector(0.,0.,Z);
                 };
-                auto Lip=[Center](int32 I,double Z)
+                auto Lip=[Center,Factor](int32 I,double Z)
                 {
-                    const double A=UE_DOUBLE_PI*(I/48.+.25);
-                    return Center+FVector(5.32*FMath::Cos(A),5.32*FMath::Sin(A),Z);
+                    const double A=2.*UE_DOUBLE_PI*(I/96.+.125);
+                    return Center+FVector(5.32*Factor*FMath::Cos(A),5.32*Factor*FMath::Sin(A),Z);
                 };
                 for (int32 I=0;I<96;++I)
                 {
@@ -657,9 +796,10 @@ namespace VectraHardware
                     Body.Face(Corner(I,5.83,-.35),Lip(I,-.35),Lip(J,-.35),Corner(J,5.83,-.35));
                     Body.Face(Corner(I,5.83,-.35),Corner(J,5.83,-.35),Corner(J,5.83,.41),Corner(I,5.83,.41));
                 }
-                Shadow.Revolve(Center,{{5.44,.43},{5.27,.42},{5.21,.32},{5.21,-.35},{5.41,-.35}},96);
-                Edge.Revolve(Center,{{5.52,.38},{5.50,.47},{5.42,.55},{5.33,.54},{5.23,.43},{5.23,.31}},96);
-                Bright.Revolve(Center,{{5.44,.535},{5.42,.56},{5.36,.56},{5.33,.54}},96);
+                const int32 Segments=Triple ? 64 : 96;
+                Shadow.Revolve(Center,{{5.44*Factor,.43},{5.27*Factor,.42},{5.21*Factor,.32},{5.21*Factor,-.35},{5.41*Factor,-.35}},Segments);
+                Edge.Revolve(Center,{{5.52*Factor,.38},{5.50*Factor,.47},{5.42*Factor,.55},{5.33*Factor,.54},{5.23*Factor,.43},{5.23*Factor,.31}},Segments);
+                Bright.Revolve(Center,{{5.44*Factor,.535},{5.42*Factor,.56},{5.36*Factor,.56},{5.33*Factor,.54}},Segments);
                 // Three-point motor mount below the bearing, visible when
                 // separating the cooler. Stationary hardware stays on the frame.
                 Shadow.Revolve(Center,{{0.,-.366},{1.20,-.366},{1.25,-.295},{1.25,-.24},{1.13,-.222}},32);
@@ -667,10 +807,29 @@ namespace VectraHardware
                 for (int32 K=0;K<3;++K)
                 {
                     const double A=K*120.+22.;
-                    Shadow.Block(Center+FRotator(0.,A,0.).RotateVector({2.75,0,-.25}),{5.55,.34,.21},A+8.);
+                    Shadow.Block(Center+FRotator(0.,A,0.).RotateVector({2.75*Factor,0,-.25}),{5.55*Factor,.34,.21},A+8.);
                     const FVector Lug=Center+FRotator(0.,A,0.).RotateVector({.99,0,0});
                     Edge.Revolve(Lug,{{0.,-.383},{.111,-.383},{.123,-.365}},12);
                 }
+            }
+            if(Layout==1)
+            {
+                // The unpowered end is an open, ribbed pass-through above
+                // the fin stack. Bridge the rails, leaving real gaps.
+                for(double Side : {-1.,1.})
+                {
+                    Body.Housing({Side*5.39,8.15,0.},{.88,11.66,.78},.15);
+                    Body.Housing({0.,8.15+Side*5.48,0.},{10.,.7,.78},.15);
+                }
+                for(int K=-8;K<=8;++K)
+                {
+                    Body.Block({0.,8.15+K*.55,-.01},{10.19,.21,.70},6.);
+                    Edge.Block({0.,8.15+K*.55,.35},{10.19,.05,.04},6.);
+                }
+                Paint.Block({5.38,8.15,.402},{.25,9.62,.042});
+            }
+            for(double Side : {-1.,1.})
+            {
                 // Nineteen open slots between raked webs in each end cap.
                 // The rolled lip catches the bench lamp, with the stationary
                 // copper returns visible underneath when the cover seats.
@@ -703,6 +862,7 @@ namespace VectraHardware
                     Shadow.Line(CornerA,CornerB,.095);
                     Bright.Line(CornerA+FVector(Side*.049,End*.049,.002),
                                 CornerB+FVector(Side*.049,End*.049,.002),.033);
+                    if(Triple) continue;
                     Shadow.Line({Side*5.66,End*3.69,.418},{Side*4.48,End*2.51,.418},.087);
                     Edge.Line({Side*4.47,End*2.51,.42},{Side*2.84,End*2.51,.42},.107);
                     for(int K=0;K<4;++K)
@@ -712,24 +872,37 @@ namespace VectraHardware
                 {
                     // The HUD/PH1 bit targets Z 2.24 at a shroud offset of 1.70.
                     const FVector P(5.43*End,14.35*Side,0.);
-                    Shadow.Revolve(P,{{.38,.40},{.35,.456},{.21,.456}},28);
-                    Shadow.PadFace(P+FVector(0,0,.456),.21,28);
-                    Edge.Revolve(P,{{.332,.446},{.325,.464},{.264,.464},{.247,.456}},24);
-                    Bright.Revolve(P,{{.25,.44},{.246,.495},{.20,.54}},28);
-                    Bright.PadFace(P+FVector(0,0,.54),.20,28);
-                    for (double A : {19.,109.}) Shadow.Block(P+FVector(0,0,.542),{.305,.073,.012},A);
+                    // Static ferrule. The moving head and spring are cached
+                    // separately and survive a change of shroud layout.
+                    Shadow.Revolve(P,{{.38,.396},{.36,.418},{.143,.418}},28);
+                    Shadow.PadFace(P+FVector(0,0,.417),.15,20);
+                    Edge.Revolve(P,{{.344,.401},{.331,.429},{.291,.429},{.277,.414}},24);
                     // The captive guide stays inside the loose shroud's
                     // -.42 cm tray clearance. The deeper socket stays on the cooler.
                     Shadow.Revolve(P,{{.19,-.42},{.245,-.40},{.245,-.29}},16);
                 }
             }
+            if(Triple)
+            {
+                // Keep both printed lines on a fixed rail outside the rotor.
+                for(double Side : {-1.,1.})
+                {
+                    Shadow.Housing({Side*5.06,0.,.445},{1.29,6.22,.108},.15);
+                    Paint.Block({Side*5.02,Side*7.32,.445},{.36,8.14,.10});
+                    Paint.Block({Side*5.02,-Side*4.52,.445},{.36,2.48,.10});
+                }
+            }
+            else
+            {
             Body.Housing({0.,0.,0.},{11.67,4.68,.78},.12);
             Edge.Housing({0.,0.,.386},{11.58,4.31,.16},.32);
             Shadow.Housing({0.,0.,.471},{11.34,3.91,.078},.26);
             // The lab prints the player-selected edition on this flat bridge.
             for (double S : {-1.,1.})
             {
-                for (int I=0;I<11;++I)
+                // Reserve the smooth centre for the hot-stamped maker mark,
+                // the existing two name lines and the generation code.
+                for (int I=4;I<11;++I)
                 {
                     const double X=S*(1.4+I*.37);
                     Body.Block({X,0.,.525},{.20,3.26,.059},-9.);
@@ -745,10 +918,25 @@ namespace VectraHardware
                 Paint.Block({0.,S*2.19,.427},{9.18,.32,.10});
                 Paint.Block({S*4.89,S*2.19,.427},{.29,.32,.10});
             }
-            Finish(Parent,Body,Graphite,.36f,.36f,true,nullptr,true);
-            Finish(Parent,Shadow,Carbon,.44f,.16f);
-            Finish(Parent,Edge,Titanium,.30f,.83f,false,nullptr,true);
-            Finish(Parent,Bright,Aluminium,.23f,.84f);
+            }
+            if(Recut)
+            {
+                for(const auto& Child : Parent->GetAttachChildren())
+                {
+                    auto* Mesh=Cast<UProceduralMeshComponent>(Child);
+                    if(!Mesh) continue;
+                    if(Mesh->ComponentHasTag(ShellTag)) Body.Write(Mesh);
+                    else if(Mesh->ComponentHasTag(InteriorTag)) Shadow.Write(Mesh);
+                    else if(Mesh->ComponentHasTag(TrimTag)) Edge.Write(Mesh);
+                    else if(Mesh->ComponentHasTag(ChromeTag)) Bright.Write(Mesh);
+                    else if(Mesh->ComponentHasTag(StripeTag)) Paint.Write(Mesh);
+                }
+                return;
+            }
+            Finish(Parent,Body,Graphite,.36f,.36f,true,nullptr,true)->ComponentTags.Add(ShellTag);
+            Finish(Parent,Shadow,Carbon,.44f,.16f)->ComponentTags.Add(InteriorTag);
+            Finish(Parent,Edge,Titanium,.30f,.83f,false,nullptr,true)->ComponentTags.Add(TrimTag);
+            Finish(Parent,Bright,Aluminium,.23f,.84f)->ComponentTags.Add(ChromeTag);
             auto* Inlay=Finish(Parent,Paint,Graphite,.37f,.06f,false,Stripe);
             Inlay->ComponentTags.Add(StripeTag);
             Stripe=CastChecked<UMaterialInstanceDynamic>(Inlay->GetMaterial(0));
