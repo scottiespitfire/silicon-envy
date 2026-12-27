@@ -267,6 +267,13 @@ private:
     int32 HouseholdRow=0;
     double LastLeafSound=-10.;
     bool bMailOpen = false;
+    // Optional OCI co-op. The original solo and private-Tailscale paths are unchanged.
+    TSharedPtr<class FOCIClient> OnlineSession;
+    TSharedPtr<class SBorder> OnlinePanel;
+    bool bInviteVisible=false;
+    void OpenOnlinePanel(bool bHost);
+    void CloseOnlinePanel();
+    void CopyOnlineInvite();
     bool bSettings = false;
     bool bSettingsKeys = false;
     bool bSettingsGraphics = false;
