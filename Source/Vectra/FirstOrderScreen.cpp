@@ -2356,6 +2356,30 @@ void AVectraLab::DrawWalk()
         (Lift || ReturnToMat) ? TEXT("item:graphicscard:")+Job :
         Door ? TEXT("room:patio") : Window ? TEXT("room:window") :
         Book ? TEXT("device:courier") : FString();
+    if (OnlineSession.IsValid() && !OnlineSession->SessionId.IsEmpty() &&
+        !OnlineSession->Connected())
+    {
+        Status=TEXT("Connection lost. Interactions paused.");
+        return;
+    }
+    if (OnlineSession.IsValid() && OnlineSession->Connected() &&
+        !OnlineResource.IsEmpty() && !OnlineLeases.Contains(OnlineResource))
+    {
+        const FString Name=OnlineSession->OccupantName(OnlineResource);
+        if (!Name.IsEmpty()) Status=Name+TEXT(" is currently using this.");
+    }
+    TArray<FString> Completed;
+    for (const FString& Held:OnlineLeases)
+    {
+        const bool IsBox=Held.StartsWith(TEXT("box:inbound:"));
+        const bool IsItem=Held.StartsWith(TEXT("item:organizer:")) ||
+                          Held.StartsWith(TEXT("item:graphicscard:"));
+        if ((IsBox && Held!=OnlineResource) ||
+            (IsItem && Held!=OnlineResource && Kit!=EKit::Carried &&
+             Dispatch!=EDispatch::Carrying))
+            Completed.Add(Held);
+    }
+    for (const FString& Held:Completed) CommitOnlineLease(Held);
     const bool DeferredNow=bOnlineDeferredUse && OnlineDeferredResource==OnlineResource;
     if (bOnlineDeferredUse && !DeferredNow)
     {
@@ -2474,13 +2498,6 @@ void AVectraLab::DrawWalk()
         if (OnlineSession.IsValid() && OnlineSession->Connected() &&
             !OnlineResource.IsEmpty() && OnlineLeases.Contains(OnlineResource))
         {
-            auto State=MakeShared<FJsonObject>();
-            State->SetNumberField(TEXT("simulation_revision"),int32(Sim.Revision()));
-            State->SetNumberField(TEXT("kit"),int32(Sim.Kit()));
-            State->SetNumberField(TEXT("dispatch"),int32(Sim.Dispatch()));
-            State->SetBoolField(TEXT("carton_open"),bCartonOpen);
-            State->SetBoolField(TEXT("patio_open"),bPatioOpen);
-            State->SetBoolField(TEXT("window_open"),bWindowOpen);
             const bool KeepLeased=Receiving ||
                 (OnlineResource.StartsWith(TEXT("item:organizer:")) && Kit==EKit::Carried) ||
                 (OnlineResource.StartsWith(TEXT("item:graphicscard:")) && Dispatch==EDispatch::Carrying);
