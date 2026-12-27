@@ -5,6 +5,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Base64.h"
 
 void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
 {
@@ -42,6 +43,28 @@ void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
         const TSharedPtr<FJsonObject>* State=nullptr;
         if (Event->TryGetObjectField(TEXT("state"),State) && State && State->IsValid())
         {
+            // The same validated company snapshot used by the existing co-op
+            // is replicated once when an interactable is exited, never per screw.
+            FString Sender;
+            Event->TryGetStringField(TEXT("owner"),Sender);
+            FString Encoded;
+            if (Sender!=OnlineSession->PlayerId &&
+                (*State)->TryGetStringField(TEXT("company_state_b64"),Encoded))
+            {
+                TArray<uint8> Data;
+                Vectra::FCompanySave Remote;
+                if (FBase64::Decode(Encoded,Data) &&
+                    Vectra::DecodeVisit(Data,Remote) && Mode &&
+                    Mode->Simulation.Restore(Remote.State))
+                {
+                    Home.FollowRoom(Remote.HomeBits,Home.TVChannel());
+                    bRigConnected=Remote.bRigConnected;
+                    bCartonOpen=Remote.bCartonOpen;
+                    bHarborOn=Remote.Work.FanOn!=0;
+                    WaitingEquipment=Remote.Work.Delivery;
+                    SyncWorkshop();
+                }
+            }
             bool Flag=false;
             if (Resource.StartsWith(TEXT("box:inbound:")) && (*State)->TryGetBoolField(TEXT("carton_open"),Flag))
                 bCartonOpen=Flag;
@@ -151,6 +174,9 @@ void AVectraLab::CommitOnlineLease(const FString& Resource)
     State->SetBoolField(TEXT("carton_open"),bCartonOpen);
     State->SetBoolField(TEXT("patio_open"),bPatioOpen);
     State->SetBoolField(TEXT("window_open"),bWindowOpen);
+    TArray<uint8> Snapshot;
+    if (Vectra::EncodeVisit(CaptureCompany(),Snapshot))
+        State->SetStringField(TEXT("company_state_b64"),FBase64::Encode(Snapshot));
     OnlineReleasing.Add(Resource);
     OnlineSession->CommitAndRelease(Resource,OnlineObjectRevisions.FindRef(Resource),State);
     // Retain ownership until the server sends the committed unlock.
