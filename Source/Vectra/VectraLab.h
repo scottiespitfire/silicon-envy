@@ -274,6 +274,22 @@ private:
     void OpenOnlinePanel(bool bHost);
     void CloseOnlinePanel();
     void CopyOnlineInvite();
+
+    struct FOnlineRemotePose
+    {
+        FVector PreviousEye=FVector::ZeroVector, CurrentEye=FVector::ZeroVector;
+        FRotator PreviousLook=FRotator::ZeroRotator, CurrentLook=FRotator::ZeroRotator;
+        double PreviousTime=0., CurrentTime=0.;
+        bool Ready=false;
+    };
+    TMap<FString,FOnlineRemotePose> OnlinePoses;
+    TMap<FString,TSharedPtr<struct FVisitFounder>> OnlineBodies;
+    TSet<FString> OnlineLeases;
+    bool bOnlineGrantBypass=false, bOnlinePendingClaim=false, bOnlineDeferredUse=false;
+    FString OnlineDeferredResource;
+    void HandleOnlineEvent(const TSharedPtr<class FJsonObject>& Event);
+    void TickOnline();
+
     bool bSettings = false;
     bool bSettingsKeys = false;
     bool bSettingsGraphics = false;
