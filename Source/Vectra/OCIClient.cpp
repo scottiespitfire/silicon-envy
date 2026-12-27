@@ -307,6 +307,29 @@ void FOCIClient::OpenSocket()
         if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Event) || !Event.IsValid()) return;
         FString Kind;
         if (!Event->TryGetStringField(TEXT("type"),Kind)) return;
+        if (Kind==TEXT("lease_update"))
+        {
+            const FString Resource=Event->GetStringField(TEXT("resource"));
+            FString Owner,OwnerName;
+            if (Event->TryGetStringField(TEXT("used_by"),Owner) &&
+                Event->TryGetStringField(TEXT("owner_name"),OwnerName) && !Owner.IsEmpty())
+                Self->ResourceOwners.Add(Resource,OwnerName);
+            else
+                Self->ResourceOwners.Remove(Resource);
+        }
+        if (Kind==TEXT("snapshot"))
+        {
+            Self->ResourceOwners.Reset();
+            const TSharedPtr<FJsonObject>* Locks=nullptr;
+            if (Event->TryGetObjectField(TEXT("locks"),Locks) && Locks && Locks->IsValid())
+                for (const auto& Entry : (*Locks)->Values)
+                {
+                    const TSharedPtr<FJsonObject> Lock=Entry.Value->AsObject();
+                    FString OwnerName;
+                    if (Lock.IsValid() && Lock->TryGetStringField(TEXT("owner_name"),OwnerName))
+                        Self->ResourceOwners.Add(Entry.Key,OwnerName);
+                }
+        }
         if (Kind==TEXT("claim_result"))
         {
             const FString Id=Event->GetStringField(TEXT("request_id"));
@@ -325,6 +348,12 @@ void FOCIClient::OpenSocket()
                 Self->Revision=FMath::Max(Self->Revision,Event->GetIntegerField(TEXT("revision")));
             if (Event->HasField(TEXT("session_revision")))
                 Self->Revision=FMath::Max(Self->Revision,Event->GetIntegerField(TEXT("session_revision")));
+        }
+        if (Kind==TEXT("error"))
+        {
+            FString Message;
+            Event->TryGetStringField(TEXT("message"),Message);
+            Self->Status=Message;
         }
         if (Self->OnEvent) Self->OnEvent(Event);
     });
@@ -355,6 +384,23 @@ void FOCIClient::ClaimResource(const FString& Resource,FClaimReply Callback)
     auto Payload=Message(TEXT("claim"));
     Payload->SetStringField(TEXT("resource"),Resource);
     Payload->SetStringField(TEXT("request_id"),RequestId);
+    SendJson(Payload);
+}
+
+FString FOCIClient::OccupantName(const FString& Resource) const
+{
+    const FString* Name=ResourceOwners.Find(Resource);
+    return Name ? *Name : FString();
+}
+
+void FOCIClient::CommitAndRelease(const FString& Resource,int32 ExpectedRevision,
+                                  const TSharedPtr<FJsonObject>& State)
+{
+    if (!Connected() || !State.IsValid()) return;
+    auto Payload=Message(TEXT("commit_release"));
+    Payload->SetStringField(TEXT("resource"),Resource);
+    Payload->SetNumberField(TEXT("expected_revision"),ExpectedRevision);
+    Payload->SetObjectField(TEXT("state"),State);
     SendJson(Payload);
 }
 
@@ -514,6 +560,7 @@ void FOCIClient::Disconnect()
     if (Socket.IsValid()) Socket->Close();
     Socket.Reset();
     Claims.Reset();
+    ResourceOwners.Reset();
     SessionId.Empty();
     PlayerId.Empty();
     InviteCode.Empty();
