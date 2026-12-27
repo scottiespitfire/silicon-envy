@@ -1,0 +1,105 @@
+#include "VectraLab.h"
+#include "OCIClient.h"
+#include "VisitFounder.h"
+#include "WorkshopPawn.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "HAL/PlatformTime.h"
+
+void AVectraLab::HandleOnlineEvent(const TSharedPtr<FJsonObject>& Event)
+{
+    if (!Event.IsValid() || !OnlineSession.IsValid()) return;
+    FString Kind;
+    if (!Event->TryGetStringField(TEXT("type"),Kind)) return;
+    if (Kind==TEXT("player_left"))
+    {
+        const FString Id=Event->GetStringField(TEXT("player_id"));
+        if (auto* Body=OnlineBodies.Find(Id))
+            if (Body->IsValid()) (*Body)->Clear();
+        OnlineBodies.Remove(Id);
+        OnlinePoses.Remove(Id);
+        return;
+    }
+    if (Kind==TEXT("player_pose"))
+    {
+        const FString Id=Event->GetStringField(TEXT("player_id"));
+        if (Id.IsEmpty() || Id==OnlineSession->PlayerId) return;
+        const TSharedPtr<FJsonObject>* PosePtr=nullptr;
+        if (!Event->TryGetObjectField(TEXT("pose"),PosePtr) || !PosePtr || !PosePtr->IsValid()) return;
+        const auto& Pose=*PosePtr;
+        double X=0.,Y=0.,Z=0.,Yaw=0.,Pitch=0.;
+        if (!Pose->TryGetNumberField(TEXT("x"),X) || !Pose->TryGetNumberField(TEXT("y"),Y) ||
+            !Pose->TryGetNumberField(TEXT("z"),Z) || !Pose->TryGetNumberField(TEXT("yaw"),Yaw) ||
+            !Pose->TryGetNumberField(TEXT("pitch"),Pitch)) return;
+        const FVector Eye(X,Y,Z);
+        if (Eye.ContainsNaN()) return;
+        const FRotator Look(Pitch,Yaw,0.);
+        const double Now=FPlatformTime::Seconds();
+        auto& Remote=OnlinePoses.FindOrAdd(Id);
+        Remote.PreviousEye=Remote.Ready ? Remote.CurrentEye : Eye;
+        Remote.PreviousLook=Remote.Ready ? Remote.CurrentLook : Look;
+        Remote.PreviousTime=Remote.Ready ? Remote.CurrentTime : Now-.0833;
+        Remote.CurrentEye=Eye;
+        Remote.CurrentLook=Look;
+        Remote.CurrentTime=Now;
+        Remote.Ready=true;
+        return;
+    }
+    if (Kind==TEXT("snapshot"))
+    {
+        // Late join: after credentials are accepted the server supplies all
+        // active poses and resource leases. The game supplies the full save
+        // from the initial-save endpoint before applying live updates.
+        const TSharedPtr<FJsonObject>* Poses=nullptr;
+        if (Event->TryGetObjectField(TEXT("poses"),Poses) && Poses && Poses->IsValid())
+        {
+            for (const auto& Entry : (*Poses)->Values)
+            {
+                if (Entry.Key==OnlineSession->PlayerId) continue;
+                auto Pose=Entry.Value->AsObject();
+                if (!Pose.IsValid()) continue;
+                auto Msg=MakeShared<FJsonObject>();
+                Msg->SetStringField(TEXT("type"),TEXT("player_pose"));
+                Msg->SetStringField(TEXT("player_id"),Entry.Key);
+                Msg->SetObjectField(TEXT("pose"),Pose);
+                HandleOnlineEvent(Msg);
+            }
+        }
+    }
+}
+
+void AVectraLab::TickOnline()
+{
+    if (!OnlineSession.IsValid() || !OnlineSession->Connected() ||
+        !Walker || !PlayerOwner || !GetWorld() || !Office) return;
+    if (!bTitle && !bSettings)
+    {
+        const FRotator Facing=PlayerOwner->GetControlRotation();
+        OnlineSession->SendPose(Walker->EyeLocation(),Facing.Yaw,Facing.Pitch);
+    }
+    const double Now=FPlatformTime::Seconds();
+    for (auto& Entry : OnlinePoses)
+    {
+        const auto& P=Entry.Value;
+        if (!P.Ready) continue;
+        if (Now-P.CurrentTime>5.)
+        {
+            if (auto* Body=OnlineBodies.Find(Entry.Key))
+                if (Body->IsValid()) (*Body)->Clear();
+            continue;
+        }
+        TSharedPtr<FVisitFounder>& Model=OnlineBodies.FindOrAdd(Entry.Key);
+        if (!Model.IsValid()) Model=MakeShared<FVisitFounder>();
+        if (Model->Style<0 && !Model->Create(GetWorld(),Surface,1)) continue;
+        // One hundred milliseconds of interpolation delay smooths jitter in
+        // the server's ~12.5 Hz snapshots without extrapolating through walls.
+        const double RenderTime=Now-.10;
+        const double Span=FMath::Max(.001,P.CurrentTime-P.PreviousTime);
+        const float Alpha=float(FMath::Clamp((RenderTime-P.PreviousTime)/Span,0.,1.));
+        const FVector Eye=FMath::Lerp(P.PreviousEye,P.CurrentEye,Alpha);
+        const FRotator Facing=FMath::Lerp(P.PreviousLook,P.CurrentLook,Alpha);
+        Model->Pose(Eye-FVector(0,0,165),Facing,Walker->EyeLocation(),
+                    GetWorld()->GetDeltaSeconds(),GetWorld()->GetTimeSeconds(),
+                    false,false,bReducedMotion);
+    }
+}
