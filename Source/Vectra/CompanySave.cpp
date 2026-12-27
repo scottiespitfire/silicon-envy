@@ -858,3 +858,27 @@ bool Vectra::DecodeVisit(const TArray<uint8>& Bytes,FCompanySave& Out)
     Out=Value;
     return true;
 }
+
+
+bool Vectra::EncodeSessionSave(FCompanySave Value,TArray<uint8>& Bytes)
+{
+    using namespace CompanyFiles;
+    if (!Valid(Value)) return false;
+    uint32 Version=FileVersion;
+    Bytes.Reset();
+    FMemoryWriter Writer(Bytes,true);
+    return Fields(Writer,0,Value,Version) && !Writer.IsError() && Writer.Tell()<=MaxBytes;
+}
+
+bool Vectra::DecodeSessionSave(const TArray<uint8>& Bytes,FCompanySave& Out)
+{
+    using namespace CompanyFiles;
+    if (Bytes.IsEmpty() || Bytes.Num()>MaxBytes) return false;
+    FMemoryReader Reader(Bytes,true);
+    FCompanySave Value;
+    uint32 Version=0;
+    if (!Fields(Reader,0,Value,Version) || Reader.IsError() ||
+        Version!=FileVersion || Reader.Tell()!=Bytes.Num() || !Valid(Value)) return false;
+    Out=Value;
+    return true;
+}
