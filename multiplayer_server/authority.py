@@ -112,6 +112,9 @@ def load():
                     doc["locks"] = {}
                     doc["poses"] = {}
                     doc["recent_requests"] = {}
+                    for player in doc["players"].values():
+                        player["online"] = False
+                        player.pop("connection_id", None)
                     SESSIONS[doc["id"]] = doc
             except (OSError, ValueError, KeyError):
                 continue
