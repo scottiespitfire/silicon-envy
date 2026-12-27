@@ -352,12 +352,13 @@ def update_object(sid, token, rid, expected_revision, value, release_after=False
         expire_leases(session)
         lock = session['locks'].get(rid)
         require(lock is not None and lock['owner'] == pid, 'Lease not held', 409)
-        require(isinstance(value, dict) and len(json.dumps(value)) <= 65536, 'Invalid object state')
+        require(isinstance(value, dict) and len(json.dumps(value)) <= 1024 * 1024, 'Invalid object state')
         old = session['objects'].get(rid, {'revision': 0, 'state': {}})
         require(old['revision'] == expected_revision, 'Stale object revision', 409)
         record = {'revision': old['revision'] + 1, 'state': value}
-        session['objects'][rid] = record
         session['revision'] += 1
+        record['session_revision'] = session['revision']
+        session['objects'][rid] = record
         session['updated'] = time.time()
         persist(session)
         if release_after:
