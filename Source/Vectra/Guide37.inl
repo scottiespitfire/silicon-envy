@@ -6,7 +6,16 @@
     const FString UndoLabel37=BenchBindings.BenchLabel(EKeys::U);
     FString Service37=UndoLabel37+TEXT("  /  Unplug first. Back out the screws, then lift the shroud and cooler.");
     FString Tip37=QuickFit ? BenchBindings.BenchLabel(EKeys::F)+TEXT("  /  Quick fit available") :
-        TEXT("Accept Nora's 8 GB order to unlock Quick fit.");
+        TEXT("Quick fit unlocks on the second job, whichever buyer you choose.");
+    if(Fitted<2)
+        Service37=NeedsStencil() ? TEXT("Move all the way between the two stops. Holding still prints nothing.") :
+            ToolCaption+TEXT("   Align, then press again to fit.   /   ")+CancelCaption+TEXT("   Put down.");
+    else if(Preparing && Prep[Design]==0)
+        Service37=TEXT("Manual   /   Hold over each chip. Release in green. Above 250 C damages the board.");
+    else if(Preparing)
+        Service37=TEXT("Center each pad. Leave no bare patches on the die. Right click and hold to zoom.");
+    if(NeedsStencil() || (Preparing && Prep[Design]==0 && HandsOn))
+        Tip37=TEXT("Assisted sweep   /   Hold ")+ToolCaption+TEXT(" to move the tool for you.");
     if (Testing)
     {
         Service37=TEXT("Relay is running. Wait for the result before unplugging.");

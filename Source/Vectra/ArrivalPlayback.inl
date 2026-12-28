@@ -190,7 +190,14 @@ if(Write && FParse::Param(FCommandLine::Get(),TEXT("VectraArrival")))
     PhaseOffset+=.73f;
     Key(3.50f,EKeys::E);
     Check(4.36f,TEXT("office from first day"),[this](){return View==EView::Desk && bDesktop && !ReadMail;});
-    Key(4.56f,EKeys::One);
+    Shot(4.46f,TEXT("FirstApps50.png"));
+    Hit(4.69f,256,625);
+    Check(5.04f,TEXT("all apps retains the unopened order"),[this](){return bDesktop && bAllApps50 && !ReadMail;});
+    Shot(5.14f,TEXT("AllApps50.png"));
+    Hit(5.42f,1016,625);
+    Check(5.79f,TEXT("first order shortcuts restored"),[this](){return bDesktop && !bAllApps50 && !ReadMail;});
+    PhaseOffset+=1.6f;
+    Hit(4.56f,193,165);
     Key(5.07f,EKeys::Enter);
     Check(5.48f,TEXT("first mail from Eli"),[this](){return bMailOpen && (ReadMail&1);});
     Shot(5.60f,TEXT("MovingMail.png"));

@@ -9,6 +9,8 @@
 #include "Widgets/SWindow.h"
 #include "Engine/GameViewportClient.h"
 #include "WorldClock.h"
+#include "LateShift47.h"
+#include "Components/AudioComponent.h"
 extern bool WriteStage38(const TCHAR* Mark,const Vectra::FCompanySave& Save);
 #include "CompanySave.h"
 #include "LocalNews.h"
@@ -96,6 +98,11 @@ void AVectraLab::TestStarter()
         ResumeAfter=Time+1.20f;
     };
 
+    if(FParse::Param(FCommandLine::Get(),TEXT("VectraNightDrive47")))
+    {
+#include "NightDrivePlayback47.inl"
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraCraftRoute")))
     {
 #include "Workflow38.inl"
@@ -307,6 +314,20 @@ void AVectraLab::TestStarter()
             });
             Check(3.35f+I*1.25f,TEXT("reload with no duplicate visit"),SameDrop);
         }
+        // Closing the door must prevent an E press aimed at a box from
+        // collecting it through the panel. E can only reopen the door.
+        Look(4.89f,-220.,-110.,-90.f,-4.f);
+        Key(5.50f,EKeys::E);
+        Check(6.07f,TEXT("front door manually shut"),[this](){
+            return Block48.Manual && !Block48.Open && Block48.Yaw<.01;
+        });
+        Look(6.16f,-295.,-65.,-59.f,-46.f);
+        Key(6.40f,EKeys::E);
+        Check(6.85f,TEXT("closed door shields all three boxes"),[this,&Sim](){
+            return Sim.Kit()==EKit::Delivered && !bCartonOpen && !WaitingEquipment.Held &&
+                Sim.GroceriesAtDoor() && Block48.Accessible();
+        });
+        ReadbackDelay+=2.25f;
         // Target the middle of the three deliveries first. Its carton
         // must be reachable while the two workshop boxes are still stacked.
         Look(4.92f,-295.,-65.,-59.f,-46.f);
@@ -371,7 +392,15 @@ void AVectraLab::TestStarter()
                 GearBox->IsHidden() && !PrinterBox->IsHidden();
         });
         Look(15.04f,-295.,-65.,-43.4f,-37.f);
+        // Check clearance before the press. The last item leaving the mat
+        // triggers the automatic close, so check the held carton afterwards.
+        Check(15.31f,TEXT("door clear for printer pickup"),[this](){
+            return Block48.Accessible() && !WaitingEquipment.Held;
+        });
         Key(15.34f,EKeys::E);
+        Check(15.56f,TEXT("collect printer immediately after approaching"),[this](){
+            return WaitingEquipment.Next()==EquipPrinter && PrinterBox && !PrinterBox->IsHidden();
+        });
         Look(15.64f,-165.,-32.,5.55f,-16.f);
         Key(15.97f,EKeys::E);
         Check(16.36f,TEXT("printer installed after kit first"),[this,&Sim,Initial,Bill](){

@@ -66,7 +66,7 @@ if(Primary)
     {
         // Compare consecutive tunes first. At a customer handoff use
         // the actual shipped card, even if a different attempt was pinned.
-        if(Candidate(RunSlots-1) && Runs37.Best40.Job==Primary->Job) CompareIndex=RunSlots-1;
+        if(Runs37.BestCertified50() && Candidate(RunSlots-1) && Runs37.Best40.Job==Primary->Job) CompareIndex=RunSlots-1;
         else if(Candidate(1) && Runs37.Previous.Job==Primary->Job) CompareIndex=1;
         else if(Candidate(2) && Runs37.Pin.Job==Primary->Job) CompareIndex=2;
         else if(Primary->Job>0 && Candidate(Primary->Job+2)) CompareIndex=Primary->Job+2;
@@ -99,13 +99,13 @@ for(int32 I=0;I<RunSlots;++I)
     const bool NoArchive=!Have && ((I==2 && Order.HasReference()) ||
         (I>=3 && ((I-3)<Sim.JobIndex() || (I-3==Sim.JobIndex() && Order.IsShipped()))) ||
         (I==0 && (Sim.HasResult() || Sim.WasTested(Sim.Tier()) || Sim.JobIndex()>0)));
-    const FString Label=I==RunSlots-1 ? FString(TEXT("Best stable net")) : I==0 ? FString(TEXT("Latest")) : I==1 ? FString(TEXT("Previous")) :
+    const FString Label=I==RunSlots-1 ? FString(Have && !Runs37.BestCertified50() ? TEXT("Legacy reference") : TEXT("Best certified net")) : I==0 ? FString(TEXT("Latest")) : I==1 ? FString(TEXT("Previous")) :
         I==2 ? FString(TEXT("Pinned")) : Have ? TEXT("Shipped   /   ")+Client(R) :
         FString::Printf(TEXT("Shipment %d"),I-2);
     HistoryUI.Type(Digits(I+1),120,Y+31,22,Selected ? Accent : StudioMuted);
     HistoryUI.Type(Label,150,Y+18,19,Have ? StudioWhite : StudioMuted,600,0,274);
     HistoryUI.Body(Have ? TEXT("#")+Digits(R.Id)+TEXT("    ")+GB(R.Spec.MemoryGB)+TEXT("    ")+RunVerdict(R) :
-        I==RunSlots-1 ? FString(TEXT("Awaiting a stable pass")) : NoArchive ? FString(TEXT("Older save, no trace")) : I>=3 ? FString(TEXT("Not shipped")) :
+        I==RunSlots-1 ? FString(TEXT("No certified pass yet")) : NoArchive ? FString(TEXT("Older save, no trace")) : I>=3 ? FString(TEXT("Not shipped")) :
         I==2 ? FString(TEXT("No run pinned")) : FString(TEXT("No attempt saved")),
         150,Y+43,18,Have && !R.Passed ? Attention : Selected ? Accent : StudioMuted,0,275);
 }
@@ -353,15 +353,16 @@ else
     const bool NoraTest=Personal && Primary->Job==1 && Primary->Spec.MemoryGB==8;
     const FString Requirement=NoraTest ? FString(TEXT("Optional efficiency test    /    Stable lap, 60+ FPS through the hairpin and 115 W max at peak.")) :
         FString::Printf(TEXT("Run #%d    /    Target %d pts    /    Hairpin 7.10 to 8.40 s    /    Peak power 10 to 12 s"),Primary->Id,Primary->Target);
-    const bool RecallBest40=Runs37.Best40.Id && Runs37.Best40.Job==Sim.JobIndex() &&
+    const bool RecallBest40=Runs37.BestCertified50() && Runs37.Best40.Job==Sim.JobIndex() &&
         Runs37.Best40.Spec==Sim.GetOrder().Lab.Board() && ReadyRig37() && !Sim.IsRunning() && !GuestMat() &&
         Vectra::FRunBook37::SameDesign40(Runs37.Best40.Product,Sim.BuildSpec()) &&
         Runs37.Best40.SQ==CurrentSiliconQuality(Sim.GetOrder().Lab.Selection());
     const bool BestHot40=RecallBest40 && Over(496,660,971,31);
     if(BestHot40) Round(496,660,971,31,5,HistoryRule);
-    HistoryUI.Body(Runs37.Best40.Id ? FString::Printf(TEXT("Best stable #%d    $%d net    /    %+d core   %+d memory   %d%% power    %s"),
+    HistoryUI.Body(Runs37.BestCertified50() ? FString::Printf(TEXT("Best certified #%d    $%d net    /    %+d core   %+d memory   %d%% power    %s"),
         Runs37.Best40.Id,Runs37.Best40.Net,Runs37.Best40.Tune.ClockOffsetMHz(),Runs37.Best40.Tune.MemClockOffsetMHz(),
-        Runs37.Best40.Tune.PowerLimitPct,RecallBest40 ? TEXT("V   Load tuning") : TEXT("")) : Requirement,500,675,19,StudioBody,0,970);
+        Runs37.Best40.Tune.PowerLimitPct,RecallBest40 ? TEXT("V   Load tuning") : TEXT("")) :
+        Runs37.Best40.Id ? FString(TEXT("Legacy reference only. Run Relay again for a certified comparison.")) : Requirement,500,675,19,StudioBody,0,970);
     using FHistoryBook46=Vectra::FRunBook37;
     const bool Latest46=Primary->Id==Runs37.Latest.Id;
     const bool Prior46=Primary->Id==Runs37.Previous.Id;
@@ -402,7 +403,7 @@ else
     {
         const auto State46=Latest46 ? static_cast<FHistoryBook46::EQuality40>(Runs37.LastState40) :
             Prior46 ? static_cast<FHistoryBook46::EQuality40>(Runs37.PriorState40) :
-            BestRun46 ? FHistoryBook46::Stable40 : FHistoryBook46::Unknown40;
+            BestRun46 && Runs37.BestCertified50() ? FHistoryBook46::Stable40 : FHistoryBook46::Unknown40;
         const char* Why46=FHistoryBook46::StabilityBlock46(Primary->Defects,true,Bits40,true,State46);
         HistoryUI.Body((Bits40&Vectra::Craft::Stable) ? FString(TEXT("Relay certified stability automatically on this run.")) :
             Why46 && State46!=FHistoryBook46::Unknown40 ? FString(TEXT("No stability award   /   "))+UTF8_TO_TCHAR(Why46) :

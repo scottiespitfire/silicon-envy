@@ -279,8 +279,25 @@ namespace Vectra
         }
         bool Offer(int Buyer,int Extra,bool Decline,unsigned Expected)
         {
+            if(Buyer<0 || Buyer>=FEdition::BuyerCount(JobIndex())) return false;
+            return SelectOffer47(Buyer,Extra,Decline,Expected);
+        }
+        // A letter may replace an unpaid draft or start a new one after an
+        // approval. Commit both steps together, without purchasing the kit.
+        bool DraftMail47(int Buyer,unsigned Expected)
+        {
+            if(Expected!=Version || !(Buyer==FEdition::Jules47 ? JulesAvailable47() : JulesLead47(Buyer))) return false;
+            if(!CanBeginNextOrder()) return Buyer!=BuildSpec().Buyer && SelectOffer47(Buyer,0,false,Expected);
+            auto Next=*this;
+            if(!Next.BeginNextOrder(Expected) || !Next.SelectOffer47(Buyer,0,false,Next.Revision())) return false;
+            *this=Next;
+            return true;
+        }
+    private:
+        bool SelectOffer47(int Buyer,int Extra,bool Decline,unsigned Expected)
+        {
             const int Count=FEdition::BuyerCount(JobIndex());
-            if(Expected!=Version || KitState!=EKit::Empty || Buyer<0 || Buyer>=Count || Extra<0 ||
+            if(Expected!=Version || KitState!=EKit::Empty || Extra<0 ||
                Extra>PriceLimit(Buyer) || Extra%5) return false;
             auto& E=Venture.Cards[JobIndex()];
             if(E.Declined&(1<<Buyer)) return false;
@@ -296,6 +313,7 @@ namespace Vectra
             if(E==Old || GroceryBudget()<0 || ProductCost(JobIndex())>=PriceFor(JobIndex())-10) { E=Old; return false; }
             ++Version; return true;
         }
+    public:
         int Credits() const {return 2*ApprovedCount()-Venture.Studied();}
         bool Study(int Node,unsigned Expected)
         {
@@ -572,10 +590,10 @@ namespace Vectra
             int GB=0,Stripe=0,Score=0;
             double ApprovedAt=-1.;
         };
-        FAcceptedEdition LatestApproval() const
+        FAcceptedEdition LatestApproval() const { return ApprovalFor47(ApprovedCount()-1); }
+        FAcceptedEdition ApprovalFor47(int Job) const
         {
-            const int Job=JobIndex()-(AtDestination() ? 0 : 1);
-            if(Job<0) return {};
+            if(Job<0 || Job>=ApprovedCount()) return {};
             const int Target=JobCash(Job+1);
             int Previous=0;
             for(int I=1; I<History.Count; ++I)

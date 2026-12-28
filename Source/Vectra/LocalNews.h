@@ -1,6 +1,8 @@
 #pragma once
 
 #include "WorldClock.h"
+#include "MarketTrend.h"
+#include "LocalNewsSchedule47.h"
 
 namespace Vectra::LocalNews
 {
@@ -67,60 +69,71 @@ namespace Vectra::LocalNews
     struct FBulletin
     {
         const TCHAR* Place;
-        const TCHAR* Headline;
-        const TCHAR* Detail;
+        const TCHAR* Lines[4];
         int32 Shot; // Court, trees, neighborhood or sky.
+        int32 Voice=0; // Stable clip key, even when stories share a camera.
         int32 Slot=0;
     };
 
-    inline FBulletin Current(const FInWorldTime& Now)
+    inline FBulletin Current(const FInWorldTime& Now,bool Sponsors=false,
+                              const FNewsFacts47& Facts={},unsigned DeskMask=0)
     {
         static constexpr FBulletin Makers[]={
-            {TEXT("CHERRY HILL"),TEXT("Repair cafe saves nine PCs"),TEXT("One still had a floppy drive"),2},
-            {TEXT("ELKTON, MD"),TEXT("Students restore arcade cabinet"),TEXT("The top score survived the fix"),2},
-            {TEXT("CECIL COUNTY"),TEXT("Library lends out microscopes"),TEXT("A chip lab donated the first six"),2},
-            {TEXT("ELKTON, MD"),TEXT("Teen builds PC in a lunchbox"),TEXT("The handle doubles as a stand"),2},
-            {TEXT("CHERRY HILL"),TEXT("Two sisters rebuild a radio"),TEXT("It was their dad's first kit"),2}
+            {TEXT("CHERRY HILL"),{TEXT("Nine PCs saved in Cherry Hill"),TEXT("Volunteers ran a repair cafe"),TEXT("One still had a floppy drive"),TEXT("They even found a disk to test it")},2,1},
+            {TEXT("ELKTON, MD"),{TEXT("An arcade is back in Elkton"),TEXT("Students fixed a dead cabinet"),TEXT("The game rebooted with a surprise"),TEXT("The high score was still there")},2,2},
+            {TEXT("CECIL COUNTY"),{TEXT("Microscopes at the county library"),TEXT("A local chip lab donated six"),TEXT("Borrow one for a closer look"),TEXT("All it takes is a library card")},2,3},
+            {TEXT("ELKTON, MD"),{TEXT("An Elkton teen built a PC"),TEXT("The case is a metal lunchbox"),TEXT("The PC fits in a backpack"),TEXT("Fold the handle back for a stand")},2,4},
+            {TEXT("CHERRY HILL"),{TEXT("Two sisters rebuild a radio"),TEXT("Their dad made it from a kit"),TEXT("He was a kid when he soldered it"),TEXT("Tonight he picks the station")},2,5}
+        };
+        static constexpr FBulletin Spots[]={
+            {TEXT("SPONSOR"),{TEXT("Still hearing your computer?"),TEXT("Meet the Hushfin Eighty"),TEXT("Bigger blades, slower spins"),TEXT("Give your ears a night off")},2,75},
+            {TEXT("SPONSOR"),{TEXT("That tiny screw you lost?"),TEXT("Check your sleeve"),TEXT("Pin Harbor magnetic parts tray"),TEXT("Every screw has a spot")},2,76},
+            {TEXT("SPONSOR"),{TEXT("Three minutes into a render"),TEXT("Fans already screaming?"),TEXT("Blue Heron thermal paste"),TEXT("One tube, many quiet evenings")},2,77},
+            {TEXT("SPONSOR"),{TEXT("One more cable"),TEXT("Save a trip across town"),TEXT("Dockside Components in Elkton"),TEXT("Open late for early deadlines")},2,78},
+            {TEXT("SPONSOR"),{TEXT("What's in that mystery box?"),TEXT("We have no idea either"),TEXT("Cherry Hill Parts Swap, Saturday"),TEXT("Bring a board and a good story")},2,79},
+            {TEXT("SPONSOR"),{TEXT("Take the guesswork out"),TEXT("Pocket Rail power meter"),TEXT("See what your card draws"),TEXT("Right on your desk")},2,80},
+            {TEXT("SPONSOR"),{TEXT("Hear that?"),TEXT("A back panel that actually fits"),TEXT("Look for the new Bayframe case"),TEXT("At your local computer shop")},2,81},
+            {TEXT("SPONSOR"),{TEXT("Put down the soldering iron"),TEXT("Your pizza is here"),TEXT("Cherry Hill Slice delivers"),TEXT("Even on benchmark night")},2,82}
         };
         static constexpr FBulletin Neighbors[]={
-            {TEXT("CHERRY HILL"),TEXT("A cat gets three names"),TEXT("Three families fed the same tabby"),1},
-            {TEXT("ELKTON, MD"),TEXT("Baker trades pies for bike parts"),TEXT("His delivery trike rides again"),2},
-            {TEXT("CECIL COUNTY"),TEXT("School band borrows a barn"),TEXT("The cows get front row seats"),2},
-            {TEXT("CHERRY HILL"),TEXT("Free book box gets a second roof"),TEXT("The first one houses a wren"),1},
-            {TEXT("ELKTON, MD"),TEXT("Local gardener finds lost ring"),TEXT("A carrot grew through the band"),2}
+            {TEXT("CHERRY HILL"),{TEXT("One Cherry Hill cat, three names"),TEXT("A family met two neighbors"),TEXT("All three were feeding one tabby"),TEXT("Dinner was never in doubt")},1,6},
+            {TEXT("ELKTON, MD"),{TEXT("An Elkton baker traded two pies"),TEXT("A neighbor had spare bike parts"),TEXT("The deal fixed a delivery trike"),TEXT("Fresh bread is back on the road")},2,7},
+            {TEXT("CECIL COUNTY"),{TEXT("A school band borrows a barn"),TEXT("The first rehearsal is underway"),TEXT("There is room for every instrument"),TEXT("The cows got front row seats")},2,8},
+            {TEXT("CHERRY HILL"),{TEXT("A tiny library gets a new roof"),TEXT("The old one is still in place"),TEXT("A wren built a nest underneath"),TEXT("The books are staying dry too")},1,9},
+            {TEXT("ELKTON, MD"),{TEXT("An Elkton gardener finds her ring"),TEXT("It had been missing for years"),TEXT("She dug it up with the carrots"),TEXT("One grew right through the band")},2,10}
         };
         static constexpr FBulletin Court[]={
-            {TEXT("CHERRY HILL"),TEXT("Pickup game goes to overtime"),TEXT("A bank shot settles it, 23 to 21"),0},
-            {TEXT("CHERRY HILL"),TEXT("New record at the foul line"),TEXT("Lee hit 37 shots in a row"),0},
-            {TEXT("CHERRY HILL"),TEXT("Twins split the skills contest"),TEXT("One won on speed, one on aim"),0},
-            {TEXT("CHERRY HILL"),TEXT("Coach brings back the sky hook"),TEXT("Six rookies try it on film"),0}
+            {TEXT("CHERRY HILL"),{TEXT("Overtime on the Cherry Hill court"),TEXT("Both teams were tied at 21"),TEXT("A bank shot broke the tie"),TEXT("Final score, 23 to 21")},0,11},
+            {TEXT("CHERRY HILL"),{TEXT("A record at the free throw line"),TEXT("Lee sank the first ten shots"),TEXT("Then another ten, and ten more"),TEXT("The streak ended at 37")},0,12},
+            {TEXT("CHERRY HILL"),{TEXT("Twins split the skills contest"),TEXT("One won the speed round"),TEXT("The other barely missed a shot"),TEXT("Two trophies went to one house")},0,13},
+            {TEXT("CHERRY HILL"),{TEXT("The sky hook returns to practice"),TEXT("A coach brought back the old move"),TEXT("Six rookies gave it a try"),TEXT("The whole session is on film")},0,14}
         };
         static constexpr FBulletin Woods[]={
-            {TEXT("FAIR HILL"),TEXT("Bird count adds a red-tailed hawk"),TEXT("A kid spotted it from the trail"),1},
-            {TEXT("ELKTON, MD"),TEXT("Creek footbridge gets new planks"),TEXT("Local volunteers finished by noon"),1},
-            {TEXT("FAIR HILL"),TEXT("Trail crew repairs footbridge"),TEXT("Old fence posts did the trick"),1},
-            {TEXT("CHERRY HILL"),TEXT("Lost parrot lands in an oak"),TEXT("Its owner heard the doorbell"),1}
+            {TEXT("FAIR HILL"),{TEXT("A late entry at Fair Hill"),TEXT("The bird count was almost over"),TEXT("A child looked up from the trail"),TEXT("A red-tailed hawk made the list")},1,15},
+            {TEXT("ELKTON, MD"),{TEXT("Elkton footbridge reopens"),TEXT("The worn planks are gone"),TEXT("Volunteers brought new boards"),TEXT("They finished the job by noon")},1,16},
+            {TEXT("FAIR HILL"),{TEXT("A footbridge saved at Fair Hill"),TEXT("The trail crew needed supports"),TEXT("A stack of fence posts was handy"),TEXT("Now they hold up the crossing")},1,17},
+            {TEXT("CHERRY HILL"),{TEXT("A parrot turns up in Cherry Hill"),TEXT("Its owner heard the doorbell"),TEXT("The sound came from an oak tree"),TEXT("The missing bird knew it by ear")},1,18}
         };
         static constexpr FBulletin Night[]={
-            {TEXT("CHERRY HILL"),TEXT("Owl count runs past midnight"),TEXT("Two calls came from one oak"),1},
-            {TEXT("ELKTON, MD"),TEXT("Night shift gets hot breakfast"),TEXT("A diner kept its grill running"),2},
-            {TEXT("CECIL COUNTY"),TEXT("Night radio club hears Iceland"),TEXT("A wire in a tree caught the signal"),1},
-            {TEXT("CHERRY HILL"),TEXT("Last bus brings the team home"),TEXT("The trophy took its own seat"),0},
-            {TEXT("ELKTON, MD"),TEXT("Midnight pie contest ends in tie"),TEXT("Apple and cherry split the prize"),2}
+            {TEXT("CHERRY HILL"),{TEXT("Owl count runs past midnight"),TEXT("A listener heard a low call"),TEXT("Then a second voice answered"),TEXT("Both came from the same oak")},1,19},
+            {TEXT("ELKTON, MD"),{TEXT("An Elkton diner stays open late"),TEXT("The night shift was still at work"),TEXT("The cook kept the grill hot"),TEXT("The last crew got breakfast")},2,20},
+            {TEXT("CECIL COUNTY"),{TEXT("County radio club hears Iceland"),TEXT("The signal came in overnight"),TEXT("The antenna was homemade"),TEXT("A tree held up a length of wire")},1,21},
+            {TEXT("CHERRY HILL"),{TEXT("The last bus reached Cherry Hill"),TEXT("The team made it home together"),TEXT("There was one passenger of honor"),TEXT("The trophy got its own seat")},0,22},
+            {TEXT("ELKTON, MD"),{TEXT("Midnight pie contest in Elkton"),TEXT("Two pies made the final round"),TEXT("The judges could not pick one"),TEXT("Apple and cherry share the prize")},2,23}
         };
         // Two local stories per season. These are fictional reports, not
         // promises of a timed quest or an accessible service.
         static constexpr FBulletin Seasonal[]={
-            {TEXT("FAIR HILL"),TEXT("Spring peepers start their chorus"),TEXT("Kids recorded them by the creek"),1},
-            {TEXT("CHERRY HILL"),TEXT("Spring seed swap fills the hall"),TEXT("Basil ran out before the beans"),2},
-            {TEXT("CHERRY HILL"),TEXT("Fireflies win the summer poll"),TEXT("Dragonflies came a close second"),1},
-            {TEXT("CECIL COUNTY"),TEXT("Sweet corn wins a blue ribbon"),TEXT("The winning grower is eleven"),2},
-            {TEXT("CHERRY HILL"),TEXT("Fall pumpkin race gets a twist"),TEXT("The smallest pumpkin won it"),2},
-            {TEXT("FAIR HILL"),TEXT("Autumn photo prize goes to a fox"),TEXT("A trail camera caught the shot"),1},
-            {TEXT("CHERRY HILL"),TEXT("Winter coat drive tops 200"),TEXT("A tailor fixed every zipper"),2},
-            {TEXT("ELKTON, MD"),TEXT("Skaters start a mitten exchange"),TEXT("Left hands are in short supply"),2}
+            {TEXT("FAIR HILL"),{TEXT("Spring peepers return to Fair Hill"),TEXT("Listen down by the creek"),TEXT("Kids took a recorder to the bank"),TEXT("They caught the first chorus")},1,24},
+            {TEXT("CHERRY HILL"),{TEXT("Spring seed swap fills the hall"),TEXT("Cherry Hill gardeners traded seeds"),TEXT("Basil was the first to run out"),TEXT("There were plenty of beans left")},2,25},
+            {TEXT("CHERRY HILL"),{TEXT("Summer poll results are in"),TEXT("Cherry Hill voted on insects"),TEXT("Dragonflies came a close second"),TEXT("Fireflies took first place")},1,26},
+            {TEXT("CECIL COUNTY"),{TEXT("Sweet corn wins a blue ribbon"),TEXT("A local grower took the prize"),TEXT("The grower surprised the crowd"),TEXT("The winner is just 11 years old")},2,27},
+            {TEXT("CHERRY HILL"),{TEXT("Fall pumpkin race ends in an upset"),TEXT("The favorites fell behind"),TEXT("The lightest entry rolled ahead"),TEXT("The smallest pumpkin won")},2,28},
+            {TEXT("FAIR HILL"),{TEXT("Autumn photo prize at Fair Hill"),TEXT("The winning subject was a fox"),TEXT("No one was behind the lens"),TEXT("A trail camera got the shot")},1,29},
+            {TEXT("CHERRY HILL"),{TEXT("Winter coat drive passes 200"),TEXT("Cherry Hill donors filled the racks"),TEXT("A tailor checked each coat"),TEXT("Every broken zipper is fixed")},2,30},
+            {TEXT("ELKTON, MD"),{TEXT("Skaters swap mittens in Elkton"),TEXT("Lost a glove at the rink?"),TEXT("The exchange has plenty of rights"),TEXT("Left hands are in short supply")},2,31}
         };
-        // Keep the second line paired with the first even if the clock
+        // Keep all four caption beats together even if the clock
         // crosses midnight or a shower starts halfway through a report.
         const auto Time=WorldTime(Now.Seconds-FMath::Fmod(Now.Seconds,StorySeconds));
         const int32 Index=Slot(Time.Seconds);
@@ -129,27 +142,52 @@ namespace Vectra::LocalNews
         FBulletin Item=Makers[Edition%UE_ARRAY_COUNT(Makers)];
         switch(Index%StoriesPerEdition)
         {
-        case 1: Item=Seasonal[Time.Season*2+Edition%2]; break;
+        case 1:
+        {
+            Item=Seasonal[Time.Season*2+Edition%2];
+            if(!DeskMask) break;
+            const auto Trend=CurrentMarketTrend(Time.Seconds);
+            const int Market=Trend==EMarketTrend::QuietRig ? 83 : Trend==EMarketTrend::StudioCrunch ? 85 :
+                             Trend==EMarketTrend::EcoWave ? 86 : 84;
+            const int Voice=DeskVoice47(Time.Seconds,StorySeconds*StoriesPerEdition,Market,Facts);
+            if(!Voice || !(DeskMask&(1u<<(Voice-83)))) break;
+            static constexpr FBulletin Desk[]={
+                {TEXT("LOCAL TECH"),{TEXT("Quiet builds are in demand."),TEXT("Local editors are paying extra"),TEXT("for cards that won't drown out"),TEXT("a microphone.")},2,83},
+                {TEXT("LOCAL TECH"),{TEXT("A shipment of graphics memory"),TEXT("is running late."),TEXT("Local shops say the delay is"),TEXT("limited to prebuilt machines.")},2,84},
+                {TEXT("LOCAL TECH"),{TEXT("Animation crews are racing"),TEXT("a deadline. Builders who tune"),TEXT("their cards for speed can earn"),TEXT("a premium this week.")},2,85},
+                {TEXT("CECIL COUNTY"),{TEXT("Campus labs are cutting power use."),TEXT("Efficient graphics cards"),TEXT("are getting a second look"),TEXT("from buyers across the county.")},2,86},
+                {TEXT("LOCAL TECH"),{TEXT("Rival builder Kestrel has"),TEXT("unveiled a compact graphics card."),TEXT("The firm says it fits a case"),TEXT("smaller than a shoebox.")},2,87},
+                {TEXT("LOCAL TECH"),{TEXT("Kestrel has withdrawn its latest"),TEXT("speed claims after reviewers"),TEXT("found the test ran at a lower"),TEXT("resolution than advertised.")},2,88},
+                {TEXT("NIGHT DRIVE"),{TEXT("Night Drive is back in the"),TEXT("main studio. A locally built"),TEXT("graphics card ended weeks of"),TEXT("fan noise on the evening show.")},2,89},
+                {TEXT("CHERRY HILL"),{TEXT("A small local graphics workshop"),TEXT("has shipped another custom card."),TEXT("Neighborhood builders say word"),TEXT("of mouth is bringing in new work.")},2,90}
+            };
+            Item=Desk[Voice-83];
+            break;
+        }
         case 2:
             if(Time.Snow>.05f)
-                Item={TEXT("CHERRY HILL"),TEXT("Snow falls across the court"),TEXT("Indoor practice gets a full house"),0};
+                Item={TEXT("CHERRY HILL"),{TEXT("Snow covers the Cherry Hill court"),TEXT("Practice has moved indoors"),TEXT("Fans followed the team inside"),TEXT("The gym is full")},0,32};
             else if(Time.Rain>.05f)
-                Item={TEXT("CHERRY HILL"),TEXT("Rain breaks up the pickup game"),TEXT("Play stopped with the score tied"),0};
+                Item={TEXT("CHERRY HILL"),{TEXT("Rain stops play in Cherry Hill"),TEXT("A pickup game was underway"),TEXT("The teams called it a draw"),TEXT("The score was tied at the break")},0,33};
             else if(Late) Item=Night[(Edition+2)%UE_ARRAY_COUNT(Night)];
             else Item=Court[Edition%UE_ARRAY_COUNT(Court)];
             break;
         case ForecastSlot:
-            Item={TEXT("ELKTON, MD"),TEXT("Cecil County weather"),TEXT("Three-hour outlook"),3};
+            Item={TEXT("ELKTON, MD"),{},3,Time.Snow>.05f ? 39 : Time.Rain>.05f ? 38 : Time.Overcast>.4f ? 37 : 36};
             break;
         case 4:
             if(ShowerNight(Time) && Time.Hour>=17. && Time.Hour<23.)
             {
-                Item={TEXT("CHERRY HILL"),Meteors(Time) ? TEXT("Meteors over Cherry Hill now") : TEXT("Meteor shower tonight at 21:00"),
-                    TEXT("Balcony telescope until 23:00"),2};
+                Item=Meteors(Time) ?
+                    FBulletin{TEXT("CHERRY HILL"),{TEXT("Meteors over Cherry Hill now"),TEXT("Look up from the balcony"),TEXT("Watch with the telescope"),TEXT("Viewing ends at 23:00")},2,34} :
+                    FBulletin{TEXT("CHERRY HILL"),{TEXT("Meteor shower tonight at 21:00"),TEXT("Watch the sky over Cherry Hill"),TEXT("Look for meteors from the balcony"),TEXT("Telescope open until 23:00")},2,35};
                 break;
             }
             Item=Late ? Night[Edition%UE_ARRAY_COUNT(Night)] : Woods[Edition%UE_ARRAY_COUNT(Woods)]; break;
-        case 5: Item=Neighbors[Edition%UE_ARRAY_COUNT(Neighbors)]; break;
+        case 5:
+            if(Sponsors && Edition%2) Item=Spots[(Edition/2)%UE_ARRAY_COUNT(Spots)];
+            else Item=Neighbors[Edition%UE_ARRAY_COUNT(Neighbors)];
+            break;
         default: break;
         }
         Item.Slot=Index;
@@ -209,10 +247,23 @@ namespace Vectra::LocalNews
             Time.TemperatureF(),Conditions(Time),*Next.ClockText(),Next.TemperatureF(),Conditions(Next));
     }
 
+    inline int CaptionBeat47(double Seconds,int Voice)
+    {
+        const double Age=FMath::Fmod(Seconds,StorySeconds);
+        if(Voice<83 || Voice>90) return FMath::Clamp(int(Age/SecondsPerMinute),0,3);
+        static constexpr double Beats[][3]={
+            {2.15,3.88,5.25},{1.52,2.69,4.35},{1.47,3.32,4.80},{2.46,3.72,5.02},
+            {1.52,4.09,5.62},{1.84,3.66,5.12},{1.29,3.35,4.86},{1.81,3.98,5.57}
+        };
+        const auto& At=Beats[Voice-83];
+        return int(Age>=At[0])+int(Age>=At[1])+int(Age>=At[2]);
+    }
+
     inline FString Caption(const FInWorldTime& Time,const FBulletin& Item)
     {
         if(Item.Shot==3) return Forecast(Time);
-        return FString(FMath::Fmod(Time.Seconds,StorySeconds)<StorySeconds*.5 ? Item.Headline : Item.Detail);
+        const int32 Beat=CaptionBeat47(Time.Seconds,Item.Voice);
+        return FString(Item.Lines[Beat]);
     }
 
     inline FString Caption(const FInWorldTime& Time)

@@ -34,7 +34,10 @@ class AcceptanceTest(TestCase):
             f"PASS - VECTRA {kind.lower()} test. See {path}\n")
         log = (
             f'LogInit: Command Line: -abslog="{path}" -d3d12 -RenderOffscreen '
-            f'-VectraPreset=2 -VectraScale=3 {flags}\n'
+            f'-VectraPreset=2 -VectraScale=3 {flags} '
+            '-ExecCmds="t.MaxFPS 0,r.VSync 0,r.ScreenPercentage,'
+            'r.SecondaryScreenPercentage.GameViewport,r.DFShadowScatterTileCulling"\n'
+            'r.DFShadowScatterTileCulling = "0"\n'
             f'Scene viewport resized to {size}, mode Windowed.\n'
             'REALISM_GRAPHICS preset=2 percent=100 limit=-1 shadow=2 reflections=2 indirect=2 showFPS=0\n'
             't.MaxFPS = "0"\nr.VSync = "0"\n'
@@ -135,6 +138,68 @@ class AcceptanceTest(TestCase):
             (self.csv.with_name("duplicate.csv"), self.records[self.csv]),
         ):
             with self.subTest(path=path), patch.dict(self.records, {path: data}):
+                self.assertEqual(self.assess()[0], 2)
+
+    def test_ue_path_arguments_with_or_without_quotes(self):
+        for name in ("abslog", "UserDir"):
+            for path in ("C:/qa/run", "C:/qa with spaces/run"):
+                quoted = f'"{path}"' if " " in path else path
+                command = f"UE -{name}={quoted} -game"
+                self.assertEqual(Acceptance.launch_path(command, name), Path(path))
+                for bad in (command + " " + command, f'UE -{name}="broken', f'UE -{name}=abc"def',
+                            f'UE -{name}=bad -{name.upper()}="broken', f"UE -x-{name}=abc"):
+                    with self.assertRaises(ValueError):
+                        Acceptance.launch_path(bad, name)
+
+    def test_fallback_materials_or_fonts_cannot_qualify(self):
+        for line in ("LogStreaming: Warning: LoadPackage: SkipPackage: /Game/Vectra/Art/M_Envy",
+                     "LogTemp: Warning: Identity: invalid or missing SourceCodePro-Medium.ttf. Using engine font."):
+            with self.subTest(line=line), patch.dict(self.records, {self.monitor: line + "\n" + self.records[self.monitor]}):
+                self.assertEqual(self.assess()[0], 2)
+
+    def test_live_widget_requires_its_own_capture_and_threshold(self):
+        # A smooth projected HUD cannot make a slow 3D widget pass.
+        perf = self.root / "live.txt"
+        args = ("--strict-fps", "--live", perf.name)
+        self.assertEqual(self.assess(*args)[0], 2)
+        self.assertEqual(self.assess("--live", self.perf.name)[0], 2)
+        csv, monitor = self.csv, self.monitor
+        original = self.records[self.perf]
+        def live(text):
+            return (text.replace("Monitorprofile", "Glassprofile").replace("monitorprofile", "glassprofile")
+                    .replace("Run-perf", "Run-glass").replace("-VectraGlassProfile", "-VectraGlassProfile -VectraWidgetPilot")
+                    .replace("LogCsvProfiler:", "LogCsvProfiler: Display: Capture Starting\n"
+                             "LogTemp: Display: VECTRA_GLASS 960x540\nLogCsvProfiler:"))
+        live_log = Path(live(str(monitor)))
+        live_csv = Path(live(str(csv)))
+        self.records[live_log] = live(self.records[monitor])
+        self.records[live_csv] = self.records[csv]
+        self.records[perf] = live(original)
+        self.capture(10)
+        self.assertEqual(self.assess(*args)[0], 1)
+        self.records[live_csv] = self.records[csv]
+        self.records[perf] = live(self.records[self.perf])
+        self.assertEqual(self.assess(*args)[0], 0)
+        for old, new in (("-VectraWidgetPilot", ""), ("960x540", "1x1"), ("Capture Starting", "no start"),
+                         ("VECTRA_GLASS", "missing"), ("VECTRA_GLASS", "VECTRA_GLASS 960x540\nVECTRA_GLASS")):
+            with self.subTest(old=old), patch.dict(self.records, {
+                    live_log: self.records[live_log].replace(old, new)}):
+                self.assertEqual(self.assess(*args)[0], 2)
+        self.capture(12)
+        self.assertEqual(self.assess(*args)[0], 1)
+
+    def test_diagnostic_runs_cannot_qualify(self):
+        for old, new in (
+            ("t.MaxFPS 0,", "t.MaxFPS 0,r.HZBOcclusion 1,"),
+            ("-d3d12", "-d3d12 -csvExecCmds=120:ProfileGPU"),
+            ("-d3d12", "-d3d12 -csvGpuStats"),
+            ("-d3d12", "-d3d12 -UseFixedTimeStep"),
+            ("-d3d12", '-d3d12 -ExecCmds="r.Lumen.Reflections.Allow 0"'),
+            ("REALISM_GRAPHICS", "REALISM_OVERRIDE x\nREALISM_GRAPHICS"),
+            ('r.DFShadowScatterTileCulling = "0"', 'r.DFShadowScatterTileCulling = "1"'),
+        ):
+            with self.subTest(new=new), patch.dict(self.records, {
+                    self.monitor: self.records[self.monitor].replace(old, new)}):
                 self.assertEqual(self.assess()[0], 2)
 
     def test_checkpoint_header_belongs_to_craft_run(self):

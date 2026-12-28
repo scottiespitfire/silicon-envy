@@ -6,7 +6,41 @@ else
     const int32 Scroll=PhoneStep ? PhoneStep : Step ? Step :
         int32(HitPhoneKey(EKeys::Right) || HitPhoneKey(EKeys::D)) -
         int32(HitPhoneKey(EKeys::Left) || HitPhoneKey(EKeys::A));
-    if (PhoneTab==1 && EliActive && !EliReply36)
+    if(PhoneTab==1 && Inbox47.Count && SwitchCalls47)
+    {
+        Phone3D.Calls=!Phone3D.Calls;
+        Phone3D.CallPlaying=0;
+        PhoneFeedbackUntil=-1.;
+        if(!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
+    }
+    else if(PhoneTab==1 && Phone3D.Calls && Inbox47.Count)
+    {
+        if(Scroll)
+        {
+            int32 CurrentIndex=0;
+            for(int32 I=0;I<Inbox47.Count;++I) if(Inbox47.Items[I]==Phone3D.SelectedCall) CurrentIndex=I;
+            Phone3D.SelectedCall=Inbox47.Items[(CurrentIndex+Scroll+Inbox47.Count)%Inbox47.Count];
+            Phone3D.CallPlaying=0;
+            PhoneFeedbackUntil=-1.;
+        }
+        else if(Trigger)
+        {
+            const int32 Clip=Phone3D.SelectedCall;
+            if(Phone3D.Incoming==Clip) Phone3D.Incoming=0;
+            const auto* Take=Vectra::StudioMaster(*FString::Printf(TEXT("Report%d"),Clip));
+            if(Phone3D.CallPlaying) Phone3D.CallPlaying=0;
+            else if(!Take) Feedback(TEXT("Transcript only"));
+            else if(bMuted || Vectra::NoticeGain(GetWorld())<=0.f) Feedback(TEXT("Phone audio muted"));
+            else
+            {
+                Phone3D.CallPlaying=Clip;
+                Phone3D.CallLength=double(Take->Num())/48000.;
+                Phone3D.CallStarted=WorldNow;
+                MixRadio();
+            }
+        }
+    }
+    else if (PhoneTab==1 && EliActive && !EliReply36)
     {
         if (Scroll) Phone3D.ReplyPick=1-Phone3D.ReplyPick;
         if (Trigger)

@@ -22,6 +22,7 @@ void AVectraLab::OpenTitle()
     ReturnHome44();
     ResetReturn45();
     GarageStyle45=0; GaragePreview45=INDEX_NONE;
+    ResetLiving48(); Living48={};
     PauseInteractions(false,true);
     Entry36.Reset();
     CarryHands.Hide();
@@ -132,6 +133,9 @@ void AVectraLab::OpenTitle()
     if (Walker) Walker->MoveInBits=0x7F;
     if (Phone3D.Actor) Phone3D.Actor->SetActorHiddenInGame(true);
     Phone3D.Raise=0.f;
+    Phone3D.Calls=Phone3D.InboxReady=false;
+    Phone3D.SelectedCall=Phone3D.CallPlaying=Phone3D.Incoming=0;
+    Phone3D.HeardOffers=0;
     if (PizzaBox.Actor) PizzaBox.Actor->SetActorHiddenInGame(true);
     SlidingRail=0;
     bRailUndo=bInspectWeather=false;
@@ -277,6 +281,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     Home.PickedAt=Record.Work.PickedAt;
     Presets=Record.Work.Presets;
     ResetReturn45();
+    ResetLiving48(); Living48=Record.Work.Living48;
     GarageStyle45=Record.Work.GarageStyle45; GaragePreview45=INDEX_NONE;
     InstrumentSetup=Record.Work.Rail;
     OpenMovingBox=PendingCarton=INDEX_NONE;
@@ -540,6 +545,7 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     }
     Save.Work.Presets=Presets;
     Save.Work.GarageStyle45=GarageStyle45;
+    Save.Work.Living48=Living48;
     Save.Work.Rail=InstrumentSetup;
     Save.Work.MoveInBits=MoveInBits;
     Save.Work.Founder=FounderProfile;

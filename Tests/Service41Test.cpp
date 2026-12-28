@@ -63,12 +63,18 @@ namespace
         S.Advance(Sim::BenchmarkSeconds);
         assert(S.SetCraft(Marks,S.Revision()));
         S.RecordPeak(Watts,Temp,1450);
+        const auto BeforePreview=S.Snapshot();
+        const int Predicted=S.RatingFor(0,Turn);
+        const bool Goal=S.PriorityMet(0,Turn);
+        assert(BeforePreview==S.Snapshot());
         S.RecordTurn41(70);
         assert(!S.TurnFPS41(0) && S.LiftCard(S.Revision()));
         S.RecordTurn41(70);
         assert(S.ReturnCard(S.Revision()) && !S.TurnFPS41(0));
         assert(S.LiftCard(S.Revision()));
         S.RecordTurn41(Turn);
+        assert(S.RatingFor(0)==Predicted && S.PriorityMet(0)==Goal);
+        assert(S.RatingFor(0,Turn==34 ? 70 : 20)==Predicted);
         S.RecordTurn41(120);
         assert(S.TurnFPS41(0)==Turn);
         assert(S.PackCard(S.Revision()) && S.PrintLabel(S.Revision()) && S.TakeLabel(S.Revision()));
@@ -79,6 +85,7 @@ namespace
         S.Advance(float(S.EffectiveTransitDuration()));
         assert(S.ApprovedCount()==1 && S.ServiceAge41(0)==0. && S.ServiceSeconds41(0)==180.);
         Reload(S);
+        assert(S.RatingFor(0)==Predicted && S.PriorityMet(0)==Goal);
         return S;
     }
 }

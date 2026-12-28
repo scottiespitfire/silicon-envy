@@ -81,11 +81,11 @@ if (!Controls.bReference)
         BindingRowUI(C,I-Begins[C],Controls.Action(I),Controls.Display(I),I);
     }
     Box(638,478,314,1,Hairline);
-    ShellUI.Type(TEXT("AT THE BENCH"),639,505,17,StudioLime,600);
-    ShellUI.Body(Controls.BenchLabel(EKeys::Enter)+TEXT(" aligns a part. Press again to fit."),639,534,19,StudioBody,0,314);
-    ShellUI.Body(TEXT("Hold for stencil, heat and paste."),639,560,19,StudioBody,0,314);
-    ShellUI.Body(TEXT("Tap for each pad, screw and lead."),639,586,19,StudioBody,0,314);
-    ShellUI.Body(TEXT("Mouse controls stay available."),639,612,19,StudioMuted,0,314);
+    ShellUI.Type(TEXT("QUICK ACTIONS"),639,505,17,StudioLime,600);
+    ShellUI.Body(TEXT("Press Tab while walking."),639,534,19,StudioBody,0,314);
+    ShellUI.Body(TEXT("Click an action or use arrows"),639,560,19,StudioBody,0,314);
+    ShellUI.Body(TEXT("and Enter. Esc goes back."),639,586,19,StudioBody,0,314);
+    ShellUI.Body(TEXT("Extra shortcuts are optional."),639,612,19,StudioMuted,0,314);
 }
 else
 {
@@ -94,14 +94,14 @@ else
     BindingHeading(2,TEXT("Bench and monitor"));
     BindingRowUI(0,0,TEXT("Look around"),TEXT("Mouse"));
     BindingRowUI(0,1,TEXT("Use / unpack"),Controls.Label(EKeys::E)+TEXT(" / Hold"));
-    BindingRowUI(0,2,TEXT("Phone / pizza / move-in"),TEXT("Q"));
+    BindingRowUI(0,2,TEXT("Phone / jobs / camera"),TEXT("Tab"));
     BindingRowUI(0,3,TEXT("Shoot a basket"),TEXT("Click / ")+Controls.Label(EKeys::SpaceBar));
     BindingRowUI(0,4,TEXT("Radio volume"),TEXT("+ / -"));
     BindingRowUI(0,5,TEXT("Decorate"),Controls.Label(EKeys::B));
     BindingRowUI(0,6,TEXT("Choose decor"),TEXT("Arrows"));
     BindingRowUI(0,7,TEXT("Move desk rug"),TEXT("WASD"));
     BindingRowUI(0,8,TEXT("Apply / cancel decor"),TEXT("Enter / Esc"));
-    BindingRowUI(0,9,TEXT("Settings"),TEXT("Esc / F10"));
+    BindingRowUI(0,9,TEXT("Settings"),TEXT("Esc"));
     BindingRowUI(1,0,TEXT("Open desktop apps"),TEXT("1 to 7"));
     BindingRowUI(1,1,TEXT("Return to desktop"),TEXT("Home"));
     BindingRowUI(1,2,TEXT("Workshop / Studio"),TEXT("W / I"));

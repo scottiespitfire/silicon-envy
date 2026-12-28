@@ -133,7 +133,7 @@ if (bBenchGuide)
         HandsOn ? TEXT("Drag the driver to any screw. Click the others. Tighten opposite corners in pairs.") : TEXT("Tighten the four captive screws. Start at any corner."),
         PowerLead ? TEXT("Drag or click to seat each lead. Fit the PCIe riser, then auxiliary power.") :
                     TEXT("Seat the PCIe riser. This board gets all its power from the slot."),
-        FString::Printf(TEXT("Press %s to test. Your customer needs %d GB and %s points."),*BenchBindings.BenchLabel(EKeys::SpaceBar),Requested.MemoryGB,*Digits(Sim.RequiredScore()))};
+        FString::Printf(TEXT("%s opens Relay. Space runs the test. Target %d GB and %s points."),*BenchBindings.BenchLabel(EKeys::SpaceBar),Requested.MemoryGB,*Digits(Sim.RequiredScore()))};
     Round(246,106,1108,652,8,Graphite);
     Readout(TEXT("ASSEMBLY   /   FIELD GUIDE"),286,144,20,Signal);
     Text(FString(UTF8_TO_TCHAR(Sim.Brand().Models[Design]))+TEXT("   ")+GB(SampleSpec.MemoryGB),1310,138,26,White,1,true,450);
@@ -370,7 +370,7 @@ else if (Preparing)
     {
         // Per-chip Hot-Air Reflow across GPU die (0) AND each installed VRAM chip (1..ChipCount).
         const int32 TotalChips=1+ChipCount;
-        int32 ReflowedChips=0;
+        Vectra::Bench39::FHeatCount50 Joints50;
         float PeakChipTemp=25.f;
         for (int32 J=0; J<TotalChips; ++J)
         {
@@ -379,7 +379,7 @@ else if (Preparing)
             const auto Grade39=Vectra::Bench39::Joint(CT);
             const bool ChipDone=Grade39==Vectra::Bench39::EHeat::Target || Grade39==Vectra::Bench39::EHeat::High;
             const bool ChipScorch=Grade39==Vectra::Bench39::EHeat::Scorched;
-            if (ChipDone) ++ReflowedChips;
+            Joints50.Read(CT);
             const float Sheen=FMath::Clamp((CT-165.f)/55.f,0.f,1.f);
             const FLinearColor JointCol=ChipScorch ? FaultRed : FMath::Lerp(Swatch(0x525A61),Swatch(0xF0F8FF),Sheen);
             const FVector Package=(J==0 ? FVector::ZeroVector : MemoryPad(J-1))+FVector(0.,0.,J==0 ? -1.385 : -1.474);
@@ -410,7 +410,10 @@ else if (Preparing)
         const bool Clear46=HandsOn && bToolHeld && !bBenchKeyTool && Aimed40<0;
         MicroLabel(FocusID40+(Clear46 ? TEXT("   /   HEAT OFF") : bBenchKeyTool ? TEXT("   /   ASSISTED") :
             TEXT("   LIVE   /   AIM 215-235 \u00B0C")),1168,WY+12,Clear46 ? WarnAmber : GlassMicro,0.f,11.f);
-        MicroLabel(FString::Printf(TEXT("%d / %d CHIPS"),ReflowedChips,TotalChips),1522,WY+12,ReflowedChips==TotalChips ? Signal : TempCol,1.f,11.5f);
+        MicroLabel(Joints50.Burnt ?
+            FString::Printf(TEXT("%d SET  %d COLD  %d BURNT"),Joints50.Set,Joints50.Cold,Joints50.Burnt) :
+            FString::Printf(TEXT("%d / %d SET"),Joints50.Set,TotalChips),1522,WY+12,
+            Joints50.Burnt ? FaultRed : Joints50.Set==TotalChips ? Signal : TempCol,1.f,11.5f);
         HeroNum(FString::Printf(TEXT("%d \u00B0C"),Vectra::Bench39::DisplayC40(DispTemp)),1168,WY+30,40.f,TempCol);
         const auto PeakColor40=SiteTemp>250.f ? FaultRed : SiteTemp>235.f ? WarnAmber : SiteTemp>=215.f ? Signal : GlassMicro;
         Readout(FString::Printf(TEXT("PEAK  %d\u00B0C"),Vectra::Bench39::DisplayC40(SiteTemp)),1521,WY+40,19,PeakColor40,1.f);
@@ -741,13 +744,14 @@ else if (Preparing)
             DrawHeat40(AimedChip);
         }
 
-        int32 DoneChips=0, HeatedAny=0;
+        Vectra::Bench39::FHeatCount50 Sweep50;
+        int32 HeatedAny=0;
         for (int32 J=0; J<TotalChips; ++J)
         {
-            if (ChipReflowTempC[Design][J]>=215.f) ++DoneChips;
+            Sweep50.Read(ChipReflowTempC[Design][J]);
             if (ChipReflowTempC[Design][J]>=70.f) ++HeatedAny;
         }
-        const bool Ready40=DoneChips==TotalChips || (RepairSlot>=0 && ChipReflowTempC[Design][RepairSlot]>=215.f);
+        const bool Ready40=Sweep50.Releasable() || (RepairSlot>=0 && ChipReflowTempC[Design][RepairSlot]>=215.f);
         // A sweep that passes through empty space is still a held gesture.
         // Finish only after lifting, or when the accessible sweep ends.
         if(Vectra::Bench39::FinishHeat40(Ready40,HeatingNow,ToolDown,bBenchKeyTool))
@@ -762,9 +766,10 @@ else if (Preparing)
             const float EarlyY=ToolBarY+52.f;
             const bool DoneHot=Over(1154,EarlyY,382,34);
             Round(1154,EarlyY,382,34,5,DoneHot ? BenchHover : GlassWell);
-            Text(Ready40 ? TEXT("Release to finish reflow") :
-                 FString::Printf(TEXT("Finish early   /   %d cold"),TotalChips-DoneChips),
-                 1345,EarlyY+8,14,DoneHot ? (DoneChips==TotalChips ? Signal : WarnAmber) : GlassMicro,.5f,true,360);
+            Text(Ready40 ? (Sweep50.Burnt || Sweep50.Cold ? TEXT("Release, then click ! to rework") : TEXT("Release to finish reflow")) :
+                 FString::Printf(TEXT("Finish early   /   %d cold   /   %d burnt"),Sweep50.Cold,Sweep50.Burnt),
+                 1345,EarlyY+8,14,Sweep50.Burnt ? FaultRed : Ready40 && !Sweep50.Cold ? Signal :
+                 DoneHot ? WarnAmber : GlassMicro,.5f,true,360);
             if (!Ready40 && ControlClick && DoneHot) { CommitSkillReflow(); return; }
         }
         else if(HandsOn)
@@ -1478,11 +1483,15 @@ else
         GetWorld()->GetTimeSeconds()-ConnectAt < (LegacyPair ? .38 : .24);
     const float SumY=TopCardBottom+12.f;
     const float SumH=Tested ? 330.f : (!Secured ? 236.f : 234.f);
+    const bool Certified50=Eligible && (Sim.CraftMarksForJob(Sim.JobIndex())&Vectra::Craft::Stable);
+    const int Turn50=Eligible ? Runs37.PreviewTurn50(Sim) : 0;
+    const bool Jae50=Sim.BuildSpec().Buyer==1 && Turn50>0;
+    const bool TurnMiss50=Jae50 && Turn50<Sim.TurnGoal41(Sim.JobIndex());
     GlassPanel(1138,SumY,414,SumH,Tested ? (Eligible ? Signal : WarnAmber) : Signal,true,true,0.95f);
 
     const TCHAR* CardTitle=!Secured ? TEXT("Fasten Cooler") :
         (!bRigConnected && !Testing) ? (bRiserSeated ? TEXT("Connect Power Lead") : TEXT("Connect PCIe Riser")) :
-        Tested ? (Eligible ? TEXT("Card Ready") : TEXT("Below Spec")) :
+        Tested ? (Eligible ? (Certified50 ? TEXT("Certified") : TEXT("Score only")) : TEXT("Below Spec")) :
         Testing ? TEXT("Relay Active") : TEXT("Run Relay");
     Text(CardTitle,1156,SumY+16.f,20.f,ReadoutWhite,0.f,true,240.f);
 
@@ -1567,12 +1576,15 @@ else
         const int32 InstalledVRAM=Lab.InstalledMemoryGB();
         const bool VramMet=InstalledVRAM>=Requested.MemoryGB;
         const bool ScoreMet=Lab.LastScore()>=Sim.RequiredScore();
-        const FString StatusLine=Eligible
+        const FString StatusLine=Eligible && !Certified50 ?
+            FString(UTF8_TO_TCHAR(Vectra::FRunBook37::Remedy50(Runs37.Latest.Defects,Runs37.Marks40,
+                TraceMatches40 ? static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40) : Vectra::FRunBook37::Unknown40))) :
+            Eligible && TurnMiss50 ? FString(TEXT("Jae wants a faster hairpin. Retune and retest.")) : Eligible
             ? (CrossTorque ? FString(TEXT("\u2605 Cross-torque build")) : Money(Sim.CartTotal())+TEXT(" parts cost"))
             : !VramMet ? FString::Printf(TEXT("Requires %d GB (%d GB fitted)"),Requested.MemoryGB,InstalledVRAM)
             : !ScoreMet ? FString::Printf(TEXT("Need %s PTS — tune in Relay"),*Digits(Sim.RequiredScore()))
             : !Secured ? TEXT("Fasten the cooler before pickup") : TEXT("Review the last run in Relay");
-        Text(StatusLine,1158,WY+146.f,15.f,Eligible ? (CrossTorque ? Signal : GlassMicro) : WarnAmber,0,Eligible && CrossTorque,372);
+        Text(StatusLine,1158,WY+146.f,15.f,Certified50 && !TurnMiss50 ? (CrossTorque ? Signal : GlassMicro) : WarnAmber,0,Certified50 && CrossTorque,372);
     }
     else
     {
@@ -1721,10 +1733,20 @@ else
         const bool VramMet=Lab.InstalledMemoryGB()>=Requested.MemoryGB;
         Recall=BenchKey(1138,BelowY,414,EKeys::T,TEXT("View Results")) || Pressed(EKeys::T);
         BelowY+=54.f;
-        GlassPanel(1138,BelowY,414,62,Eligible ? Signal : WarnAmber,false,false,0.95f);
-        Box(1138,BelowY+8,3,46,Eligible ? Signal : WarnAmber);
-        Text(Eligible ? TEXT("Ready to Pack  (")+BenchBindings.Label(EKeys::E)+TEXT(" at mat)") : TEXT("Cannot Ship Yet"),1156,BelowY+10,17,Eligible ? Signal : WarnAmber,0,true,376);
-        Text(Eligible ? TEXT("Stand up [ESC] to pack beside home PC.") : !Secured ? TEXT("Fasten all 4 screws first.") : !VramMet ? TEXT("Fit requested VRAM layout above.") : TEXT("Check the last run on Relay [SPACE]."),1156,BelowY+34,15,GlassMicro,0,false,376);
+        const auto ReviewTint50=Certified50 && !TurnMiss50 ? Signal : WarnAmber;
+        GlassPanel(1138,BelowY,414,62,ReviewTint50,false,false,0.95f);
+        Box(1138,BelowY+8,3,46,ReviewTint50);
+        FString Quote50=TEXT("Cannot ship yet");
+        if(Eligible)
+        {
+            Quote50=FString::Printf(TEXT("%s %d/5 est.   /   %s"),UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),Sim.BuildSpec().Buyer)),
+                Sim.RatingFor(Sim.JobIndex(),Turn50),Certified50 ? TEXT("Certified") : TEXT("Score only"));
+            if(Jae50) Quote50+=FString::Printf(TEXT("   /   %d/%d FPS"),Turn50,Sim.TurnGoal41(Sim.JobIndex()));
+        }
+        Text(Quote50,1156,BelowY+10,17,ReviewTint50,0,true,376);
+        Text(Eligible ? TEXT("Esc   Stand, then ")+BenchBindings.Label(EKeys::E)+TEXT(" at the mat to lift this result.") :
+            !Secured ? FString(TEXT("Fasten all 4 screws first.")) : !VramMet ? FString(TEXT("Fit requested VRAM layout above.")) :
+            BenchBindings.BenchLabel(EKeys::T)+TEXT("   Review the last run on Relay."),1156,BelowY+34,15,GlassMicro,0,false,376);
     }
 }
 
@@ -1741,7 +1763,7 @@ if ((HandsOn || PowerFault41) && Fitted>=3 && !GuestMat() && !Testing && !InHand
         !Fault39.bCoolerFilmRemoved ? TEXT("Cooler film still fitted") :
         Fault39.MissingVramPads ? TEXT("Missing memory pads") :
         Fault39.MisalignedVramPads ? TEXT("Pad overhang") :
-        Fault39.ThermalPasteCoverage<.75f ? TEXT("Thin die coverage") : nullptr;
+        !Fault39.bThermalPasteApplied || Fault39.ThermalPasteCoverage<.80f ? TEXT("Thin die coverage") : nullptr;
     if(Reason39)
     {
         const TCHAR* Action39=bRigConnected || bRiserSeated ? TEXT("Unplug the rig") :

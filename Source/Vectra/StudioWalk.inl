@@ -165,10 +165,12 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             NextAction=FString::Printf(TEXT("Testing card   /   %d%%"),FMath::FloorToInt(100.f*Sim.Progress()));
         else if (!VrmOk) NextAction=TEXT("Service the power stage.");
         else if (WalkGuide40==EGuide40::Capacity) NextAction=TEXT("Select the ")+WalkSize+TEXT(" layout.");
-        else if (Edited40 && IsSecured() && bRigConnected && (Fault40 || Sim.HasResult())) NextAction=TEXT("Test new settings on Relay.");
+        else if (Edited40 && IsSecured() && bRigConnected && (Fault40 || Sim.HasResult()))
+            NextAction=WalkGuide40==EGuide40::Passed ? TEXT("Lift last pass or test changes.") : TEXT("Test new settings on Relay.");
         else if (NeedsReview40) NextAction=TEXT("Review fault on Relay.");
         else if (WalkGuide40==EGuide40::Score) NextAction=FString::Printf(TEXT("Relay   /   %s of %s pts"),*Digits(Sim.GetOrder().Lab.LastScore()),*Digits(Sim.RequiredScore()));
-        else if (WalkGuide40==EGuide40::Passed && IsSecured()) NextAction=TEXT("Lift card from the bench.");
+        else if (WalkGuide40==EGuide40::Passed && IsSecured())
+            NextAction=WalkCertified46 ? TEXT("Lift card from the bench.") : TEXT("Lift score-only card or retest.");
         else if (ReflowDesign!=INDEX_NONE) NextAction=TEXT("Wait for reflow to finish.");
         else if (!Sim.Assembled()) NextAction=TEXT("Assemble the card.");
         else if (!IsSecured()) NextAction=TEXT("Fasten the cooler.");
@@ -209,6 +211,24 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     }
     // No synthetic E prompts. Keep instructions for the current object in
     // reach, including the second action for a full mug or a finished card.
+    if(NormalRoute && Lift && HasPrompt && Dispatch==EDispatch::Bench && !Sim.IsRunning() && !UsePC && !bPhoneOpen)
+    {
+        const int Turn50=Runs37.PreviewTurn50(Sim);
+        const int Stars50=Sim.RatingFor(Sim.JobIndex(),Turn50);
+        const int Net50=Sim.ProjectedProfit(Sim.GetOrder().Lab.Selection());
+        FString Terms50=FString::Printf(TEXT("$%d net   /   %s %d/5 est."),Net50,*WalkerBuyer,Stars50);
+        if(Sim.BuildSpec().Buyer==1 && Turn50)
+            Terms50+=FString::Printf(TEXT("   /   %d of %d FPS"),Turn50,Sim.TurnGoal41(Sim.JobIndex()));
+        if(!WalkCertified46)
+        {
+            const char* Why50=Matched37 ? Vectra::FRunBook37::StabilityBlock46(Runs37.Latest.Defects,true,
+                Runs37.Marks40,true,static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40)) : nullptr;
+            Terms50+=TEXT("   /   ");
+            Terms50+=Why50 ? UTF8_TO_TCHAR(Why50) : TEXT("No stability award");
+        }
+        else if(Edited40) Terms50+=TEXT("   /   Last test only");
+        Status=WalkKeys.Label(EKeys::R)+TEXT("  Revise   /   ")+Terms50;
+    }
     const bool Context=!BoxChanged && !Status.IsEmpty() && (!NormalRoute || bOnSofa || Break || Lift || (Pack && Dispatch==EDispatch::Carrying) || ShowPrinterHint ||
         ((UseBench || UseMonitor) && !Sim.IsRunning() && (NeedsReview40 || WalkGuide40==EGuide40::Score || WalkGuide40==EGuide40::Capacity)) ||
         (Kit==EKit::Delivered && Receiving && bCartonOpen));
@@ -216,7 +236,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     const bool FirstSteps40=ShowTip && MovingDay && !bOnSofa && !Break && !Court.Held() &&
         !IsCoopGuest() && !Kitchen.Carrying() && !Neighborhood.Carrying() && PizzaState!=3 &&
         SpinPlace!=1 && !bInspectWeather && !SlidingRail && Now-ArrivedAt<30.;
-    const FString HintKey=ShowTip ? WalkKeys.Label(EKeys::H) : FString();
+    const FString HintKey=ShowTip ? FString(TEXT("Tab")) : FString();
     const FString UseKey=HasPrompt ? WalkKeys.Label(EKeys::E) : FString();
     const float HintWidth=FMath::Max(22.f,12.f+10.f*HintKey.Len());
     const float UseWidth=FMath::Max(24.f,12.f+11.f*UseKey.Len());
@@ -259,7 +279,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         Keycap(HudW-113-HintWidth,HudH-41,HintWidth,22);
     }
     if(FirstSteps40) Card(HudW-333,HudH-166,321,110,7);
-    if (bWalkHints) Card(HudW-299,HudH-239,287,227,7);
+    if (bWalkHints) Card(HudW-299,HudH-265,287,253,7);
     const float ActionY=HudH-56;
     constexpr float AllowedWidth=760.f;
     const float KeyArea=HasPrompt ? FMath::Min(AllowedWidth,30.f+UseWidth+HudTextWidth(Prompt,19.f)) : 0.f;
@@ -288,13 +308,26 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         Plate(HudCX-1.8f,HudCY-1.8f,3.6f,3.6f,1.8f,StudioWhite);
     }
     const bool ShowNews=(MoveInBits&2) && RadioStation==4 && RadioVolume>0 && Local.X<80. && !bWalkHints && !bPhoneOpen;
-    if(ShowNews)
+    const double FirstAir47=Vectra::LateShift47::FirstAir(Sim.JulesApprovedAt47(),Vectra::StartMinute,Vectra::SecondsPerMinute);
+    const double AirAge47=Vectra::LateShift47::LiveAge(Sim.ElapsedSeconds(),FirstAir47,Vectra::SecondsPerMinute);
+    const bool ShowJules47=AirAge47>=0. && RadioStation==2 && (MoveInBits&2) && RadioVolume>0 && !bPhoneOpen &&
+        !bAtGarage44 && (Home.TVChannel()==0 || Home.TVChannel()>3 || Vectra::AmbienceGain(GetWorld())==0.f) &&
+        Vectra::StudioMaster(TEXT("Report91"));
+    if(ShowNews || ShowJules47)
     {
         Card(HudCX-303,14,606,34,7);
         Plate(HudCX-303,21,2.5f,20,1.25f,StudioLime);
     }
     HudFill.Flush(Canvas);
-    if(ShowNews)
+    if(ShowJules47)
+    {
+        HudUI.Type(TEXT("JULES"),HudCX-290,31,15,StudioLime,600,0.f,101);
+        const FString Tribute=AirAge47<2.7 ? FString(TEXT("It's Jules on Night Drive. Hear that?")) :
+            AirAge47<5.6 ? FString(TEXT("That's our new editing rig, running flat out.")) :
+            FString::Printf(TEXT("Thanks, %s, for our quiet studio!"),UTF8_TO_TCHAR(Sim.SaleIssuer(Sim.JulesJob47())));
+        HudUI.Body(Tribute,HudCX-178,31,17,StudioWhite,0.f,467);
+    }
+    else if(ShowNews)
     {
         HudUI.Type(TEXT("CECIL NEWS"),HudCX-290,31,15,StudioLime,600,0.f,101);
         HudUI.Body(Home.NewsCaption(WalkTime),HudCX-178,31,17,StudioWhite,0.f,467);
@@ -348,7 +381,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     if (ShowTip)
     {
         HudUI.Type(HintKey,HudW-113-HintWidth*.5f,HudH-30,16,StudioLime,700,.5f,HintWidth-6);
-        HudUI.Type(TEXT("CONTROLS"),HudW-103,HudH-30,16,StudioWhite,600);
+        HudUI.Type(TEXT("ACTIONS"),HudW-103,HudH-30,16,StudioWhite,600);
     }
     if(FirstSteps40)
     {
@@ -358,7 +391,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             WalkKeys.Label(EKeys::S)+TEXT(" ")+WalkKeys.Label(EKeys::D);
         HudUI.Body(Steps40+TEXT("  Move     Mouse  Look"),X,HudH-119,19,StudioWhite,0,289);
         HudUI.Body(WalkKeys.Label(EKeys::E)+TEXT("  Use what you aim at"),X,HudH-95,18,StudioWhite,0,289);
-        HudUI.Body(MoveInBits==0x7f ? TEXT("Q then 1   Texts from Eli") : TEXT("Q then 4   Optional unpacking"),
+        HudUI.Body(TEXT("Tab   Phone, local jobs & more"),
             X,HudH-72,17,StudioMuted,0,289);
     }
     if (bWalkHints)
@@ -377,13 +410,14 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             {Court.Held() ? FString(TEXT("Page Up")) : WalkKeys.Label(BoxItem!=INDEX_NONE && !ChooseSpot ? EKeys::R : EKeys::B),
                 Court.Held() ? TEXT("Next game") : ChooseSpot ? TEXT("Position") : BoxItem!=INDEX_NONE ? TEXT("Return box") :
                 ShowPrinterHint ? TEXT("Move printer") : TEXT("Build")},
-            {Court.Held() ? TEXT("Page Down") : TEXT("F8 / F7"),Court.Held() ? TEXT("Next ball") : TEXT("Camera / album")},
-            {TEXT("Esc / F10"),TEXT("Settings")},
+            {TEXT("Tab"),TEXT("Actions")},
+            {TEXT("Left click"),Court.Held() ? TEXT("Shoot") : TEXT("Select")},
+            {TEXT("Esc"),TEXT("Back / pause")},
             {WalkKeys.Label(EKeys::H),TEXT("Hide controls")}
         };
         for (int32 BindingIndex=0;BindingIndex<UE_ARRAY_COUNT(WalkGuide);++BindingIndex)
         {
-            const float BindingY=HudH-216+26.f*BindingIndex;
+            const float BindingY=HudH-242+26.f*BindingIndex;
             HudUI.Type(WalkGuide[BindingIndex][0],HudW-152,BindingY,16,StudioLime,600,1.f,137);
             HudUI.Body(WalkGuide[BindingIndex][1],HudW-134,BindingY,17,StudioWhite,0.f,113);
         }

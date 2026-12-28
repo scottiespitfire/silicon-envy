@@ -23,6 +23,22 @@ namespace Vectra
         PlaceGesture // Brief open-palm release impulse
     };
 
+    enum class EKitchenHold : uint8 { Free, Mug, Pan, Pouch, Tank, Count };
+
+    // A point on the rendered prop, after the item's animation this frame.
+    // Wrist roll is relative to the active view. Openness spans closed to flat.
+    struct FHandContact
+    {
+        FVector Point = FVector::ZeroVector;
+        float Roll = 0.f;
+        float Openness = .2f;
+        bool bActive = false;
+        float SinkReach = 0.f;
+        float Pinch = 0.f;
+        EKitchenHold Pose = EKitchenHold::Free;
+        FVector Axis = FVector::ZeroVector;
+    };
+
     struct FCarryHandsInput
     {
         EHandGrip Grip = EHandGrip::None;
@@ -33,6 +49,9 @@ namespace Vectra
         FVector WorldTarget = FVector::ZeroVector;
         bool bReducedMotion = false;
         bool bTriggerPlace = false;
+        FTransform View = FTransform::Identity;
+        float ViewSlope = 1.f;
+        FHandContact LeftContact, RightContact;
     };
 
     // Reusable anatomical Left + Right first-person hands & sleeved forearms
@@ -46,6 +65,9 @@ namespace Vectra
             USceneComponent* Root = nullptr;
             USceneComponent* ThumbPivot = nullptr;
             USceneComponent* FingersPivot = nullptr;
+            USceneComponent* SleevePivot = nullptr;
+            USceneComponent* Grips[int(EKitchenHold::Count)]{};
+            EKitchenHold ActivePose=EKitchenHold::Free;
             float Raise = 0.f;
             FVector Pos = FVector::ZeroVector;
             FRotator Rot = FRotator::ZeroRotator;
@@ -56,6 +78,7 @@ namespace Vectra
         FSide Left;
         FSide Right;
         float PlaceTimer = 0.f;
+        bool bLiveContact = false;
         EHandGrip LastGrip = EHandGrip::None;
 
         void Build(AActor* OwnerOffice, UMaterialInterface* Paint);

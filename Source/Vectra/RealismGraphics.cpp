@@ -296,13 +296,25 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     Set(TEXT("r.FilmGrain"),Grain ? 1 : 0);
     Set(TEXT("r.SceneColorFringeQuality"),Fringe ? 1 : 0);
     Set(TEXT("r.DepthOfFieldQuality"),Focus ? 2 : 0);
-    Set(TEXT("r.TemporalAA.Quality"),1);
+    // The native bench camera exposes a second wall of meshes at once.
+    // Reuse hierarchical depth instead of waiting on individual visibility
+    // queries. Mode 1 respects platform support. Restore the original path
+    // on every other preset, including the scaled TSR path.
+    Set(TEXT("r.HZBOcclusion"),NativeQuality ? 1 : 0);
+    // High TAA uses mobility to reject stale history on small moving props.
+    Set(TEXT("r.TemporalAA.Quality"),NativeQuality ? 2 : 1);
     Set(TEXT("r.TSR.History.ScreenPercentage"),NativeQuality ? 100 : Effects==3 ? 150 : Effects==2 ? 125 : 100);
     // Keep a native viewport. Limit the sampling cost of the lighting passes
     // independently, and restore the original Epic values when switching back.
     Set(TEXT("r.TSR.History.UpdateQuality"),SparseGather ? 2 : 3);
     Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),SparseGather ? 1 : 2);
-    Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),SparseGather ? 32 : 16);
+    // UE 5.9 rounds tracing resolution * sqrt(final gather quality) up
+    // to a power of two. The apartment's 2x quality turns 8 into 16x16
+    // directions. Use 5 for an 8x8 trace and spend some of the saving on
+    // closer spatial samples (24 px vs 32) near small contacts. This keeps
+    // the full-resolution viewport, short-range AO and reflection settings.
+    Set(TEXT("r.Lumen.ScreenProbeGather.TracingOctahedronResolution"),NativeQuality ? 5 : 8);
+    Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),NativeQuality ? 24 : ReducedGI ? 32 : 16);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),SparseGather ? 16 : 32);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),SparseGather ? 100 : 150);
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),SparseGather ? 2 : 1);

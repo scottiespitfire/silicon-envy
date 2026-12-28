@@ -1,3 +1,12 @@
+# 0.21.50 | Every Decision Matters | Windows solo
+
+- Simpler startup, keybinds and progressive desktop apps; clearer order goals and customer ratings.
+- Walk to the leased garage beside two restored apartment buildings, with improved character and hand contact.
+- Repair, salvage, resale and reuse are distinct decisions; local diagnostics, persistent solder damage and clearer benchmark feedback.
+- Expanded original in-game radio and TV, customer voices, updated spatial audio and immersion, and native rendering optimization.
+
+Use New Game or a disposable profile for verification. Keep private audio sources, studio records and saves outside Git. Co-op and Android remain on hold. See [release notes](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.50) and [acceptance tests](Acceptance.md).
+
 # 0.21.46 | Player Agency & Immersion | solo source checkpoint
 
 This source update includes 0.21.40 through 0.21.46. The [standalone Windows playtest v0.21.46](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.46) is available. Co-op and Android development are on hold.

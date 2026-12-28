@@ -5,7 +5,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
-#include "Line45.h"
+#include "GarageLife48.h"
+#include "CompanySimulation.h"
 
 namespace Vectra::GarageFurniture44
 {
@@ -15,7 +16,7 @@ namespace Vectra::GarageFurniture44
     // flat strips, so all text shares the enamel batch and the scene lights.
     inline void Legend(FBatch& Ink,FVector Center,FVector Across,double Height,const char* Text)
     {
-        constexpr char Alphabet[]=" ACEFHIKLMNOPQRSTUWYBDG";
+        constexpr char Alphabet[]=" ACEFHIKLMNOPQRSTUWYBDGJVXZ0123456789-.&";
         constexpr uint8 Rows[][7]={
             {0,0,0,0,0,0,0}, {14,17,17,31,17,17,17}, {15,16,16,16,16,16,15},
             {31,16,16,30,16,16,31}, {31,16,16,30,16,16,16}, {17,17,17,31,17,17,17},
@@ -24,7 +25,12 @@ namespace Vectra::GarageFurniture44
             {30,17,17,30,16,16,16}, {14,17,17,17,21,18,13}, {30,17,17,30,20,18,17},
             {15,16,16,14,1,1,30}, {31,4,4,4,4,4,4}, {17,17,17,17,17,17,14},
             {17,17,17,21,21,21,10}, {17,17,10,4,4,4,4},
-            {30,17,17,30,17,17,30}, {30,17,17,17,17,17,30}, {14,17,16,23,17,17,14}
+            {30,17,17,30,17,17,30}, {30,17,17,17,17,17,30}, {14,17,16,23,17,17,14},
+            {7,2,2,2,2,18,12}, {17,17,17,17,17,10,4}, {17,17,10,4,10,17,17}, {31,1,2,4,8,16,31},
+            {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31}, {30,1,1,14,1,1,30},
+            {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30}, {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8},
+            {14,17,17,14,17,17,14}, {14,17,17,15,1,1,14}, {0,0,0,31,0,0,0}, {0,0,0,0,0,6,6},
+            {12,18,18,12,21,18,13}
         };
         static_assert(UE_ARRAY_COUNT(Alphabet)==1+UE_ARRAY_COUNT(Rows));
         const int32 Count=FCStringAnsi::Strlen(Text);
@@ -33,7 +39,8 @@ namespace Vectra::GarageFurniture44
         for(int32 I=0;I<Count;++I)
         {
             int32 Glyph=0;
-            while(Alphabet[Glyph] && Alphabet[Glyph]!=Text[I]) ++Glyph;
+            const char Letter=Text[I]>='a' && Text[I]<='z' ? char(Text[I]-'a'+'A') : Text[I];
+            while(Alphabet[Glyph] && Alphabet[Glyph]!=Letter) ++Glyph;
             if(!Alphabet[Glyph]) continue;
             for(int32 R=0;R<7;++R)
             {
@@ -60,13 +67,13 @@ namespace Vectra::GarageFurniture44
 
 namespace Vectra::GarageFurniture44
 {
-    // Bake each of the shipped joints in its working pose once. The forearms
-    // and head remain independently articulated around their actual pivots.
-    inline bool Technician(FBatch& Workwear,FBatch& Cotton,FBatch& Skin,FBatch& Hair,
-                           FBatch& Ink,FBatch& Brass,FBatch& White,GarageArt45::FMeshes& Art)
+    // Keep the eight shipped joints independent of the furniture. The same
+    // meshes, elbow pivots and work pose travel between all four handoffs.
+    inline bool Technician(GarageArt45::FMeshes& Art)
     {
         TArray<uint8> Data;
-        if(!FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Cast3.sev"))))
+        if(!FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Sam50.sev"))) &&
+           !FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Cast3.sev"))))
             return false;
         FMemoryReader Stream(Data);
         uint32 Magic=0,Sections=0;
@@ -89,7 +96,7 @@ namespace Vectra::GarageFurniture44
             Joints[Arm+1]=Pivot({-1.,24.43*Build*Side,99.6},FRotator(43.,0.,0.))*Joints[Arm];
         }
         const FTransform Station(FRotator(0.,-90.,0.),FVector(145.,-282.,0.),FVector(Height));
-        GarageArt45::FParts Head,RightArm,LeftArm;
+        GarageArt45::FParts Pieces[8];
         for(uint32 I=0;I<Sections;++I)
         {
             uint8 Joint=0,Kind=0,R=0,G=0,B=0;
@@ -98,14 +105,14 @@ namespace Vectra::GarageFurniture44
             if(Stream.IsError() || Joint>=8 || Kind>5 || N==0 || N>65535 || M==0 || M%3 || M>500000 ||
                 Stream.TotalSize()-Stream.Tell()<9*N+2*M) return false;
             const bool Gloved=Kind==2 && (Joint==3 || Joint==5);
-            FBatch& Body=Kind==3 ? Hair : Kind==4 ? (R>180 ? White : Ink) :
-                Kind==2 ? (R<128 ? Hair : Skin) : Kind==1 ? Brass : R>220 ? White :
-                Kind==5 || R<50 ? Ink : B>R ? Workwear : Cotton;
-            using namespace GarageArt45;
-            FBatch& Mesh=Joint==1 ? Head[Kind==3 ? EFinish::Hair : Kind==4 ?
-                (R>180 ? EFinish::Ivory : EFinish::Ink) : Kind==2 ? (R<128 ? EFinish::Hair : EFinish::Skin) :
-                Kind==1 ? EFinish::Honey : EFinish::Blue] : (Joint==3 || Joint==5) ?
-                (Joint==3 ? RightArm : LeftArm)[Gloved ? EFinish::Glove : EFinish::Blue] : Body;
+            using GarageArt45::EFinish;
+            const EFinish Colour=Gloved ? EFinish::Glove :
+                Kind==3 ? (R>=61 ? EFinish::HairLight : EFinish::Hair) :
+                Kind==4 ? (R>180 ? EFinish::Ivory : R>80 ? EFinish::Iris : EFinish::Ink) :
+                Kind==2 ? (R<128 ? EFinish::Hair : R<199 ? EFinish::Cheek : EFinish::Skin) :
+                Kind==1 ? EFinish::Honey : R>220 ? EFinish::Ivory : Kind==5 || R<50 ? EFinish::Ink :
+                B>R ? EFinish::Blue : EFinish::Cotton;
+            FBatch& Mesh=Pieces[Joint][Colour];
             const FTransform Pose=Joints[Joint]*Station;
             const int32 First=Mesh.Points.Num();
             for(uint32 V=0;V<N;++V)
@@ -119,7 +126,22 @@ namespace Vectra::GarageFurniture44
                 Mesh.Normals.Add(Normal);
                 const FVector Axis=FMath::Abs(Normal.Z)<.98 ? FVector::UpVector : FVector::ForwardVector;
                 Mesh.Tangents.Emplace((Axis^Normal).GetSafeNormal(),false);
-                Mesh.UV.Emplace(.0004*Y,.0004*Z);
+                // Lay the fibres down the bob, independent of head motion.
+                if(Kind==3) Mesh.UV.Emplace(.00058*Z,.00094*(Y+.51*X));
+                else Mesh.UV.Emplace(.0004*Y,.0004*Z);
+                // Seed a few tapered highlights directly from Cast3's scalp
+                // normals. They stay attached to the head through every pose.
+                if(Joint==1 && Kind==3 && (R==53 || R==56) && V%17==0 && Normal.Z>-.6)
+                {
+                    const FVector Down=Pose.TransformVectorNoScale(FVector::DownVector);
+                    const FVector Strand=(Down-Normal*(Down|Normal)).GetSafeNormal();
+                    if(!Strand.IsNearlyZero())
+                    {
+                        const FVector Side=(Normal^Strand)*.045;
+                        const FVector Tip=P+Strand*(1.2+.21*(V%11))+Normal*.044;
+                        Pieces[1][EFinish::HairLight].Face(P-Side,Tip-Side*.22,Tip+Side*.22,P+Side);
+                    }
+                }
             }
             for(uint32 K=0;K<M;++K)
             {
@@ -131,32 +153,64 @@ namespace Vectra::GarageFurniture44
             if(Stream.IsError()) return false;
         }
         if(Stream.Tell()!=Stream.TotalSize()) return false;
-        Art.Mount(Head,GarageArt45::ERole::Head,TEXT("SamHead45"));
-        Art.Mount(RightArm,GarageArt45::ERole::RightArm,TEXT("SamGlove45"));
-        Art.Mount(LeftArm,GarageArt45::ERole::LeftArm,TEXT("SamSupport45"));
+        using GarageArt45::ERole;
+        Art.Mount(Pieces[0],ERole::Body,TEXT("SamBody48"));
+        Art.Mount(Pieces[1],ERole::Head,TEXT("SamHead45"));
+        Art.Mount(Pieces[2],ERole::Body,TEXT("SamSleeve48"));
+        Art.Mount(Pieces[3],ERole::RightArm,TEXT("SamGlove45"));
+        Art.Mount(Pieces[4],ERole::Body,TEXT("SamSleeve48"));
+        Art.Mount(Pieces[5],ERole::LeftArm,TEXT("SamSupport45"));
+        Art.Mount(Pieces[6],ERole::LeftLeg,TEXT("SamLeft48"));
+        Art.Mount(Pieces[7],ERole::RightLeg,TEXT("SamRight48"));
         return true;
     }
 }
 
+#include "GarageLife48.inl"
+
 namespace Vectra
 {
-    inline void BuildGarageFittings44(AActor* Garage,UMaterialInterface* Paint,int EquipmentMask,bool Hired)
+    inline void BuildGarageFittings44(AActor* Garage,UMaterialInterface* Paint,const FCompanySimulation& Sim)
     {
         if(!Garage || !Garage->GetRootComponent() || !Paint) return;
+        const int EquipmentMask=Sim.InGarage43() ? int(Sim.Expansion43().Mask) : 0;
+        const bool Hired=Sim.Team44().Hired!=0;
         const FName Tag(TEXT("GarageFittings44"));
         const FName State(TEXT("GarageLayout44"),1+(EquipmentMask&7)+(Hired ? 8 : 0));
         auto* Root=Garage->GetRootComponent();
-        if(Root->ComponentHasTag(State)) return;
-        Root->ComponentTags.RemoveAll([&](const FName& T){return T.GetComparisonIndex()==State.GetComparisonIndex();});
+        // Cache the physical sign and earned display separately from the
+        // original layout tag. Never intern player-entered text as an FName.
+        uint32 Mark=Sim.InGarage43() ? 1u : 0u;
+        Mark=Mark*8u+Sim.ApprovedCount();
+        Mark=Mark*4u+Sim.Foundry().Logo;
+        Mark=Mark*8u+Sim.Brand().Stripe[Sim.Tier()];
+        for(char C:Sim.Brand().Company) Mark=Mark*31u+uint8(C);
+        const FName Exhibit(TEXT("GarageDisplay48"),1+int32(Mark&0x3fffffffu));
+        if(Root->ComponentHasTag(State) && Root->ComponentHasTag(Exhibit)) return;
+        Root->ComponentTags.RemoveAll([&](const FName& T){
+            return T.GetComparisonIndex()==State.GetComparisonIndex() ||
+                T.GetComparisonIndex()==Exhibit.GetComparisonIndex();
+        });
         const auto Existing=Garage->GetComponentsByTag(UProceduralMeshComponent::StaticClass(),Tag);
         for(auto* Old:Existing) Old->DestroyComponent();
         GarageArt45::FMeshes Art{Garage,Paint};
-        Art.Build(EquipmentMask,Hired);
+        // The locked unit is genuinely vacant. Bring the equipment and
+        // local lights online once the lease is signed, before the walk.
+        TInlineComponentArray<UPointLightComponent*> Lamps49(Garage);
+        for(auto* Light49:Lamps49) Light49->SetVisibility(Sim.InGarage43());
+        if(Sim.InGarage43()) Art.Build(EquipmentMask,Hired);
 
         using GarageFurniture44::FBatch;
         using GarageFurniture44::Legend;
         FBatch Frame,Steel,Enamel,Rubber,ESD,Amber,White,Kraft,Display,LED;
-        FBatch Workwear,Cotton,Skin,Hair;
+        FBatch Stripes[6];
+        GarageFurniture44::DressGarage48(Art,Sim,Stripes);
+        if(!Sim.InGarage43())
+        {
+            Root->ComponentTags.Add(State);
+            Root->ComponentTags.Add(Exhibit);
+            return;
+        }
         const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
         const bool Reflow=(EquipmentMask&1)!=0,TestRig=(EquipmentMask&2)!=0,Placer=(EquipmentMask&4)!=0;
         const auto Pipe=[](FBatch& Batch,FVector A,FVector B,double Radius)
@@ -192,7 +246,17 @@ namespace Vectra
             const auto Size=[&](double W,double D,double H){return East ? FVector(D,W,H) : FVector(W,D,H);};
             Frame.Block(Base+Z*((Top+8.)*.5),Size(Width,Depth,Top-8.));
             for(double S:{-1.,1.}) for(double T:{-1.,1.})
-                Rubber.Block(Base+Right*(S*(Width*.5-5.))+Front*(T*(Depth*.5-5.))+Z*4.,{4.,6.,8.});
+            {
+                const FVector Wheel=Base+Right*(S*(Width*.5-5.))+Front*(T*(Depth*.5-5.))+Z*3.45;
+                Rubber.Tube({Wheel-Front*1.46,Wheel+Front*1.46},3.4,Z,14);
+                Steel.Tube({Wheel-Front*2.5,Wheel+Front*2.5},1.25,Z,10);
+                for(double Side:{-1.,1.}) Steel.Block(Wheel+Front*(1.86*Side)+Z*2.5,Size(3.,.68,4.8));
+                if(T>0.) Amber.Block(Wheel+Front*2.4+Z*3.4,Size(5.,1.35,.63));
+            }
+            Steel.Housing(Base+Z*(Top-.3),Size(Width+.4,Depth+.4,.72),.32);
+            const FVector Handle=Base+Front*(Depth*.5)+Z*(Top-1.26);
+            Steel.Tube({Handle-Right*13.,Handle-Right*13.+Front*3.5,
+                        Handle+Right*13.+Front*3.5,Handle+Right*13.},.78,Z,10);
             for(int32 I=0;I<4;++I)
             {
                 const double H=(Top-10.)*.25;
@@ -387,13 +451,6 @@ namespace Vectra
         LED.Block({-108.,-286.17,112.},{3.2,.35,.85});
         Rubber.Tube({{-170.,-324.,98.},{-170.,-331.,89.},{-154.,-336.,79.},
                      {-128.,-336.,76.95},{-102.,-334.,77.},{-102.,-329.,85.}},.67,Y,8);
-        // Glazed mug with inset coffee and a loop handle.
-        const FVector Mug(-242.,-286.,76.);
-        Enamel.Revolve(Mug,{{3.3,.0},{4.3,.8},{4.5,9.6},{4.4,10.},{3.98,10.},{3.98,8.4},{.03,8.4}},20);
-        Rubber.PadFace(Mug+Z*8.54,3.98,20);
-        Enamel.Tube({Mug+FVector(4.,0.,8.),Mug+FVector(6.5,0.,8.),Mug+FVector(7.,0.,6.),
-                     Mug+FVector(6.,0.,3.),Mug+FVector(4.,0.,2.)},.67,Y,8);
-
         // Narrow standing bench, recessed between the end cabinets.
         // Sam's near heel stops at Y -268.5 and fingertips reach Z 83.73.
         Bench(145.,-323.,230.,40.,82.,false);
@@ -422,9 +479,9 @@ namespace Vectra
             Frame.Block({145.,-319.,83.},{38.,17.,.88});
             for(double S:{-1.,1.})
                 Steel.Block({145.+S*12.7,-317.3,83.56},{2.8,8.,.26});
-            Frame.Block({66.,-272.,76.7},{40.,4.,10.});
-            Legend(White,{66.,-269.88,76.7},X,4.7,"SAM");
-            if(!GarageFurniture44::Technician(Workwear,Cotton,Skin,Hair,Rubber,Amber,White,Art))
+            Frame.Block({224.,-272.,76.7},{40.,4.,10.});
+            Legend(White,{224.,-269.88,76.7},X,4.7,"SAM");
+            if(!GarageFurniture44::Technician(Art))
                 UE_LOG(LogTemp,Warning,TEXT("Garage technician mesh missing or invalid: Founders/Cast3.sev"));
         }
 
@@ -481,10 +538,10 @@ namespace Vectra
         }
         Kraft.Face({-128.,330.,109.5},{-128.,309.,88.1},{-35.,309.,88.1},{-35.,330.,109.5});
         Kraft.Face({-128.,309.,88.1},{-128.,271.,88.1},{-35.,271.,88.1},{-35.,309.,88.1});
-        Frame.Housing({2.,291.,90.35},{57.,44.,4.7},1.45);
-        Steel.Housing({2.,295.,94.1},{54.,33.,3.},1.);
-        Display.Block({2.,273.5,92.88},{20.,6.2,.6});
-        LED.Block({2.,273.5,93.26},{6.,.92,.17});
+        Frame.Housing({2.,282.,90.35},{57.,44.,4.7},1.45);
+        Steel.Housing({2.,286.,94.1},{54.,33.,3.},1.);
+        Display.Block({2.,264.5,92.88},{20.,6.2,.6});
+        LED.Block({2.,264.5,93.26},{6.,.92,.17});
         Frame.Block({-110.,256.,81.2},{65.,2.,7.7});
         Legend(White,{-110.,254.88,81.2},-X,4.9,"SHIP");
 
@@ -513,10 +570,9 @@ namespace Vectra
         Finish(Kraft,{.456f,.261f,.123f},.78f,.01f,true);
         Finish(Display,{.012f,.043f,.061f},.19f,.11f,false,.29f);
         Finish(LED,{.429f,.841f,.113f},.35f,0.f,false,1.84f);
-        Finish(Workwear,{.091f,.154f,.342f},.72f,0.f,true,0.f,.64f);
-        Finish(Cotton,{.47f,.268f,.142f},.72f,0.f,true,0.f,.62f);
-        Finish(Skin,{.57f,.226f,.116f},.58f,0.f,true);
-        Finish(Hair,{.041f,.022f,.043f},.57f,0.f,true);
+        const FColor Inks[]={{118,185,0},{57,197,220},{244,156,69},{162,139,245},{230,85,89},{221,227,234}};
+        for(int I=0;I<6;++I) Finish(Stripes[I],FLinearColor::FromSRGBColor(Inks[I]),.42f,.17f,false,.34f);
         Root->ComponentTags.Add(State);
+        Root->ComponentTags.Add(Exhibit);
     }
 }

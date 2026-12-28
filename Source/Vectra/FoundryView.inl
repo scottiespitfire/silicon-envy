@@ -42,6 +42,7 @@ for(int32 N=0;N<4;++N)
 }
 Box(116,131,1368,1,Rule);
 const int32 Rows33=VenturePage==0 ? Vectra::FEdition::BuyerCount(JobNo) : VenturePage==1 ? 7 : VenturePage==2 ? 10 : FMath::Max(1,Finished);
+if(VenturePage==0 && VentureRow==Vectra::FEdition::Jules47) VentureRow=0;
 VentureRow=FMath::Clamp(VentureRow,0,Rows33-1);
 if(Pressed(EKeys::Up) || Pressed(EKeys::Down)) {
     VentureRow=(VentureRow+Rows33+(Pressed(EKeys::Up)?-1:1))%Rows33;
@@ -66,21 +67,33 @@ const auto Overview33=[&](){
     FString Terms39;
     if(Reviewed39)
     {
-        Terms39=Digits(Sim.RatingFor(JobNo))+(Sim.AtDestination() ? TEXT("/5 review") : TEXT("/5 estimate"));
+        const int Turn50=Runs37.PreviewTurn50(Sim);
+        Terms39=Digits(Sim.RatingFor(JobNo,Turn50))+(Sim.AtDestination() ? TEXT("/5 review") : TEXT("/5 estimate"));
         if(Draft.Buyer==1 && Sim.CustomerScore(JobNo)>0)
-            Terms39+=Sim.TurnFPS41(JobNo)>0 ? FString::Printf(TEXT("   Turn %d / %d FPS"),Sim.TurnFPS41(JobNo),Sim.TurnGoal41(JobNo)) :
-                FString::Printf(TEXT("   Turn goal %d FPS"),Sim.TurnGoal41(JobNo));
+            Terms39+=Turn50>0 ? FString::Printf(TEXT("   Turn %d / %d FPS"),Turn50,Sim.TurnGoal41(JobNo)) :
+                FString(TEXT("   No turn recorded"));
         else if(Draft.Buyer==5) Terms39+=TEXT("   ")+Money(Sim.ResaleMargin(JobNo))+TEXT(" resale");
         else Terms39+=Sim.PriorityMet(JobNo) ? TEXT("   Goal met") : TEXT("   Goal missed");
     }
     else switch(Draft.Buyer)
     {
-    case 1: Terms39=FString::Printf(TEXT("Hold %d FPS through the turn"),Sim.TurnGoal41(JobNo)); break;
+    case 1:
+        Terms39=FString::Printf(TEXT("Certified + %d FPS low for a star"),Sim.TurnGoal41(JobNo));
+        if(!Frozen && Sim.JobBoard(JobNo).MemoryGB==4)
+        {
+            const auto Four50=Vectra::FRunBook37::JaeDraft50(Sim,false);
+            const auto Eight50=Vectra::FRunBook37::JaeDraft50(Sim,true);
+            Terms39=TEXT("Stock estimate   /   Goal 35 FPS low");
+            Text(FString::Printf(TEXT("4 GB   %.1f FPS   $%d     /     8 GB   %.1f FPS   $%d"),
+                Four50.TurnLow,Four50.BaseNet,Eight50.TurnLow,Eight50.BaseNet),1120,601,16,MutedUI,0,false,335);
+        }
+        break;
     case 2: Terms39=Sim.JobBoard(JobNo).ChipsRequired()>6 ? TEXT("32 GB  /  Check pads") :
         Sim.JobBoard(JobNo).PackageGB==2 ? TEXT("+$42 for extra memory") : TEXT("+$58 for extra memory"); break;
     case 3: Terms39=TEXT("+$11 for triple + efficient"); break;
     case 4: Terms39=TEXT("+$19 for +40 MHz margin"); break;
     case 5: Terms39=TEXT("+$16 for stock fit"); break;
+    case Vectra::FEdition::Jules47: Terms39=FString::Printf(TEXT("Stable + Quiet   /   Finish under %d RPM"),Sim.JulesLimit47(JobNo)); break;
     default: Terms39=EliJob ? TEXT("Keep 4 GB at $189 for Eli") : TEXT("Cooling award +$8"); break;
     }
     Text(Terms39,1120,581,18,BodyText,0,false,336);
@@ -96,6 +109,8 @@ if(VenturePage==0)
     Text(Finished ? Digits(Sim.Reputation(Finished))+TEXT(" / 5 reputation") : FString(TEXT("New business")),1057,175,20,Signal,1,true);
     int32 Group39=VentureRow/3;
     Text(Frozen ? (Sim.CanBeginNextOrder() ? TEXT("Approved. Start the next draft in Mail.") : TEXT("Checkout locked this buyer and the parts.")) :
+        Draft.Buyer==Vectra::FEdition::Jules47 ? TEXT("Jules is your draft. Choose below to switch buyers.") :
+        Sim.JulesAvailable47() ? TEXT("Six buyers here. Jules has a studio commission in Mail.") :
         JobNo ? TEXT("Pick one of six buyers. Checkout locks the deal.") :
         TEXT("Checkout locks one buyer. Approval opens six choices."),117,216,20,MutedUI,0,false,621);
     if(JobNo)
@@ -135,6 +150,8 @@ if(VenturePage==0)
                 Hint40=NextLead40<0 ? FString(TEXT("Last offer. Keep one buyer open.")) :
                     TEXT("X   Decline ")+Client33(JobNo,I)+TEXT(" for this job. ")+Client33(JobNo,NextLead40)+
                     (Active ? TEXT(" becomes your draft at the base quote.") : TEXT(" stays selected."));
+            else if(Sim.RadioReferral47(JobNo,I))
+                Hint40=TEXT("Night Drive referral. You can quote up to $5 more. Use left / right to adjust the price.");
             else if(Repeat39 || Referral39)
                 Hint40=Client33(JobNo-1,Ledger.Cards[JobNo-1].Buyer)+
                     (Referral39 ? TEXT(" referred this buyer after a 5-star review.") : TEXT(" came back after rating you 4 stars or better."))+
@@ -193,7 +210,8 @@ else if(VenturePage==1)
                 Hint40=!CanEdit ? (Frozen ? (I==4 && Draft.Interface==2 ?
                     TEXT("Liquid metal ordered. Tape the edges before applying. Paste is still available.") :
                     TEXT("Parts are locked. Change the next build before checkout.")) : TEXT("All eight memory positions are in use.")) :
-                    Details40[I][J];
+                    I==6 && Draft.Buyer==1 && Sim.JobBoard(JobNo).MemoryGB==4 ?
+                        TEXT("Jae's turn can stall at 4 GB. Extra memory costs margin but helps hold 35 FPS.") : Details40[I][J];
             }
             if(Pick33(313+J*248,Y,236,45,Label33,J==Old,CanEdit) && J!=Old)
                 { EditRow40=I; EditValue40=J; }
@@ -282,7 +300,8 @@ else
         Text(UTF8_TO_TCHAR(Sim.CustomerReview(VentureRow)),687,639,20,BodyText,0,false,786);
         const int32 Referral39=Sim.ReferralFor(VentureRow);
         const bool Repeat39=Sim.RepeatBuyer(VentureRow+1,Record33.Buyer);
-        const FString Follow39=Referral39>0 ? (Repeat39 ? TEXT("Repeat + referral to ") : TEXT("Referral to "))+Client33(VentureRow+1,Referral39)+TEXT("   /   +$5 limit") :
+        const FString Follow39=Sim.JulesHit47(VentureRow) ? FString(TEXT("Night Drive   /   Sam and Hana   /   +$5 limit each")) :
+            Referral39>0 ? (Repeat39 ? TEXT("Repeat + referral to ") : TEXT("Referral to "))+Client33(VentureRow+1,Referral39)+TEXT("   /   +$5 limit") :
             Repeat39 ? FString(TEXT("Repeat offer  /  +$5 limit")) : FString(TEXT("Approval recorded  /  +2 research points"));
         Text(Follow39,687,692,19,Signal,0,true,497);
         if(Pick33(1200,675,284,50,TEXT("B   Open album"),false) || Pressed(EKeys::B)){

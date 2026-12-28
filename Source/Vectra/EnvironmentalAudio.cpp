@@ -3,15 +3,17 @@
 #include "BenchHeatAudio.h"
 #include "BenchHeatDSP.h"
 #include "KitchenAudio.h"
-#include "WorkshopAudio.h"
 #include "StudioRecordings.h"
 #include "WorldClock.h"
+#include "StreetClock48.h"
+#include "CompanySimulation.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Sound/ReverbEffect.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "TimerManager.h"
@@ -59,8 +61,10 @@ void Vectra::PlayReflow(UWorld* World,FVector Mat,FContactAudio& Contacts)
 namespace Vectra::Acoustics
 {
     constexpr int32 Rate=48000;
-    enum ELayer : int32 { Room, Motor, Wind, Rain, Layers };
-    constexpr const TCHAR* Names[]={TEXT("Room"),TEXT("DeskFan"),TEXT("Wind"),TEXT("Rain")};
+    enum ELayer : int32 { Room, Motor, Wind, Rain, Crickets, Factory, Layers };
+    constexpr const TCHAR* Names[]={TEXT("Room"),TEXT("DeskFan"),TEXT("Wind"),TEXT("Rain"),
+                                    TEXT("Crickets"),TEXT("Factory")};
+    enum class ESpace : uint8 { Dry, Living, Workshop, Garage };
 
     // The desk can be on either side of the bedroom partition. Test the
     // actual sightline through the opening in WorkshopRooms, easing across
@@ -73,6 +77,23 @@ namespace Vectra::Acoustics
         const double Through=FMath::SmoothStep(-374.,-326.,X)*(1.-FMath::SmoothStep(-149.,-101.,X));
         return float((1.-Through)*FMath::SmoothStep(0.,40.,FMath::Min(FMath::Abs(A),FMath::Abs(B))));
     }
+
+    // Ease between scattered light drops, steady rain and a denser downpour.
+    // The three apertures hear the same brief squalls at different times.
+    struct FShower
+    {
+        float Weight,Gain;
+        explicit FShower(float Amount)
+        {
+            const float Intensity=FMath::Clamp(Amount,0.f,1.f);
+            Weight=FMath::SmoothStep(.06f,.93f,Intensity);
+            Gain=FMath::Sqrt(Intensity)*(.52f+.48f*Weight);
+        }
+        float Swell(double Seconds) const
+        {
+            return .97f+float(.055*FMath::Sin(.43*Seconds)+.039*FMath::Sin(.92*Seconds+.71));
+        }
+    };
 
     // Share one immutable recording across all apertures. Splice the tail
     // into the head once, so the mixer never plays across a hard seam.
@@ -114,7 +135,10 @@ namespace Vectra::Acoustics
 
         explicit FLoop(ELayer Layer)
         {
-            if(!CopyRecording(Names[Layer],PCM) || PCM.Num()<Rate/2)
+            // Without the private equipment bed use the older motor recording,
+            // then the same band-limited motor as a source-only install.
+            if(!CopyRecording(Names[Layer],PCM) && Layer==Factory) CopyRecording(TEXT("DeskFan"),PCM);
+            if(PCM.Num()<Rate/2)
             {
                 PCM.Reset();
                 return;
@@ -130,17 +154,268 @@ namespace Vectra::Acoustics
                 const float U=FMath::SmoothStep(0.f,1.f,float(I)/Fade);
                 // Equal power for uncorrelated ambience. Keep the existing
                 // linear overlap on the pitched motor.
-                const float Scale=Layer==Motor ? 1.f : FMath::InvSqrt(U*U+(1.f-U)*(1.f-U));
+                const float Scale=(Layer==Motor || Layer==Factory) ? 1.f : FMath::InvSqrt(U*U+(1.f-U)*(1.f-U));
                 PCM[I]=FMath::Lerp(PCM[End+I],PCM[I],U)*Scale;
             }
             PCM.SetNum(End,EAllowShrinking::No);
             if(Layer==Wind) ShapeWind();
+            if(Layer==Crickets)
+            {
+                // Isolate the main call from the wide mechanical hiss in the
+                // field take. Warm the narrow filter with the loop tail once.
+                const float Alpha=FMath::Sin(2.f*UE_PI*10100.f/Rate)/64.f;
+                const float Center=2.f*FMath::Cos(2.f*UE_PI*10100.f/Rate);
+                float X1=0.f,X2=0.f,Y1=0.f,Y2=0.f;
+                for(int32 I=-960;I<End;++I)
+                {
+                    const float X=PCM[I<0 ? End+I : I];
+                    const float Y=(Alpha*(X-X2)+Center*Y1-(1.f-Alpha)*Y2)/(1.f+Alpha);
+                    if(I>=0) PCM[I]=Y;
+                    X2=X1; X1=X; Y2=Y1; Y1=Y;
+                }
+            }
             double Energy=0.;
             int32 Count=0;
             for(int32 I=0;I<End;I+=17) { Energy+=PCM[I]*PCM[I]; ++Count; }
             const float RMS=float(FMath::Sqrt(Energy/Count));
             if(!FMath::IsFinite(RMS) || RMS<.0001f) PCM.Reset();
             else Trim=FMath::Clamp(.105f/RMS,.18f,3.f);
+        }
+    };
+
+    // A queued procedural wave has no natural end notification. Own its
+    // lifetime here, so pause, skips and property changes affect every tail.
+    struct FPointVoice
+    {
+        TWeakObjectPtr<UAudioComponent> Voice;
+        float Age=0.f,Length=0.f,Level=0.f,Cutoff=0.f;
+
+        void Stop()
+        {
+            if(auto* Active=Voice.Get()) Active->Stop();
+            Voice.Reset();
+        }
+
+        void Advance(float Delta)
+        {
+            if(auto* Active=Voice.Get())
+            {
+                Age+=Delta;
+                if(Age>Length+.10f || Active->GetPlayState()==EAudioComponentPlayState::Stopped) Stop();
+            }
+        }
+
+        void Place(UWorld* World,const TArray<int16>* Take,FVector Point,
+                   float Gain,float Hz,float Pitch,float RangeCm)
+        {
+            if(auto* Active=Voice.Get())
+            {
+                if(!Active->GetComponentLocation().Equals(Point,2.)) Active->SetWorldLocation(Point);
+                if(FMath::Abs(Level-Gain)>.0001f) { Level=Gain; Active->SetVolumeMultiplier(Level); }
+                if(FMath::Abs(Cutoff-Hz)>18.f) { Cutoff=Hz; Active->SetLowPassFilterFrequency(Cutoff); }
+                return;
+            }
+            if(!Take || Gain<=0.f) return;
+            auto* Wave=NewObject<USoundWaveProcedural>();
+            Wave->SetSampleRate(Rate);
+            Wave->NumChannels=1;
+            Wave->Duration=Take->Num()/float(Rate);
+            Wave->QueueAudio(reinterpret_cast<const uint8*>(Take->GetData()),Take->Num()*sizeof(int16));
+            auto* Range=NewObject<USoundAttenuation>(Wave);
+            auto& S=Range->Attenuation;
+            S.bSpatialize=true;
+            S.bAttenuate=true;
+            S.DistanceAlgorithm=EAttenuationDistanceModel::Linear;
+            S.AttenuationShapeExtents=FVector(125.,0.,0.);
+            S.FalloffDistance=RangeCm;
+            S.NonSpatializedRadiusStart=180.f;
+            S.NonSpatializedRadiusEnd=45.f;
+            Level=Gain;
+            Cutoff=Hz;
+            Age=0.f;
+            Length=Wave->Duration/Pitch;
+            Voice=UGameplayStatics::SpawnSoundAtLocation(World,Wave,Point,FRotator::ZeroRotator,
+                Gain,Pitch,0.f,Range);
+            if(auto* NewVoice=Voice.Get())
+            {
+                NewVoice->SetLowPassFilterEnabled(true);
+                NewVoice->SetLowPassFilterFrequency(Hz);
+            }
+        }
+    };
+
+    // A single passing event. The room's glass can respond once to a peal.
+    // Timers are local to the visit and never queue missed sounds on a skip.
+    struct FNeighborhoodVoice
+    {
+        enum ECue : int32 { Traffic, Dog, Mower, Above, Truck, Bike, Party, Thunder, Count };
+        FRandomStream Random{0x35414};
+        FPointVoice Sound,Glass;
+        int32 Last=INDEX_NONE,TruckDay=0;
+        uint8 Alternate=0;
+        double Previous=-1.,Next=0.,NextBike=0.,NextParty=0.,NextPeal=0.;
+        float Side=1.f,RattleAt=-1.f;
+        // A recording stays with the same passerby for its entire tail.
+        Yard::Street::FPass AtStart48{};
+        double Started48=0.;
+
+        void Stop()
+        {
+            Sound.Stop();
+            Glass.Stop();
+            RattleAt=-1.f;
+        }
+
+        // The master can begin with a distant roll. Trigger the frame vibration
+        // on the first strong wave front, rather than at the file boundary.
+        static float Impact(const TArray<int16>& Take,float Pitch)
+        {
+            const int32 Limit=FMath::Min(Take.Num(),Rate*4);
+            int32 Peak=0;
+            for(int32 I=0;I<Limit;++I) Peak=FMath::Max(Peak,FMath::Abs(int32(Take[I])));
+            for(int32 I=0;I<Limit;++I)
+                if(FMath::Abs(int32(Take[I]))>Peak*.64f) return I/(Rate*Pitch)+.065f;
+            return -1.f;
+        }
+
+        void Update(UWorld* World,const FInWorldTime& Time,const FVector& Origin,
+                    float Outside,float Workshop,float Window,float Door,float Master,
+                    bool Garage,bool Street,bool Storm)
+        {
+            const double Now=Time.Seconds;
+            if(Previous<0. || Now<Previous || Now-Previous>2.)
+            {
+                Stop();
+                Random.Initialize(int32(FMath::Fmod(Now*31.,100000000.))+0x35414);
+                Next=Now+Random.FRandRange(10.f,24.f);
+                NextBike=NextParty=Next;
+                // The first visible strike can happen before the first street event.
+                NextPeal=Now;
+                TruckDay=0;
+                Last=INDEX_NONE;
+            }
+            Previous=Now;
+            if(Last==Thunder ? !Storm : !Street) Stop();
+            const bool Late=Time.Hour<6.5 || Time.Hour>=23.;
+            Sound.Advance(World->GetDeltaSeconds());
+            Glass.Advance(World->GetDeltaSeconds());
+            const TArray<int16>* Take=nullptr;
+            float Pitch=1.f;
+            const auto Vehicle48=Yard::Street::Pass(Now,true);
+            const auto Foot48=Yard::Street::Pass(Now,false);
+            const double Strike48=Yard::StrikeAge(Time);
+            const bool Thunder48=Storm && Strike48>=1.7 && Strike48<3.1 && Now>=NextPeal;
+            if(Thunder48 && Sound.Voice.IsValid() && Last!=Thunder)
+            {
+                // Reserve the flash response even during a passing vehicle.
+                Sound.Voice->FadeOut(.09f,0.f);
+                Sound.Voice.Reset();
+            }
+            if(!Sound.Voice.IsValid())
+            {
+                if(Now<Next && !Thunder48) return;
+                Next=Now+(Late ? Random.FRandRange(57.f,118.f) : Random.FRandRange(30.f,59.f));
+                const bool Dry=Time.Rain<.01f && Time.Snow<.01f;
+                const int32 Day=Time.WeekdayIndex();
+                int32 Options[Count],N=0;
+                if(Street)
+                {
+                    if(Garage || Vehicle48.Kind!=Yard::Street::FPass::None) Options[N++]=Traffic;
+                    if(!Garage && Last!=Above && !Late && Outside<.2f) Options[N++]=Above;
+                    if(!Garage && Last!=Dog && Time.Hour>=7. && Time.Hour<21.5 && Time.Rain<.6f) Options[N++]=Dog;
+                    if(!Garage && Last!=Mower && Time.Hour>=9. && Time.Hour<18. && Time.Season!=3 &&
+                       Time.TemperatureC>=10 && Dry && Time.Damp<.1f) Options[N++]=Mower;
+                    if(Last!=Bike && Now>=NextBike && Dry && Time.TemperatureC>=8 &&
+                       Time.Hour>=7.5 && Time.Hour<22.) Options[N++]=Bike;
+                    if(!Garage && Last!=Party && Now>=NextParty && (Day==4 || Day==5) &&
+                       Time.Hour>=19.5 && Time.Hour<23.75 && Dry) Options[N++]=Party;
+                    // The collection route reaches this block twice a week.
+                    if(TruckDay!=Time.Day && (Day==0 || Day==3) && Time.Hour>=6.5 && Time.Hour<10.5)
+                        Options[N++]=Truck;
+                    if(!N) Options[N++]=Traffic;
+                }
+                int32 Pick=N ? Options[Random.RandRange(0,N-1)] : INDEX_NONE;
+                if(Thunder48)
+                {
+                    Pick=Thunder;
+                    NextPeal=Now+Random.FRandRange(94.f,164.f);
+                }
+                if(Pick==INDEX_NONE) return;
+                static constexpr const TCHAR* EventNames[Count][2]={
+                    {TEXT("Traffic0"),TEXT("Traffic1")},{TEXT("Bark0"),TEXT("Bark1")},
+                    {TEXT("Mower0"),TEXT("Mower1")},{TEXT("Upstairs0"),TEXT("Upstairs1")},
+                    {TEXT("Truck"),nullptr},{TEXT("Bike"),nullptr},{TEXT("Party"),nullptr},{TEXT("Thunder"),nullptr}};
+                const int32 Version=EventNames[Pick][1] ? (Alternate>>Pick)&1 : 0;
+                Take=StudioMaster(EventNames[Pick][Version]);
+                if(!Take && EventNames[Pick][1]) Take=StudioMaster(EventNames[Pick][1-Version]);
+                if(!Take) return;
+                Alternate^=uint8(1u<<Pick);
+                if(Pick==Truck) TruckDay=Time.Day;
+                if(Pick==Bike) NextBike=Now+190.;
+                if(Pick==Party) NextParty=Now+240.;
+                Last=Pick;
+                AtStart48={};
+                Started48=Now;
+                if(!Garage && Pick==Traffic) AtStart48=Vehicle48;
+                else if(!Garage && ((Pick==Dog && Foot48.Kind==Yard::Street::FPass::Dog) ||
+                        (Pick==Bike && Foot48.Kind==Yard::Street::FPass::Cycle))) AtStart48=Foot48;
+                Side=Random.RandRange(0,1) ? 1.f : -1.f;
+                Pitch=Pick==Thunder ? Random.FRandRange(.86f,1.05f) : Random.FRandRange(.953f,1.043f);
+                RattleAt=Pick==Thunder ? Impact(*Take,Pitch) : -1.f;
+            }
+
+            const double Travel=Side*(Take ? -1. : 2.*FMath::Clamp(Sound.Age/Sound.Length,0.f,1.f)-1.);
+            const float Open=FMath::Lerp((.35f+.65f*Workshop)*FMath::Max(Window,Door),1.f,Outside);
+            FVector Point;
+            float Gain,Hz;
+            if(Last==Above)
+            {
+                Point=FVector(-175.+122.*Travel,Side>0 ? 66. : 405.,338.);
+                Gain=Master*.029f*(1.f-.98f*Outside);
+                Hz=470.f;
+            }
+            else if(Last==Thunder)
+            {
+                Point=Garage ? FVector(390.*Side,-615.,480.) : FVector(630.*Side,920.,610.);
+                Gain=Master*.17f*FMath::Lerp(.66f,1.f,Open);
+                Hz=FMath::Lerp(950.f,3700.f,Open);
+                const bool Strike=!Take && RattleAt>=0.f && Sound.Age>=RattleAt;
+                if(Strike) RattleAt=-1.f;
+                const FVector Pane=Garage ? FVector(165.*Side,-358.,217.) : FVector(-193.,699.,145.+42.*Window);
+                Glass.Place(World,Strike ? StudioMaster(TEXT("Rattle")) : nullptr,Origin+Pane,
+                    Master*.054f*(1.f-.88f*Window)*(1.f-Outside),4550.f,1.f+.035f*Side,850.f);
+            }
+            else
+            {
+                // Localize through the glass indoors and along the street outside.
+                const bool Passing=Last==Traffic || Last==Truck || Last==Bike;
+                const double Motion=Passing ? Travel : .67*Side;
+                FVector Source=Passing ? FVector(445.+970.*Travel,1310.,81.) :
+                    Last==Dog ? FVector(735.+290.*Side,1100.,55.) :
+                    Last==Party ? FVector(780.*Side,1350.,344.) : FVector(940.+135.*Travel,1020.,47.);
+                FVector Aperture=FMath::Lerp(FVector(-193.,721.,160.),FVector(100.,625.,145.),
+                    double(FMath::Clamp(.42f+.38f*(Door-Window)+.19f*float(Motion),0.f,1.f)));
+                float Tail48=1.f;
+                if(!Garage && AtStart48.Kind!=Yard::Street::FPass::None)
+                {
+                    const double Advance48=(Now-Started48)*AtStart48.Speed;
+                    const double Left48=5160.-AtStart48.Distance;
+                    const double X48=AtStart48.X+AtStart48.Direction*FMath::Min(Advance48,Left48);
+                    const auto Lane48=Yard::Street::Lane(X48,Last!=Traffic);
+                    Source={Lane48.X,Lane48.Y,Lane48.Height+(Last==Traffic ? 56. : 62.)};
+                    // The kitchen window faces the road. The north sash faces the garden.
+                    Aperture={68.,FMath::Clamp((Lane48.X-770.)*.14,-170.,170.),149.};
+                    Tail48=float(1.-Yard::Street::Ramp(Left48,Left48+AtStart48.Speed*.65,Advance48));
+                }
+                Point=Garage ? FVector(280.*Travel,-389.,198.) : FMath::Lerp(Aperture,Source,double(Outside));
+                const float Strength=Last==Dog ? .040f : Last==Mower ? .041f : Last==Party ? .037f :
+                                     Last==Truck ? .059f : Late ? .026f : .049f;
+                Gain=Master*Strength*Tail48*FMath::Lerp(.33f,1.f,Open)*(1.f-.34f*Time.Rain);
+                Hz=FMath::Lerp(760.f,Last==Party ? 2800.f : 6200.f,Open);
+            }
+            Sound.Place(World,Take,Origin+Point,Gain,Hz,Pitch,Last==Above ? 920.f : 2900.f);
+            if(Take && Sound.Voice.IsValid())
+                UE_LOG(LogTemp,Display,TEXT("ENV_AUDIO neighborhood=%d seconds=%.2f"),Last,Sound.Length);
         }
     };
 }
@@ -178,7 +453,8 @@ struct FEnvironmentStream
         using namespace Vectra::Acoustics;
         Noise=Noise*1664525u+1013904223u;
         const float White=float(Noise>>8)*(1.f/8388608.f)-1.f;
-        Air+=(Layer==Rain ? .81f : Layer==Motor ? .22f : .074f)*(White-Air);
+        const bool Machine=Layer==Motor || Layer==Factory;
+        Air+=(Layer==Rain ? .81f : Machine ? .22f : .074f)*(White-Air);
         Body+=.012f*(Air-Body);
         if(Layer==Rain)
         {
@@ -186,9 +462,9 @@ struct FEnvironmentStream
             return .20f*Air+Tick*White;
         }
         if(Layer==Wind) return .71f*(Air-Body)+.34f*Body;
-        Hum+=2.f*UE_PI*(Layer==Motor ? 74.f*Speed : 60.f)/Rate;
+        Hum+=2.f*UE_PI*(Machine ? 74.f*Speed : 60.f)/Rate;
         if(Hum>=2.f*UE_PI) Hum-=2.f*UE_PI;
-        return Layer==Motor ? .48f*(Air-Body)+.059f*FMath::Sin(Hum)+.021f*FMath::Sin(2.f*Hum)
+        return Machine ? .48f*(Air-Body)+.059f*FMath::Sin(Hum)+.021f*FMath::Sin(2.f*Hum)
                             : .62f*Air+.019f*FMath::Sin(Hum);
     }
 
@@ -265,7 +541,14 @@ struct FEnvironmentBank
         double RetryAt=0.;
         float QuietSeconds=0.f;
     };
-    FChannel Channels[8];
+    FChannel Channels[9];
+    Vectra::Acoustics::FNeighborhoodVoice Neighborhood;
+    Vectra::Acoustics::FPointVoice Technician;
+    double NextWorker=-1.;
+    bool Delegated=false;
+    bool Garage=false;
+    using ESpace=Vectra::Acoustics::ESpace;
+    ESpace Space=ESpace::Dry;
     TSharedPtr<Vectra::Acoustics::FLoop,ESPMode::ThreadSafe> Clips[Vectra::Acoustics::Layers];
     TWeakObjectPtr<UWorld> World;
     bool Paused=false;
@@ -273,10 +556,42 @@ struct FEnvironmentBank
 
     explicit FEnvironmentBank(UWorld* Context) : World(Context) {}
 
+    // Change only when the ear crosses a partition. The native reverb send
+    // follows spatialized contacts, leaving the 2D broadcast mix dry.
+    void Reflect(ESpace Target)
+    {
+        if(Target==Space) return;
+        Space=Target;
+        auto* Context=World.Get();
+        if(!Context) return;
+        static const FName Tag(TEXT("VectraProperty"));
+        if(Space==ESpace::Dry)
+        {
+            UGameplayStatics::DeactivateReverbEffect(Context,Tag);
+            return;
+        }
+        // A furnished living room, the harder bench side of the apartment,
+        // and the steel-framed 9.6 by 7.2 metre bay with a 3.65 metre ceiling.
+        const bool Large=Space==ESpace::Garage,Soft=Space==ESpace::Living;
+        auto* Response=NewObject<UReverbEffect>();
+        Response->bBypassEarlyReflections=false;
+        Response->ReflectionsDelay=Large ? .014f : Soft ? .006f : .008f;
+        Response->ReflectionsGain=Large ? .34f : Soft ? .13f : .22f;
+        Response->GainHF=Large ? .82f : Soft ? .43f : .63f;
+        Response->LateDelay=Large ? .023f : .012f;
+        Response->DecayTime=Large ? .78f : Soft ? .26f : .43f;
+        Response->DecayHFRatio=Large ? .78f : Soft ? .43f : .60f;
+        Response->LateGain=Large ? .91f : Soft ? .45f : .64f;
+        UGameplayStatics::ActivateReverbEffect(Context,Response,Tag,1.f,Large ? .36f : .26f,.35f);
+    }
+
     void Pause(bool Value)
     {
         if(Paused==Value) return;
         Paused=Value;
+        if(Value) Reflect(ESpace::Dry);
+        for(auto* Cue:{&Neighborhood.Sound,&Neighborhood.Glass,&Technician})
+            if(auto* Event=Cue->Voice.Get()) Event->SetPaused(Value);
         for(auto& Channel:Channels)
             if(auto* Voice=Channel.Voice.Get())
             {
@@ -381,6 +696,9 @@ void Vectra::FEnvironmentalAudio::Stop()
     PaperPeel.Stop();
     bPrinterPaused=false;
     if(!Bank) return;
+    Bank->Reflect(Acoustics::ESpace::Dry);
+    Bank->Neighborhood.Stop();
+    Bank->Technician.Stop();
     for(auto& Channel:Bank->Channels)
         if(auto* Voice=Channel.Voice.Get()) Voice->Stop();
     Bank.Reset();
@@ -451,40 +769,87 @@ int32 Vectra::FEnvironmentalAudio::Voices() const
 {
     int32 Count=0;
     if(Bank)
+    {
         for(const auto& Channel:Bank->Channels)
             if(auto* Voice=Channel.Voice.Get())
                 if(Voice->GetPlayState()==EAudioComponentPlayState::Playing) ++Count;
+        for(auto* Cue:{&Bank->Neighborhood.Sound,&Bank->Neighborhood.Glass,&Bank->Technician})
+            if(auto* Event=Cue->Voice.Get())
+                if(Event->GetPlayState()==EAudioComponentPlayState::Playing) ++Count;
+    }
     return Count;
 }
 
-void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVector LocalEar,FVector LocalFan,
-    const FInWorldTime& Time,float DoorOpen,float WindowOpen,float FanSpeed01,bool bMuted,bool bPaused,bool bRadioPlaying)
+float Vectra::FEnvironmentalAudio::BeginMix(UWorld* World,bool bGarage,bool bSilent)
 {
-    using namespace Acoustics;
     static const bool Disabled=FParse::Param(FCommandLine::Get(),TEXT("nosound"));
     if(Disabled || !IsValid(World) || World->bIsTearingDown || !World->AllowAudioPlayback())
     {
         Stop();
-        return;
+        return 0.f;
     }
     if(Bank && Bank->World.Get()!=World) Stop();
+    if(Bank && Bank->Garage!=bGarage)
+    {
+        // Walkable sill. Let the old weather decay as the new room fades
+        // in. Reuse the decoded beds and leave printer timers alone.
+        for(auto& Channel:Bank->Channels)
+        {
+            if(auto* Voice=Channel.Voice.Get())
+            {
+                if(Bank->Paused || bSilent) Voice->Stop();
+                else Voice->FadeOut(.19f,0.f);
+            }
+            Channel=FEnvironmentBank::FChannel{};
+        }
+        Bank->Technician.Stop();
+        Bank->NextWorker=-1.;
+        Bank->Delegated=false;
+        // Preserve the street clock, including today's collection and the
+        // storm cooldown. Fade passing sources at the threshold.
+        auto& Street=Bank->Neighborhood;
+        if(Street.Last!=Acoustics::FNeighborhoodVoice::Thunder)
+        {
+            if(auto* Event=Street.Sound.Voice.Get(); Event && !Bank->Paused && !bSilent)
+            {
+                Event->FadeOut(.19f,0.f);
+                Street.Sound.Voice.Reset();
+            }
+            Street.Stop();
+        }
+    }
     const float Master=AmbienceGain(World);
-    if(bMuted || bPaused || Master<=0.f || UGameplayStatics::IsGamePaused(World) ||
-        LocalEar.ContainsNaN() || OfficeOrigin.ContainsNaN() || LocalFan.ContainsNaN())
+    if(bSilent || Master<=0.f || UGameplayStatics::IsGamePaused(World))
     {
         Suspend();
-        return;
+        return 0.f;
     }
     if(!Bank) Bank=MakeShared<FEnvironmentBank>(World);
+    Bank->Garage=bGarage;
+    return Master*NoticeDuck(World,false);
+}
+
+void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVector LocalEar,FVector LocalFan,
+    const FInWorldTime& Time,float DoorOpen,float WindowOpen,float FanSpeed01,bool bMuted,bool bPaused,bool bRadioPlaying,bool bNeighborhood)
+{
+    using namespace Acoustics;
+    const float Master=BeginMix(World,false,bMuted || bPaused ||
+        LocalEar.ContainsNaN() || OfficeOrigin.ContainsNaN() || LocalFan.ContainsNaN());
+    if(Master<=0.f) return;
     const float X=float(LocalEar.X), Y=float(LocalEar.Y);
     const float Outside=FMath::SmoothStep(37.f,104.f,X);
     const float Court=FMath::SmoothStep(208.f,500.f,X);
     const float Workshop=FMath::SmoothStep(142.f,343.f,Y);
+    // Hysteresis at the slider and the partition avoids retriggering a room
+    // transition while the camera bobs on either threshold.
+    const bool InFlat=X<(Bank->Space==ESpace::Dry ? 58.f : 80.f);
+    const bool BenchSide=Y>(Bank->Space==ESpace::Workshop ? 211.f : 229.f);
+    Bank->Reflect(!bNeighborhood || !InFlat ? ESpace::Dry : BenchSide ? ESpace::Workshop : ESpace::Living);
     const float Door=FMath::Clamp(DoorOpen,0.f,1.f);
     const float Window=FMath::Clamp(WindowOpen,0.f,1.f);
     // Leave space for the radio near the shelf. Let the yard return to its
     // ordinary level as the music falls away beyond the glass.
-    const float Level=Master*NoticeDuck(World,false)*(bRadioPlaying ? 1.f-.24f*(1.f-.55f*Workshop)*(1.f-Outside) : 1.f);
+    const float Level=Master*(bRadioPlaying ? 1.f-.24f*(1.f-.55f*Workshop)*(1.f-Outside) : 1.f);
     const float MotorSpeed=FMath::Clamp(FanSpeed01,0.f,1.f);
     const float Interior=Level*FMath::Lerp(1.f,.07f+.34f*Door,Outside)*(1.f-.9f*Court);
     // Leave the steady room layer 4 dB below the previous mix so rain
@@ -507,33 +872,132 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
     // same tree recording. Follow the quick leaf motion inside that range.
     const float Breeze=.5f+float(.25*FMath::Sin(.29*Time.Seconds)+.15*FMath::Sin(.101*Time.Seconds+.8)
                                 +.10*FMath::Sin(.53*Time.Seconds+2.));
-    const float RainGain=Level*.167f*FMath::Sqrt(FMath::Clamp(Time.Rain,0.f,1.f));
+    const FShower Shower(Time.Rain);
+    const float RainGain=Level*.167f*Shower.Gain;
     auto Weather=[&](int32 Index,FVector Point,FVector RainPoint,float Strength,float Openness,float Pitch,double Lag)
     {
         const double T=Time.Seconds-Lag;
         const float Gust=float(FMath::Sin(.97*T)+.38*FMath::Sin(2.4*T));
         const float WindGain=Level*(.020f+.024f*Breeze+.008f*Gust+.012f*Time.Overcast+.009f*Time.Rain);
-        const float Cut=FMath::Lerp(640.f,2350.f,Openness);
+        const float Cut=FMath::Lerp(640.f,2350.f,Openness)*(.78f+.22f*Shower.Weight);
+        const float Swell=bNeighborhood ? Shower.Swell(T) : 1.f;
         const float WindCut=FMath::Lerp(480.f,1650.f+920.f*Breeze+140.f*Gust,Openness);
         Bank->Mix(Index,Wind,OfficeOrigin+Point,(Audible46&Wind46) ? Strength*WindGain : 0.f,WindCut,Pitch*(.89f+.06f*Breeze+.012f*Gust));
         // Nearby drops also excite the pane. Keep high frequencies softly rolled
         // off so outdoor rain reads as warm patter instead of a frying sizzle.
         const float Glass=1.f-Openness;
         Bank->Mix(Index+1,Rain,OfficeOrigin+RainPoint,
-            (Audible46&Rain46) ? Strength*RainGain*(.92f+.55f*Glass) : 0.f,Cut+280.f*Glass,Pitch*.94f);
+            (Audible46&Rain46) ? Strength*RainGain*Swell*(.92f+.55f*Glass) : 0.f,
+            Cut+280.f*Glass,Pitch*(.81f+.13f*Shower.Weight+.025f*(Swell-1.f)));
     };
     const float ThroughRoom=.35f+.65f*Workshop;
     // Closed rain belongs on the moving pane. Reveal the outdoor patter
     // through the gap as the lower sash rises and the slider enters its pocket.
     const FVector SashRain=FMath::Lerp(FVector(-193.,699.,145.+42.*Window),FVector(-193.,721.,90.),
                                        double(FMath::Max(Outside,Window)));
-    const FVector DoorRain=FMath::Lerp(FVector(65.,623.-120.*Door,116.),FVector(123.,625.,74.),
+    const FVector DoorRain=FMath::Lerp(FVector(65.,623.-108.*Door,116.),FVector(123.,625.,74.),
                                        double(FMath::Max(Outside,Door)));
     Weather(2,{-193.,721.,172.},SashRain,FMath::Lerp(ThroughRoom*(.22f+.63f*Window),.55f-.27f*Court,Outside),
         FMath::Lerp(ThroughRoom*(.03f+.82f*Window),.89f,Outside),.973f,.45);
     Weather(4,{123.,625.,156.},DoorRain,FMath::Lerp(ThroughRoom*(.23f+.67f*Door),.89f-.27f*Court,Outside),
         FMath::Lerp(ThroughRoom*(.03f+.88f*Door),.93f,Outside),1.017f,0.);
     Weather(6,{1090.,-151.,167.},{1090.,-151.,85.},Outside*(.27f+.77f*Court),1.f,1.f,1.25);
+    const bool Street=bNeighborhood && (Audible46&RoomTone46);
+    const bool Storm=bNeighborhood && (Audible46&Rain46);
+    // Warm, dry nights. Follow the same openings as the rain and fall away
+    // before dawn. The ordinary yard remains intact without a private take.
+    if(Street || Bank->Channels[8].Voice.IsValid())
+    {
+        const float Night=float(FMath::SmoothStep(19.,20.6,Time.Hour)+1.-FMath::SmoothStep(4.7,6.2,Time.Hour));
+        const float Warm=FMath::SmoothStep(7.f,17.f,float(Time.TemperatureC));
+        const float Open=FMath::Lerp(ThroughRoom*FMath::Max(Window,Door),1.f,Outside);
+        // Distinct clusters with quiet gaps. Vary the lead chirp against
+        // the longer chorus so the recording seam never sets the rhythm.
+        const double Phase=FMath::Fmod(Time.Seconds+.11*FMath::Sin(.49*Time.Seconds),1.38);
+        const float Call=float(FMath::SmoothStep(.0,.09,Phase)*(1.-FMath::SmoothStep(.42,.75,Phase)));
+        const float Chorus=FMath::SmoothStep(-.66f,.15f,float(FMath::Sin(1.23*Time.Seconds)+.37*FMath::Sin(.57*Time.Seconds)));
+        const float Pulse=(.08f+.92f*Call)*(.21f+.79f*Chorus);
+        static const bool Insects=StudioMaster(TEXT("Crickets"))!=nullptr;
+        const float Chirps=Street && Insects && Time.Season!=3 ? Night*Warm*Pulse*(1.f-Time.Rain) : 0.f;
+        const FVector Point=FMath::Lerp(FVector(-152.,723.,131.),FVector(951.,448.,35.),double(Outside));
+        Bank->Mix(8,Crickets,OfficeOrigin+Point,Level*.013f*Chirps*(.22f+.78f*Open),
+                  FMath::Lerp(1800.f,5800.f,Open),.46f+.035f*Warm+.009f*Pulse);
+    }
+    if(Street || Storm)
+        Bank->Neighborhood.Update(World,Time,OfficeOrigin,Outside,Workshop,Window,Door,Level,false,Street,Storm);
+    else Bank->Neighborhood.Stop();
     // Publish all new positions and targets before the mixer resumes.
+    Bank->Pause(false);
+}
+
+void Vectra::FEnvironmentalAudio::UpdateGarage(UWorld* World,FVector Origin,
+    const FCompanySimulation& Company,bool bMuted,bool bPaused,FVector LocalTechnician)
+{
+    using namespace Acoustics;
+    const float Level=BeginMix(World,true,bMuted || bPaused || Origin.ContainsNaN());
+    if(Level<=0.f) return;
+    Bank->Reflect(ESpace::Garage);
+    const double Now=Company.ElapsedSeconds();
+    const FInWorldTime Time=WorldTime(Now);
+    const bool Bed=(Audible46&RoomTone46)!=0,Storm=(Audible46&Rain46)!=0;
+    const bool Leased=Company.InGarage43();
+    const float Floor=Bed ? Level : 0.f;
+
+    // A walk-through before leasing has only the empty bay and service alley.
+    // Wind enters at the north lights. Drops hit the steel deck overhead.
+    const FShower Shower(Time.Rain);
+    Bank->Mix(0,Room,Origin+FVector(0.,0.,295.),Floor*.020f,4700.f,.91f);
+    Bank->Mix(1,Wind,Origin+FVector(-165.,-358.,217.),
+              (Audible46&Wind46) ? Level*(.009f+.006f*Time.Overcast) : 0.f,760.f,.91f);
+    Bank->Mix(2,Rain,Origin+FVector(15.,-25.,355.),
+              Storm ? Level*.071f*Shower.Gain*Shower.Swell(Now) : 0.f,
+              790.f+490.f*Shower.Weight,.72f+.14f*Shower.Weight);
+
+    // The rack, oven and pick-and-place gantry follow GarageFittings44. Keep
+    // the existing test fan and contact transients on their own effects bus.
+    const auto& Line=Company.Line45();
+    const int32 Stage=Line.Stage(Now);
+    const bool Assembly=Leased && Stage==FLine45::Assembling;
+    const bool Testing=Leased && Stage==FLine45::Testing;
+    const bool Rack=Leased && Company.Expansion43().Has(1);
+    const bool Oven=Assembly && (Line.Tools&1);
+    const bool Gantry=Assembly && (Line.Tools&4);
+    const float Demand=Testing ? float(FMath::Sin(UE_DOUBLE_PI*Line.Left(Now)/Line.TestSeconds())) : 0.f;
+    Bank->Mix(3,Factory,Origin+FVector(405.,165.,127.),Rack ? Floor*(.009f+.021f*Demand) : 0.f,
+              900.f+1450.f*Demand,.76f+.19f*Demand);
+    Bank->Mix(4,Factory,Origin+FVector(420.,-208.,103.),Oven ? Floor*.030f : 0.f,1370.f,.92f);
+    // Follow the active jig's 860 ms cycle without adding any impact sounds.
+    const double Age=Gantry ? Line.AssemblySeconds()-Line.Left(Now) : 0.;
+    const float Travel=Gantry ? float(FMath::Sin(2.*UE_DOUBLE_PI*Age/.86)) : 0.f;
+    Bank->Mix(5,Factory,Origin+FVector(412.,-102.+14.*Travel,115.),
+              Gantry ? Floor*(.039f+.008f*Travel) : 0.f,3100.f,1.08f+.045f*Travel);
+
+    // Follow the live pose including aisle detours and reduced motion.
+    // An occasional clothing/tool movement becomes more frequent on a job.
+    const bool Hired=Bed && Leased && Company.Team44().Hired!=0;
+    const bool Working=Hired && Line.Auto && (Assembly || Testing);
+    auto& Staff=Bank->Technician;
+    const double Previous=Bank->Neighborhood.Previous;
+    if(!Hired || Previous<0. || Now<Previous || Now-Previous>2.)
+    {
+        Staff.Stop();
+        Bank->NextWorker=-1.;
+    }
+    if(Hired)
+    {
+        auto& Random=Bank->Neighborhood.Random;
+        Staff.Advance(World->GetDeltaSeconds());
+        if(Bank->NextWorker<0.) Bank->NextWorker=Now+Random.FRandRange(6.f,15.f);
+        if(Working && !Bank->Delegated && !Staff.Voice.IsValid()) Bank->NextWorker=Now+.55;
+        const bool Start=Now>=Bank->NextWorker && !Staff.Voice.IsValid();
+        if(Start) Bank->NextWorker=Now+(Working ? Random.FRandRange(27.f,48.f) : Random.FRandRange(58.f,102.f));
+        Staff.Place(World,Start ? StudioMaster(TEXT("Workers")) : nullptr,Origin+LocalTechnician,
+                    Floor*(Working ? .051f : .028f),Working ? 5900.f : 3400.f,
+                    Start ? Random.FRandRange(.95f,1.04f) : 1.f,910.f);
+    }
+    Bank->Delegated=Working;
+    if(Bed || Storm)
+        Bank->Neighborhood.Update(World,Time,Origin,0.f,0.f,0.f,0.f,Level,true,Bed,Storm);
+    else Bank->Neighborhood.Stop();
     Bank->Pause(false);
 }

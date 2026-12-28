@@ -2,6 +2,28 @@
 PState.Date=WalkTime.CalendarDate();
 PState.Day=WalkTime.Day;
 PState.NoticeApp=NoticeApp;
+PState.CallCount=Inbox47.Count;
+PState.Calls=Phone3D.Calls && PhoneTab==1 && Inbox47.Count>0;
+PState.Incoming=Phone3D.Incoming!=0;
+if(PState.Calls)
+{
+    const int32 Clip=Phone3D.SelectedCall;
+    for(int32 I=0;I<Inbox47.Count;++I) if(Inbox47.Items[I]==Clip) PState.CallNumber=I+1;
+    const auto& Entry=Vectra::LateShift47::Message(Clip);
+    PState.Caller=UTF8_TO_TCHAR(Entry.Name);
+    PState.Transcript=UTF8_TO_TCHAR(Entry.Transcript);
+    PState.OnCall=Phone3D.CallPlaying==Clip;
+    PState.Incoming=Phone3D.Incoming==Clip;
+    if(Clip==93 && FirstAir47>=0.)
+        PState.CallHint=FString::Printf(TEXT("Night Drive   /   Day %d at 18:00, 20:00 and 22:00. Tune to preset 2."),Vectra::WorldTime(FirstAir47).Day);
+    else if(Clip==91)
+        PState.CallHint=FString::Printf(TEXT("On air   /   A thank-you for %s"),UTF8_TO_TCHAR(Sim.SaleIssuer(Sim.JulesJob47())));
+    else if((Clip==92 || Clip==94) && Sim.JulesAvailable47())
+        PState.CallHint=TEXT("PC Mail   /   Open Jules's request to draft a quiet card for Night Drive.");
+    else if((Clip==99 || Clip==100) && Sim.JulesLead47(Clip==99 ? 2 : 3))
+        PState.CallHint=TEXT("PC Mail   /   A listener inquiry is ready. Review the offer before buying parts.");
+    else PState.CallHint=TEXT("Voice archive   /   Use the arrows to browse calls. Enter plays or ends a call.");
+}
 PState.Guided=bGuided36;
 PState.Reply=EliReply36;
 PState.ReplyPick=Phone3D.ReplyPick;
@@ -26,10 +48,15 @@ if (EliActive)
 else if (PState.EliDone)
 {
     const int Referral40=Sim.ReferralFor(0);
-    PState.EliMessage=Referral40>=0 ?
-        FString::Printf(TEXT("I introduced you to Nora. Your five stars also earned a referral to %s."),
-            UTF8_TO_TCHAR(Sim.BuyerName(0,Referral40))) :
-        FString(TEXT("I introduced you to Nora for the next build. A five-star review earns a separate referral."));
+    const bool Clean50=Sim.RatingFor(0)==5;
+    const TCHAR* Recap50=Clean50 ?
+        (EliReply36==2 ? TEXT("You were right to check the fit. It slid right in. We played till two.") :
+        EliReply36==1 ? TEXT("You kept your promise. All five of us made it online Friday.") :
+        TEXT("First Friday in months I could play instead of watching the stream.")) :
+        TEXT("We got a few matches in. I left notes in your email for the next build.");
+    PState.EliMessage=FString(Recap50)+(Referral40>=0 ?
+        FString::Printf(TEXT(" I told Nora and %s about you."), UTF8_TO_TCHAR(Sim.BuyerName(0,Referral40))) :
+        FString(TEXT(" Nora wants to talk about her racing PC.")));
 }
 if (WaitingEquipment.Held) PState.GearOrder=TEXT("In hand");
 else if (GearReady && WaitingEquipment.Due>Sim.ElapsedSeconds())
@@ -51,6 +78,8 @@ else if (Dispatch==EDispatch::Scheduled)
 else PState.Outbound=Dispatch==EDispatch::Staged ? TEXT("Book at the parcel") : TEXT("No pickup booked");
 
 if (NoticeApp==2) PState.Notice=TEXT("Delivery at your front door");
+else if (NoticeApp==1 && Phone3D.Incoming)
+    PState.Notice=FString(UTF8_TO_TCHAR(Vectra::LateShift47::Message(Phone3D.Incoming).Name))+TEXT("  /  Voice message");
 else if (NoticeApp==1) PState.Notice=EliActive && !EliReply36 ? FString(TEXT("Eli sent you a message")) : PState.Sender+TEXT("   /   Mail on PC");
 else if (NoticeApp==9) PState.Notice=TEXT("Apartment balance due");
 else PState.Notice=Vectra::LocalNews::SkyGuide(WalkTime);
@@ -85,11 +114,11 @@ if (PhoneTab==6 && bGuided36)
 {
     if (!PState.HasKeys) PState.Tip=TEXT("Look on the plant carton for your keys.");
     else if (HasDelivery) PState.Tip=WalkKeys.Label(EKeys::E)+TEXT(" at the front door to collect a box.");
-    else if (MovingDay) PState.Tip=WalkKeys.Label(EKeys::E)+TEXT(" at your PC, then 1 for Mail.");
-    else if (!Sim.Equipment().BuildReady() && (ReadMail&1)) PState.Tip=TEXT("W on the desktop opens Workshop.");
+    else if (MovingDay) PState.Tip=WalkKeys.Label(EKeys::E)+TEXT(" at your PC, then open Mail.");
+    else if (!Sim.Equipment().BuildReady() && (ReadMail&1)) PState.Tip=TEXT("Choose Workshop on the desktop.");
     else if (Dispatch==EDispatch::Packed && !Sim.Equipment().Has(Vectra::EquipPrinter))
         PState.Tip=TEXT("Order a label printer in Workshop on your PC.");
     else if (Kit==EKit::Empty && Sim.Equipment().BuildReady() && !WaitingEquipment.Mask)
-        PState.Tip=TEXT("2 at your PC for parts. A adds a line.");
+        PState.Tip=TEXT("Open Browser on your PC to buy parts.");
     else PState.Tip=PState.NextStep;
 }

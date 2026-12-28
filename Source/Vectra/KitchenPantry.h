@@ -26,7 +26,8 @@ namespace KitchenDetail
             auto* Root=B.Owner->GetRootComponent();
             auto* Wood=B.Finish({.328f,.163f,.083f},.49f);
             Wood->SetScalarParameterValue(TEXT("Detail"),.48f);
-            Wood->SetScalarParameterValue(TEXT("Grain"),.67f);
+            Wood->SetScalarParameterValue(TEXT("Grain"),.23f);
+            Wood->SetScalarParameterValue(TEXT("World"),0.f);
             Wood->SetScalarParameterValue(TEXT("MinRoughness"),.30f);
             Wood->SetScalarParameterValue(TEXT("DetailTier"),1.f);
             auto* DarkWood=B.Finish({.14f,.068f,.025f},.63f);
@@ -67,6 +68,7 @@ namespace KitchenDetail
             }
             for(double X:{-92.,-47.,-2.})
                 Inside.Housing({X,180.7,187.15},{32.7,.26,.41},.10);
+            Frame.Veneer();
             B.Skin(Root,Wood,Frame)->ComponentTags.Add(TEXT("HomeCupboards"));
             B.Skin(Root,DarkWood,Inside);
             for (int32 I=0;I<2;++I)
@@ -76,8 +78,15 @@ namespace KitchenDetail
                 Slide.Housing({0.,-.4,0.},{44.3,1.8,35.46},.4);
                 Grip.Housing({0.,-3.,-10.8},{15.,1.7,1.47},.56);
                 for (double X:{-6.2,6.2}) Grip.Housing({X,-1.8,-10.8},{1.26,2.1,1.24},.23);
+                Slide.Veneer(I*17.5);
                 B.Skin(Doors[I],Wood,Slide);
                 B.Skin(Doors[I],Metal,Grip);
+                // Polished edges either side of the painted pull.
+                FShape Wear;
+                for (double S:{-1.,1.})
+                    Wear.Tube({{S*3.07,-3.87,-10.4},{S*4.34,-3.87,-10.39},
+                        {S*(I ? 5.1 : 5.81),-3.87,-10.41}},.046,FVector::UpVector,5);
+                B.Skin(Doors[I],WarmSteel,Wear);
                 // Small colored pulls echo the cupboard contents.
                 B.Part(Doors[I],Cube,I==0 ? Amber : Red,{0.,-3.92,-10.8},{5.,.14,1.03});
                 FShape Tins,Tops,Contents;
@@ -200,6 +209,24 @@ namespace KitchenDetail
             Brushed.Tube({{14.14,170.,112.},{14.14,170.,108.},{15.42,170.,106.},{15.42,170.,99.}},.53,FVector::RightVector);
             for (int32 I=0;I<8;++I) Slots.Housing({5.66,165.+I*1.8,93.65},{19.2,.59,.14},.14);
             Slots.Housing({8.73,164.15,117.66},{11.8,.62,6.31},.29);
+            if (B.Mist)
+            {
+                FShape Marks;
+                Marks.Fingerprint({12.72,163.79,117.17},{.87,0.,-.19},{.16,0.,.86});
+                Marks.Fingerprint({4.71,163.79,117.36},{.72,0.,.33},{-.27,0.,.68});
+                // A broken coffee ring under the foot, revealed on pickup.
+                for (double Start:{.26,2.81,4.96})
+                {
+                    TArray<FVector> Stain;
+                    for (int32 I=0;I<15;++I)
+                    {
+                        const double Angle=Start+I*.077;
+                        Stain.Add({5.+2.52*FMath::Cos(Angle),168.9+2.52*FMath::Sin(Angle),93.65});
+                    }
+                    Marks.Tube(Stain,.068,FVector::UpVector,5);
+                }
+                B.Skin(Root,B.Finish({.31f,.167f,.08f,.21f}),Marks);
+            }
             // Etched index marks around the extraction dial. Kept in the
             // existing dark details section instead of individual components.
             for(int I=-5;I<=5;++I)

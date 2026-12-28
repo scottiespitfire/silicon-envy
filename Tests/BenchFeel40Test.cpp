@@ -8,6 +8,14 @@ using namespace Vectra::Bench39;
 
 int main()
 {
+    FHeatCount50 Mix;
+    Mix.Read(214.9f); Mix.Read(215.f); Mix.Read(235.f); Mix.Read(250.f); Mix.Read(250.01f);
+    assert(Mix.Cold==1 && Mix.Set==3 && Mix.Burnt==1 && !Mix.Releasable());
+    FHeatCount50 LastBurn;
+    LastBurn.Read(224.f); LastBurn.Read(223.f); LastBurn.Read(252.f);
+    assert(LastBurn.Releasable() && LastBurn.Set==2 && LastBurn.Burnt==1 && !LastBurn.Cold);
+    assert(!FinishHeat40(LastBurn.Releasable(),false,true,false));
+    assert(FinishHeat40(LastBurn.Releasable(),false,false,false));
     FGesture40 G;
     G.Cool();
     assert(G.Print(.44,true)==0.f);

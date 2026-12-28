@@ -22,7 +22,8 @@ namespace Vectra
             { 378., 462.,-290., -40.},
             { 378., 462.,  40., 290.},
             {-260.,  40., 252., 343.},
-            {-480.,-455.,-217.,-145.} // breaker panel, no interaction
+            {-480.,-455.,-217.,-145.}, // breaker panel, no interaction
+            {-480.,-467.,84.,324.}    // shallow sample cabinet beside exit
         };
 
     public:

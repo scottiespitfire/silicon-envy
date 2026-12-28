@@ -201,19 +201,27 @@ namespace HomeInterior
                 // Keep folds shallow where the fabric is pulled over the arm.
                 const double Slack=FMath::Clamp((30.-V)/18.,0.,1.);
                 const double Ripple=(.42+.44*Slack)*FMath::Sin(14.*U+V*.13)+.22*FMath::Sin(26.*U-.19*V);
-                const double X=-392.+U*29.+FMath::Sin(V*.16+U*1.3);
+                const double Seat=FMath::SmoothStep(56.,63.,V);
+                const double X=-392.+U*29.+FMath::Sin(V*.16+U*1.3)+Seat*3.2*(1.-U);
                 const double Corner=FMath::Clamp((V-31.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
                 const double Roll=FMath::Clamp((V-41.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
                 const double Tail=FMath::Max(0.,V-47.);
                 const double Turn=FMath::Clamp((V-57.)/6.,0.,1.)*.5*UE_DOUBLE_PI;
                 const double Y=-73.8+5.8*(1.-FMath::Cos(Corner))+FMath::Clamp(V-37.,0.,4.)+
-                    5.8*FMath::Sin(Roll)+.18*Tail+2.2*(1.-FMath::Cos(Turn))+FMath::Max(0.,V-63.)-.45*Slack;
+                    5.8*FMath::Sin(Roll)+.12*Tail+2.4*(1.-FMath::Cos(Turn))+
+                    FMath::Max(0.,V-63.)*(.21+.82*U*U)-.45*Slack;
                 const double Z=26.65+FMath::Min(31.,V)+5.8*FMath::Sin(Corner)-
                     5.8*(1.-FMath::Cos(Roll))-FMath::Min(10.,Tail)-1.48*FMath::Sin(Turn)+.19*FMath::Sin(X*.35);
                 const double Arc=Corner+Roll;
-                return FVector(X,Y-Ripple*FMath::Cos(Arc),Z+Ripple*(FMath::Sin(Arc)+.38*FMath::Sin(Turn)));
+                // Ease the trailing corner onto the crown of the left seat.
+                // Keep the short end tucked beside the loose pillow.
+                const double ClothY=Y-Ripple*FMath::Cos(Arc);
+                const double Cushion=FMath::Max(0.,(1.-FMath::Square((X+381.5)/25.5))*
+                    (1.-FMath::Square((ClothY+29.8)/29.5)));
+                const double Contact=45.14+.7*FMath::Pow(Cushion,1.38)+.14*Ripple;
+                return FVector(X,ClothY,FMath::Lerp(Z+Ripple*FMath::Sin(Arc),Contact,Seat));
             };
-            constexpr int32 Columns=35,Rows=66;
+            constexpr int32 Columns=35,Rows=76;
             for(int J=0;J<=Rows;++J)
             for(int I=0;I<=Columns;++I)
             {
@@ -240,6 +248,13 @@ namespace HomeInterior
                 for(int I=0;I<=Columns;++I)
                     Line.Add(Sample(I/double(Columns),V)-FVector(0.,.14,0.));
                 Tassel.Tube(Line,.24,FVector::UpVector,6);
+            }
+            for(double V:{72.7,75.8})
+            {
+                TArray<FVector> Binding;
+                for(int I=0;I<=Columns;++I)
+                    Binding.Add(Sample(I/double(Columns),V)+FVector(0.,0.,.08));
+                Tassel.Tube(Binding,.15,FVector::UpVector,6);
             }
         }
 
@@ -314,13 +329,16 @@ namespace HomeInterior
             return {X,Y,Z};
         }
 
-        void Drapes(double Side)
+        void Drapes(double Side,bool Lower)
         {
-            constexpr int32 Segments=96,Rows=50;
+            // A short overlap hidden under the tie lets just the free hem move.
+            constexpr int32 Segments=96,Rows=26;
+            const double Knot=.527+Side*.024;
             for (int32 J=0;J<=Rows;++J)
             for (int32 I=0;I<=Segments;++I)
             {
-                const double S=I/double(Segments),T=J/double(Rows);
+                const double S=I/double(Segments);
+                const double T=FMath::Lerp(Lower ? Knot-.002 : 0.,Lower ? 1. : Knot+.002,J/double(Rows));
                 const FVector D=Fold(Side,S+.001,T)-Fold(Side,S-.001,T);
                 const FVector Down=Fold(Side,S,T+.001)-Fold(Side,S,T-.001);
                 const FVector Normal=(D^Down).GetSafeNormal()*Side;
@@ -334,7 +352,7 @@ namespace HomeInterior
             }
         }
 
-        void Bake(AActor* Owner,UMaterialInterface* Paint,FLinearColor Color,FName Tag=NAME_None)
+        UProceduralMeshComponent* Bake(AActor* Owner,UMaterialInterface* Paint,FLinearColor Color,FName Tag=NAME_None)
         {
             auto* Part=NewObject<UProceduralMeshComponent>(Owner);
             Part->SetupAttachment(Owner->GetRootComponent());
@@ -346,6 +364,7 @@ namespace HomeInterior
             Part->CreateMeshSection(0,Points,Indices,Normals,UV,TArray<FColor>(),Tangents,false);
             Part->SetMaterial(0,Dye(Part,Paint,Color,-1.f,0.f));
             Part->RegisterComponent();
+            return Part;
         }
     };
 
@@ -404,14 +423,20 @@ namespace HomeInterior
             Place(Rod,{38.,0.,238.},{3.,3.,409.},{0,0,90});
             for (double Side:{-1.,1.})
             {
-                Canvas.Drapes(Side);
+                Canvas.Drapes(Side,false);
+                FCloth Hem;
+                Hem.Drapes(Side,true);
+                auto* Lower=Hem.Bake(Owner,Paint,{.294f,.207f,.133f},
+                    Side<0. ? TEXT("HomeCurtainSouth") : TEXT("HomeCurtainNorth"));
+                InteriorJoinery::FSurface Stitch;
                 // Visible hem stitching follows each fold under the pelmet.
                 for(double V:{.024,.971})
                 {
                     TArray<FVector> Edge;
                     for(int I=0;I<=96;++I) Edge.Add(FCloth::Fold(Side,I/96.,V)-FVector(.10,0.,0.));
-                    Tiebacks.Tube(Edge,.117,FVector::UpVector,5);
+                    (V>.5 ? Stitch : Tiebacks).Tube(Edge,.117,FVector::UpVector,5);
                 }
+                KitchenGeometry::FBuilder{Owner,Paint,nullptr}.Skin(Lower,Cotton->GetMaterial(0),Stitch);
                 Place(Rod,{38.,205.5*Side,238.},{4.8,4.8,2.5},{0.,0.,90.});
                 // A cotton waist and short braided ends hold back each panel.
                 const FVector Knot=FCloth::Fold(Side,.5,.527+Side*.024);
@@ -595,7 +620,7 @@ namespace HomeInterior
             ReadTableWood->ComponentTags.Add(TEXT("MoveInLamps"));
             auto* ReadTableWalnut=Finish({.16f,.068f,.031f},nullptr,.85f);
             ReadTableWalnut->ComponentTags.Add(TEXT("MoveInLamps"));
-            Place(ReadTableWood,{-400.,102.,54.},{46.,44.,3.4});
+            Place(ReadTableWood,{-400.5,102.,54.},{47.,44.,3.4});
             // Inset cork and turned rails leave a clear place for a hot bowl.
             const FVector Tray=Vectra::FKitchen::Tray();
             InteriorJoinery::FSurface ReadWoodwork;
@@ -634,9 +659,12 @@ namespace HomeInterior
             Shelves(Owner,Stack,Paint);
             auto* ReadLampBase=Finish({.052f,.181f,.16f},Ball);
             ReadLampBase->ComponentTags.Add(TEXT("MoveInLamps"));
-            Place(ReadLampBase,{-414.,91.,68.},{17.,17.,25.});
+            // Keep the lamp footprint and shade inside the tabletop so
+            // a carried tray can pass on the aisle side of the table.
+            Place(ReadLampRod,{-414.,91.,56.3},{13.6,13.6,1.2});
+            Place(ReadLampBase,{-414.,91.,68.5},{16.4,16.4,24.8});
             Place(ReadLampRod,{-414.,91.,82.},{2.,2.,15.});
-            AddPleatedShade({-414.,91.,94.},13.6,11.0,21.2,28,.32,LampShade->GetMaterial(0),TEXT("ReadingShade"));
+            AddPleatedShade({-414.,91.,94.},9.64,8.25,18.5,28,.26,LampShade->GetMaterial(0),TEXT("ReadingShade"));
             auto* Light=NewObject<UPointLightComponent>(Owner);
             Light->SetupAttachment(Owner->GetRootComponent());
             Light->SetRelativeLocation({-394.,91.,89.});

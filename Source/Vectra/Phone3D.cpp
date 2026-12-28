@@ -376,20 +376,20 @@ namespace Vectra
                     {
                         const TCHAR* Rank = Current.GoalsDone >= 6 ? TEXT("CHERRY HILL FOUNDER") :
                             Current.GoalsDone >= 4 ? TEXT("RISING BUILDER") :
-                            Current.GoalsDone >= 2 ? TEXT("HOMEBUILDER") : TEXT("MOVE-IN ROOKIE");
+                            Current.GoalsDone >= 2 ? TEXT("FIRST BUILD") : TEXT("MOVE-IN ROOKIE");
                         Box(18.f, 162.f, W - 36.f, 62.f, CardBg, 1);
-                        Text(FString::Printf(TEXT("OPTIONAL GOALS   %d / 6"),Current.GoalsDone),34,171,12,Muted,true);
+                        Text(FString::Printf(TEXT("FOUNDER GOALS   %d / 6"),Current.GoalsDone),34,171,12,Muted,true);
                         Text(Rank, 34.f, 190.f, 18.f, Gold, true);
                         Box(18.f, 230.f, W - 36.f, 7.f, Panel, 1);
                         Box(18.f, 230.f, (W - 36.f) * (Current.GoalsDone / 6.f), 7.f, Lime, 2);
 
                         const struct { const TCHAR* Name; bool Done; } List[6] = {
-                            {TEXT("Unpack your first box"), Current.UnpackedCount >= 1},
-                            {TEXT("Fully furnish apartment"), Current.UnpackedCount >= 7},
-                            {TEXT("Order a Cherry Hill pizza"), Current.HasPizzaOrdered},
-                            {TEXT("Buy Balcony Telescope"), (Current.RailOwned & 1) != 0},
-                            {TEXT("Buy Weather Station"), (Current.RailOwned & 2) != 0},
-                            {TEXT("Get a customer approval"), Current.StarterDone},
+                            {TEXT("Set up your apartment"), Current.UnpackedCount >= 7},
+                            {TEXT("Buy your first workshop tool"), Current.Equipped50},
+                            {TEXT("Order your first GPU parts"), Current.Parts50},
+                            {TEXT("Earn a customer approval"), Current.Approved>0},
+                            {TEXT("Get five cards approved"), Current.Approved>=5},
+                            {TEXT("Lease Garage 03"), Current.Leased50},
                         };
                         for (int32 I = 0; I < 6; ++I)
                         {
@@ -431,8 +431,10 @@ namespace Vectra
                 const int32 Last = int32(Rows.size()) - 1;
                 const FSection* Row = Rows.begin();
                 FVector Axis = FVector::RightVector, Wide = FVector::ForwardVector;
+                double Arc=0.;
                 for (int32 I = 0; I <= Last; ++I)
                 {
+                    if(I) Arc+=(Row[I].At-Row[I-1].At).Size();
                     const auto& A = Row[FMath::Max(0, I - 1)];
                     const auto& B = Row[FMath::Min(Last, I + 1)];
                     const FVector Delta = B.At - A.At;
@@ -448,8 +450,11 @@ namespace Vectra
                         const double Angle = J * 2. * UE_DOUBLE_PI / Sides;
                         const double C = FMath::Cos(Angle), S = FMath::Sin(Angle);
                         const FVector Rim = Wide * (C * Row[I].W) + Across * (S * Row[I].H);
-                        const FVector N = (Wide * (C * Row[I].H) + Across * (S * Row[I].W)).GetSafeNormal();
-                        Shape.Vertex(Row[I].At + Rim, N, Axis ^ N, J, Sides, I);
+                        const FVector Radial=Wide*(C*Row[I].H)+Across*(S*Row[I].W);
+                        const FVector Gradient=Wide*(C*(B.W-A.W))+Across*(S*(B.H-A.H));
+                        const FVector N=(Radial-Axis*((Radial|Gradient)/FMath::Max(.001,Delta.Size()))).GetSafeNormal();
+                        Shape.Vertex(Row[I].At+Rim,N,(Axis^N).GetSafeNormal(),J,Sides,I);
+                        Shape.UV.Last().Y=Arc*.081;
                     }
                 }
             };
@@ -467,6 +472,12 @@ namespace Vectra
             // Natural dark-charcoal woven sleeve cuff entering from lower-right.
             Sweep(Sleeve, {
                 {{2.65, 3.85, -13.2}, 2.55, 3.55},
+                {{2.70, 3.90, -13.4}, 2.83, 3.78},
+                {{2.72, 3.95, -13.6}, 2.81, 3.79},
+                {{2.78, 4.02, -13.8}, 2.66, 3.68},
+                {{2.91, 4.29, -15.3}, 2.77, 3.73},
+                {{2.97, 4.40, -15.6}, 3.04, 4.09},
+                {{3.01, 4.51, -16.0}, 3.06, 4.08},
                 {{3.05, 4.65, -16.8}, 2.95, 3.95},
                 {{3.65, 5.95, -22.8}, 3.45, 4.45}
             });
@@ -489,11 +500,14 @@ namespace Vectra
             // Four smoothly tapered fingers with subtle knuckle swells cradling the left rail (-Y).
             for (int32 F = 0; F < 4; ++F)
             {
-                const double Z = 1.45 - F * 1.85;
-                const double R = 0.68 - F * 0.04;
+                const double Z = 1.45 - F * 1.76;
+                const double R = 0.73 - F * 0.04;
+                constexpr double Lengths[]={.13,.32,.18,-.04};
+                const double Reach=Lengths[F];
                 Sweep(Skin, {
-                    {{-0.14, -3.86, Z - 0.06}, .12, .12},
-                    {{-0.05, -4.00, Z}, R * .80, R * .72},
+                    {{-.12-Reach, -3.79, Z - 0.06}, .065, .08},
+                    {{-.07-Reach, -3.93, Z - .035}, R*.52, R*.44},
+                    {{-.015-Reach*.66, -4.04, Z}, R * .81, R * .73},
                     {{0.42, -4.12, Z}, R * .92, R * .82},
                     {{0.95, -4.02, Z}, R * .84, R * .76},
                     {{1.48, -3.52, Z}, R * .98, R * .88},
@@ -543,10 +557,11 @@ namespace Vectra
                 return M;
             };
             // Warm skin with soft sheen/subsurface feel & shaded joint creases.
-            Look.Hand=Add(Skin, {.72f, .42f, .29f}, .48f, 11.f, .22f, .065f, .32f);
+            Look.Hand=Add(Skin, {.54f,.30f,.20f}, .65f, 11.f, .27f, .005f, .42f);
             Look.Crease=Add(Joints, {.56f, .30f, .20f}, .62f, 11.f, .16f, .02f, .46f);
-            Look.Nail=Add(Nail, {.82f, .58f, .46f}, .24f, 0.f, .06f, .02f, .15f, .04f);
-            Look.Cuff=Add(Sleeve, {.09f, .12f, .13f}, .88f, 0.f, .45f, 0.f);
+            Look.Nail=Add(Nail, {.66f,.44f,.34f}, .43f, 11.f, .09f, .005f, .32f);
+            Look.Cuff=Add(Sleeve, {.08f,.105f,.115f}, .87f, 2.f, .45f, 0.f);
+            if(Look.Cuff.IsValid()) Look.Cuff->SetScalarParameterValue(TEXT("Fabric"),.41f);
         }
     }
 

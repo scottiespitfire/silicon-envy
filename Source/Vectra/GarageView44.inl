@@ -1,5 +1,4 @@
-// Leasing the work space and visiting it are independent. A tour never
-// reserves cash, and leaving this screen must not confirm a pending quote.
+// Reviewing the route never confirms a pending purchase.
 constexpr int LeaseCost44=Vectra::FTeam44::Lease, HireCost44=Vectra::FTeam44::Onboard;
 const auto& Crew44=Sim.Team44();
 const auto& Equipment44=Sim.Expansion43();
@@ -11,7 +10,7 @@ const bool HireHot44=Over(1025,724,350,62);
 const bool CancelHot44=Confirm44!=INDEX_NONE && Over(Confirm44==0 ? 143.f : 851.f,724,157,62);
 if(bAcceptKeys)
 {
-    const bool Travel44=Pressed(EKeys::V) || (Click && TourHot44);
+    const bool Travel44=Click && TourHot44;
     const bool SelectLease44=Pressed(EKeys::Enter) || (Click && LeaseHot44);
     const bool SelectHire44=Pressed(EKeys::H) || (Click && HireHot44);
     const bool Stale44=Confirm44!=INDEX_NONE &&
@@ -55,7 +54,7 @@ if(bAcceptKeys)
                 !Saved44 ? TEXT("Payment applied. Retry saving before leaving.") :
                 SelectHire44 ? TEXT("Sam joined the team. Allocate a lot in Production, then press D to review wages.") :
                     bAtGarage44 ? TEXT("Lease signed. Press Esc to see your installed equipment.") :
-                    TEXT("Lease signed. Visit the garage to see your equipment.");
+                    TEXT("Lease signed. Take the patio gate, then turn left before the hoop.");
             Cue(Saved44 ? Vectra::UiCheckout : Vectra::UiMiss);
         }
     }
@@ -77,8 +76,8 @@ Co42.Body(bAtGarage44 ? TEXT("You're at the garage.") : TEXT("You're at the apar
 Co42.Type(TEXT("AVAILABLE AFTER RESERVES"),1064,188,17,StudioMuted,600,1);
 Co42.Type(Money(Available44),1064,226,26,StudioWhite,600,1,300);
 Co42.Chip(1120,177,360,62,!TravelAllowed44 ? StudioRule : TourHot44 ? Highlight44 : StudioBody,8);
-Co42.Type(!TravelAllowed44 ? TEXT("Waiting for save") : bAtGarage44 ? TEXT("V   Return to apartment") : Leased44 ? TEXT("V   Visit garage") :
-    TEXT("V   Free garage tour"),1300,208,21,TravelAllowed44 ? StudioInk : StudioMuted,700,.5f,330);
+Co42.Type(!TravelAllowed44 ? TEXT("Waiting for save") : bAtGarage44 ? TEXT("Directions home") :
+    TEXT("Walking directions"),1300,208,21,TravelAllowed44 ? StudioInk : StudioMuted,700,.5f,330);
 
 Co42.Rect(104,273,674,538,StudioPanel);
 Co42.Rect(802,273,694,538,StudioPanel);
@@ -158,11 +157,9 @@ if(Confirm44!=INDEX_NONE)
     Co42.Chip(CancelX44,724,157,62,CancelHot44 ? StudioRule : StudioInk,6);
     Co42.Type(TEXT("C  Cancel"),CancelX44+78.5f,755,20,StudioBody,600,.5f);
 }
-const FString TripGuide44=bAtGarage44 ? (Hired44 ?
-    TEXT("Press Esc to stand. Use ")+Walker->Bindings.Label(EKeys::E)+TEXT(" at Sam's bench to open Production.") :
-    FString(TEXT("Press Esc to stand. Use the personnel door to return home."))) :
-    Hired44 ? FString(TEXT("F4 opens Production. You can also work with Sam at the garage.")) :
-    FString(TEXT("Travel is free. Put down any tools or items before leaving."));
+const FString TripGuide44=bAtGarage44 ? TEXT("Press Esc to stand. Walk under EXIT to the court, then turn left for the patio.") :
+    Leased44 ? TEXT("Through the patio gate, turn left before the hoop and follow the arrows past the apartments. Bring empty hands.") :
+    TEXT("The garage is across the court. A lease unlocks the sliding door.");
 Co42.Body(bSaveFailed ? FString(TEXT("Progress is unsaved. Wait for a successful save before spending.")) :
     Note44.IsEmpty() ? TripGuide44 : Note44,
     124,846,20,bSaveFailed ? Amber44 : StudioMuted,0,1350);

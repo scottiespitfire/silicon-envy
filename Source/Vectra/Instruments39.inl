@@ -81,6 +81,9 @@ if(Curve39)
         ScopeUI.Type(Digits(600+600*I),197,GY,16,StudioMuted,500,1);
     }
     ScopeUI.Type(TEXT("RPM"),197,289,15,StudioMuted,600,1);
+    if(Jules47)
+        for(float U47=210.f;U47<930.f;U47+=15.f)
+            ScopeUI.Rect(U47,RPMY39(float(QuietRPM47)),9.f,2.f,Amber39);
     for(int I=0;I<3;++I)
     {
         const float GX=RPMX39(I);
@@ -110,10 +113,17 @@ if(Curve39)
         Mark(GX,GY,12,StudioInk); Mark(GX,GY,8,Panel39.Row==I+1 ? StudioWhite : Signal);
         if(Panel39.Row==I+1) Mark(GX,GY,4,StudioInk);
     }
-    ScopeUI.Body(TEXT("Faster fans lower temperatures and add noise. RPM can only rise or hold steady."),145,675,19,StudioMuted,0,808);
+    if(!Jules47)
+        ScopeUI.Body(TEXT("Faster fans lower temperatures and add noise. RPM can only rise or hold steady."),145,675,19,StudioMuted,0,808);
     ScopeUI.Rect(1038,536,422,1,StudioRule);
     const auto Forecast39=Vectra::ReadBenchmarkTuned(Spec,1.f,Tune39,SQ,TuneCfg,ActiveDef);
     const auto& Reading39=Forecast39.Reading;
+    if(Jules47)
+    {
+        ScopeUI.Type(QuietGoal47,145,664,19,Amber39,600,0,808);
+        ScopeUI.Body(FString::Printf(TEXT("Estimated fan speed at the finish   %.0f RPM   /   Run Relay to verify."),Reading39.FanRPM),
+                     145,693,17,Reading39.FanRPM>=QuietRPM47 ? Amber39 : StudioWhite,0,808);
+    }
     ScopeUI.Type(TEXT("ESTIMATED   /   END OF LAP"),1042,562,16,StudioMuted);
     ScopeUI.Type(FString::Printf(TEXT("%.1f W    %.1f \u00B0C    %.1f dBA"),Reading39.Watts,Reading39.Celsius,
                  Forecast39.Metrics.NoiseDBA),1042,604,22,StudioWhite,600,0,422);
@@ -180,6 +190,17 @@ Stat39(3,TEXT("Artifact samples"),Digits(Scan39.Artifacts),Scan39.Artifacts>0);
 Stat39(4,TEXT("Memory errors"),Page39==1 ? FString(TEXT("--")) : Digits(Scan39.Errors),Scan39.Errors>0);
 Stat39(5,TEXT("Throttle time"),FString::Printf(TEXT("%.2f s"),Scan39.Throttled/20.f),Scan39.Throttled>0);
 ScopeUI.Rect(1040,584,420,1,StudioRule);
-ScopeUI.Type(TEXT("SIMULATED   /   PROTECTED LOAD"),1040,625,17,StudioMuted);
-ScopeUI.Body(TEXT("Only a full Relay lap certifies the card."),1040,665,19,StudioWhite,0,420);
+const auto ProbeCue47=Sampled39 ? Vectra::BenchCue47(Live39,ActiveDef,ActiveTuning) : Vectra::EBenchCue47::None;
+if(ProbeCue47!=Vectra::EBenchCue47::None)
+{
+    const auto ProbeCaption47=Vectra::BenchCaption47(ProbeCue47,Live39,ActiveDef,ActiveTuning);
+    ScopeUI.Type(ANSI_TO_TCHAR(ProbeCaption47.Sound),1040,615,21,Amber39);
+    ScopeUI.Body(ANSI_TO_TCHAR(ProbeCaption47.Action),1040,651,18,StudioWhite,0,420);
+    ScopeUI.Type(TEXT("SIMULATED   /   PROTECTED LOAD"),1040,689,15,StudioMuted);
+}
+else
+{
+    ScopeUI.Type(TEXT("SIMULATED   /   PROTECTED LOAD"),1040,625,17,StudioMuted);
+    ScopeUI.Body(TEXT("Only a full Relay lap certifies the card."),1040,665,19,StudioWhite,0,420);
+}
 #include "ProbeDisplay39.inl"

@@ -70,5 +70,5 @@ namespace Vectra
     void UpdateShipping(const FShippingProps& Props, EDispatch Dispatch, AActor* ReferenceRig,
                         UCameraComponent* Camera, bool bWalking, float PrintProgress=1.f,
                         const FTransform& DeskPose=FTransform::Identity,
-                        FVector PrinterSpot=FVector(-20.,53.,83.),bool HasMailer=true);
+                        FVector PrinterSpot=FVector(-20.,53.,83.),bool HasMailer=true,bool InTransit=false);
 }

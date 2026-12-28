@@ -1,6 +1,7 @@
 // The parts shipment and the customer's card are different parcels. Keep the
 // inbound history in place as the right pane changes from offer to receipt.
 const int32 ReceiptJob=Sim.JobIndex();
+const bool StudioBuyer47=CustomBuyer==Vectra::FEdition::Jules47;
 const int32 ReceiptCraft=Sim.CraftPremium(ReceiptJob);
 const bool ReceiptStable46=(Sim.CraftMarksForJob(ReceiptJob)&Vectra::Craft::Stable)!=0;
 const int32 ReceiptScore=Paid && Sim.BuildSpec().Score ? Sim.BuildSpec().Score : Lab.LastScore();
@@ -158,6 +159,10 @@ else
 if (!HasPrice)
     Text(FString(UTF8_TO_TCHAR(Vectra::FEdition::Compound(Sim.BuildSpec().Interface)))+
         (Purchased ? TEXT(" kit locked") : TEXT("   /   Change in Blueprint before checkout")),563,571,19,MutedUI,0,false,457);
+else if(StudioBuyer47)
+    Text(FString::Printf(TEXT("%d RPM finish   /   %s"),Sim.BuildSpec().RPM,Sim.JulesHit47(ReceiptJob) ?
+        TEXT("Night Drive ready") : TEXT("Missed Night Drive goal")),
+        563,575,19,Sim.JulesHit47(ReceiptJob) ? Mint : Amber,0,true,457);
 else if (Order.HasReference())
     Text(TEXT("Pinned test    /    ")+GB(Order.Reference().MemoryGB)+TEXT("    /    ")+
         Digits(Order.Reference().Score)+TEXT(" pts"),563,575,19,MutedUI,0,false,457);
@@ -181,7 +186,7 @@ if (HasLabel)
     Readout(TEXT("SHIP TO"),1134,400,16,Carbon);
     Readout(TEXT("DIRECT   1 OF 1"),1384,400,16,Carbon,1);
     Text(DeskRecipient,1134,420,24,Carbon,0,true,187);
-    Text((StarterJob || CustomBuyer) ? TEXT("Home delivery") : TEXT("Northline Retail"),1134,449,19,Carbon,0,true,187);
+    Text(StudioBuyer47 ? TEXT("Night Drive studio") : (StarterJob || CustomBuyer) ? TEXT("Home delivery") : TEXT("Northline Retail"),1134,449,19,Carbon,0,true,187);
     Text(CustomBuyer ? TEXT("Direct courier") : StarterJob ? (EliJob ? TEXT("8 Cove Street") : TEXT("21 Pier Lane")) : TEXT("14 Beacon Row"),1134,474,19,Carbon,0,false,187);
     Box(1330,420,54,62,Carbon);
     Readout(TEXT("CH"),1357,438,26,Paper,.5f);
@@ -325,6 +330,11 @@ else if (Stage==EDispatch::Bench && !IsSecured())
     Heading=TEXT("Fasten the cooler");
     Instruction=TEXT("Your test is on file. Tighten all four screws at the bench before packing.");
 }
+else if (Stage==EDispatch::Bench && StudioBuyer47 && !Sim.JulesHit47(ReceiptJob))
+{
+    Heading=TEXT("Score passed. No shoutout yet.");
+    Instruction=TEXT("Select Quiet and retest in Relay. Shipping now pays the invoice without airplay.");
+}
 else if (Stage==EDispatch::Bench || Stage==EDispatch::Carrying)
 {
     Heading=ReceiptStable46 ? TEXT("Pack the certified card") : TEXT("Score passed without stability");
@@ -386,7 +396,9 @@ else if (Sim.CanBeginNextOrder())
 {
     const int32 FollowUpJob=ReceiptJob+1;
     Heading=DeskRecipient+TEXT(" approved ")+CurrentModel;
-    Instruction=TEXT("Next draft   /   ")+GB(Sim.Capacity(FollowUpJob))+TEXT("   /   ")+
+    Instruction=Sim.JulesHit47(ReceiptJob) ? FString(TEXT("Night Drive   /   Two new inquiries in Mail")) :
+        Sim.JulesAvailable47() ? TEXT("Next draft   /   ")+GB(Sim.Capacity(FollowUpJob))+TEXT("   /   Jules is in Mail") :
+        TEXT("Next draft   /   ")+GB(Sim.Capacity(FollowUpJob))+TEXT("   /   ")+
         Money(Sim.PriceFor(FollowUpJob)-Sim.NextPartsCost())+TEXT(" net   /   6 buyers in Foundry");
 }
 else
@@ -430,14 +442,14 @@ else if (!Purchased || CanPrint || CanBook || DeliveredToBuyer)
 {
     const bool Hot=Over(1089,636,340,60);
     Round(1089,636,340,60,4,Hot ? Bright : Mint);
-    Text(DeliveredToBuyer ? (Sim.CanBeginNextOrder() ? TEXT("Review next offer") : TEXT("Read buyer feedback")) :
+    Text(DeliveredToBuyer ? (StudioBuyer47 ? TEXT("Read Jules's reply") : Sim.CanBeginNextOrder() ? TEXT("Review next offer") : TEXT("Read buyer feedback")) :
         PaperMissing ? TEXT("Open Workshop") : CanPrint ? TEXT("Print label") : CanBook ? TEXT("Book courier pickup") :
         NeedsWorkshop ? TEXT("Enter   Open Workshop") : TEXT("Enter   Circuit Supply"),
         1259,654,24,Ink,.5f,true,301);
     const bool FollowLink=(Click && Hot) || Pressed(EKeys::Enter);
     if (DeliveredToBuyer && FollowLink)
     {
-        const bool ToOffer=Sim.CanBeginNextOrder();
+        const bool ToOffer=Sim.CanBeginNextOrder() && !StudioBuyer47;
         OpenPage(1); bMailOpen=true; InboxRow=ToOffer ? 3 : 0; if(!ToOffer) ReadMail|=CustomerBit;
         AllowClickAt=Clock+.52;
     }

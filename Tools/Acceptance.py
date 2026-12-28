@@ -92,6 +92,15 @@ def single(text, pattern, label):
     return matches[0]
 
 
+def launch_path(command, flag):
+    # UE quotes a path only when Windows needs it (e.g. "Nivida game").
+    # Match a whole argument and reject duplicate or unbalanced tokens.
+    prefix = r"(?i)(?:^|\s)-" + re.escape(flag) + "="
+    require(len(re.findall(prefix, command)) == 1, f"expected one -{flag} path")
+    token = single(command, prefix + r'("[^"]+"|[^\s"]+)(?=\s|$)', flag)
+    return Path(token.strip('"'))
+
+
 def verify_route(log):
     checks = []
     for line in log.splitlines():
@@ -141,13 +150,16 @@ def verify_markers(log, marker, stage):
         require(passes == [marker], "wrong or repeated UE pass")
 
 
-def verify(directory, filename, size, monitor=False, stage=None):
+def verify(directory, filename, size, monitor=False, stage=None, live=False):
     require(re.fullmatch(r"[\w.-]+\.txt", filename), "expected a plain .txt filename")
     summary = directory / filename
     require(summary.resolve() == summary, "redirected summary path")
     text = summary.read_text(encoding="utf-8-sig").strip()
     kind, folder, marker = (("Monitorprofile", "Performance", "MONITOR") if monitor else
                             ("Craft", "CraftProfile", "POWER37"))
+    if live:
+        require(monitor, "live glass requires a monitor capture")
+        kind = "Glassprofile"
     if stage:
         require(not monitor, "checkpoint must be a craft route")
         marker = "RESUME38"
@@ -166,15 +178,26 @@ def verify(directory, filename, size, monitor=False, stage=None):
     require(path == local and local.resolve() == local, "unexpected UE log path")
     log = local.read_text(encoding="utf-8-sig").rstrip()
     command = single(log, r"^LogInit: Command Line: (.+)$", "UE command line")
-    require(Path(single(command, r'-abslog="([^"]+)"', "log destination")) == local,
+    require(launch_path(command, "abslog") == local,
             "log destination does not match run")
     flags = ["-d3d12", "-RenderOffscreen", "-VectraPreset=2", "-VectraScale=3"]
     flags += ["-VectraMonitorTest", "-VectraGlassProfile"] if monitor else ["-VectraPower37"]
+    if monitor:
+        pilot = command.lower().split().count("-vectrawidgetpilot")
+        require(pilot == int(live), "wrong Relay display path")
+        if live:
+            require(single(log, r"VECTRA_GLASS (.*)$", "live Relay display") == "960x540" and
+                    log.count("LogCsvProfiler: Display: Capture Starting") == 1 and
+                    log.index("LogCsvProfiler: Display: Capture Starting") <
+                    log.index("VECTRA_GLASS ") < log.find("Capture Ended."),
+                    "live Relay screen missing during capture")
+        else:
+            require("VECTRA_GLASS " not in log, "unexpected live display in projected test")
     if stage:
         flags.append(f"-VectraResume38={stage}")
         require(single(command, r"-VectraResume38=(\S+)", "restore flag") == stage and
                 "-VectraRecord38" not in command and
-                Path(single(command, r'-UserDir="([^"]+)"', "QA directory")) == local.parent,
+                launch_path(command, "UserDir") == local.parent,
                 "wrong restore profile")
     require(all(flag in command.split() for flag in flags), "wrong UE route or settings")
     require(single(log, r"Scene viewport resized to ([^,]+),", "UE viewport") == size,
@@ -187,6 +210,19 @@ def verify(directory, filename, size, monitor=False, stage=None):
     require(single(log, r't\.MaxFPS = "([^"]+)"', "FPS limit") == "0", "FPS cap enabled")
     if monitor:
         require(single(log, r'r\.VSync = "([^"]+)"', "VSync") == "0", "VSync enabled")
+        # Native acceptance must come from the stock route. Diagnostic
+        # overrides can leave the same preset label and viewport in the log.
+        expected = ("t.MaxFPS 0,r.VSync 0,r.ScreenPercentage,"
+                    "r.SecondaryScreenPercentage.GameViewport,r.DFShadowScatterTileCulling")
+        require(single(command, r'(?i)-ExecCmds="([^"]*)"', "launch commands") == expected
+                and command.lower().count("-execcmds=") == 1
+                and not re.search(r"(?i)-(csvexecCmds|csvGpuStats|UseFixedTimeStep|fps=|FixedSeed)", command)
+                and "DIAGNOSTICS ONLY" not in text and "REALISM_OVERRIDE" not in log,
+                "diagnostic or fixed-rate run cannot qualify")
+        require(single(log, r'r\.DFShadowScatterTileCulling = "([^"]+)"', "shadow path") == "0",
+                "required shadow safety setting changed")
+    require("Identity: invalid or missing" not in log and "SkipPackage: /Game/" not in log,
+            "missing production font or project package")
     require(not re.search(r"Fatal error|Ensure condition failed|: Error:|VECTRA_\w+_FAIL", log),
             "UE reported an error")
     verify_markers(log, marker, stage)
@@ -217,6 +253,7 @@ def main(argv=None):
     parser.add_argument("directory", type=Path, help="summary folder under Saved, e.g. Saved/Power37")
     parser.add_argument("--power", nargs=2, metavar=("FHD", "UHD"), default=("power10.txt", "power11.txt"))
     parser.add_argument("--perf", default="perf2.txt")
+    parser.add_argument("--live", help="also require the in-world Relay widget profile")
     parser.add_argument("--strict-fps", action="store_true", help="return 1 if the 100 FPS average is missed")
     args = parser.parse_args(argv)
     print("Human sign-off: PENDING (hands-on playtest, visual and audio review)")
@@ -232,13 +269,19 @@ def main(argv=None):
             require(run not in runs, "duplicate POWER37 run")
             runs.add(run)
             print(f"{current} | {size} POWER37 PASS 57/57 | {log.parent.name}")
-        current = args.perf
-        met, details = verify(directory, current, SIZES[1], monitor=True)
+        met = True
+        profiles = [(args.perf, False)]
+        if args.live is not None:
+            profiles.append((args.live, True))
+        for current, live in profiles:
+            passed, details = verify(directory, current, SIZES[1], monitor=True, live=live)
+            label = "live widget" if live else "projected reference"
+            print(f"{current} | 3840x2160 monitor capture COMPLETE | native preset 2 | {label}")
+            print(*details, sep="\n")
+            met &= passed
     except (OSError, ValueError, RuntimeError, csv.Error) as error:
         print(f"Evidence INVALID | {current} | {error}", file=sys.stderr)
         return 2
-    print(f"{current} | 3840x2160 monitor capture COMPLETE | native preset 2")
-    print(*details, sep="\n")
     print("100 FPS average target", "MET" if met else "MISSED")
     return 1 if args.strict_fps and not met else 0
 

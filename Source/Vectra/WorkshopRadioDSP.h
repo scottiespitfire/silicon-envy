@@ -85,6 +85,20 @@ namespace Vectra::Radio
             Phase Seed=455411;
         };
         FProgram Programs[3]{};
+        // Owned by the immutable studio bank. Only the mixer moves these heads.
+        struct FSegment { const std::int16_t* Stereo=nullptr; int Frames=0; };
+        struct FTrack
+        {
+            FSegment Parts[64]{};
+            int Count=0, Part=0, Head=0, LastContext=-1;
+        };
+        FTrack Tracks[3]{};
+        struct FHost { const std::int16_t* Mono=nullptr; int Length=0; };
+        FHost Hosts[3][3]{}, Breaks[3][5]{};
+        FHost OnAir{};
+        int HostHead=0;
+        float HostGain=0.f,UnderVoice=1.f;
+        bool TitleSource=false;
         int Current=0;
         float Table[4097]{};
         // Four short early reflections. No recursive tail across a retune.
@@ -296,8 +310,14 @@ namespace Vectra::Radio
         void Select(int Station)
         {
             Current=Station;
+            OnAir={};
+            HostGain=0.f;
+            UnderVoice=1.f;
             if (Station==0)
+            {
                 for (auto& Program : Programs) Program=FProgram{};
+                for (auto& Track : Tracks) { Track.Part=Track.Head=0; Track.LastContext=-1; }
+            }
             Tap=0;
             for (float& V : Room) V=0.f;
         }
@@ -307,7 +327,35 @@ namespace Vectra::Radio
             for (int I=0; I<=4096; ++I) Table[I]=float(std::sin(I*(6.283185307179586/4096.)));
         }
 
-        void Render(float* Output,int Frames,int Station,float Gain,bool Intro=false)
+        void Attach(int Station,const std::int16_t* Samples,int Frames)
+        {
+            if(Station>=1 && Station<=3 && Samples && Frames>=SampleRate)
+            {
+                Tracks[Station-1]=FTrack{};
+                Append(Station,Samples,Frames);
+            }
+        }
+
+        void Append(int Station,const std::int16_t* Samples,int Frames)
+        {
+            if(Station<1 || Station>3 || !Samples || Frames<SampleRate) return;
+            auto& Track=Tracks[Station-1];
+            if(Track.Count<64) Track.Parts[Track.Count++]={Samples,Frames};
+        }
+
+        void AttachBreak(int Station,int Context,const std::int16_t* Samples,int Frames)
+        {
+            if(Station>=1 && Station<=3 && Context>=0 && Context<5 && Samples && Frames>0)
+                Breaks[Station-1][Context]={Samples,Frames};
+        }
+
+        void AttachHost(int Station,int Spot,const std::int16_t* Samples,int Frames)
+        {
+            if(Station>=1 && Station<=3 && Spot>=0 && Spot<3 && Samples && Frames>0)
+                Hosts[Station-1][Spot]={Samples,Frames};
+        }
+
+        void Render(float* Output,int Frames,int Station,float Gain,bool Intro=false,bool AllowHosts=true,int Context=-1)
         {
             // Preset 4 carries captions and chimes but no score. Keeping it
             // distinct from power-off preserves the other presets.
@@ -317,6 +365,7 @@ namespace Vectra::Radio
             // The title sits 3 dB above the previous 4x presentation. Ramp
             // it independently of the slider and 24 ms station/mute fade.
             // Return to exact room gain by frame 40,000, even mid-reversal.
+            const bool TitleRequested=Intro && Station>0 && Station<4 && Tracks[Station-1].Count>0;
             constexpr int FadeFrames=SampleRate*5/6;
             constexpr float TitleGain=4.f*1.41253754f;
             for (int I=0; I<Frames; ++I)
@@ -325,13 +374,17 @@ namespace Vectra::Radio
                 else if(!Intro && TitleFrame>0) --TitleFrame;
                 // At zero gain, keep the score and its room taps advancing
                 // behind an exact digital mute. Retune only after fading out.
-                if (Station!=Current || Gain==0.f)
+                if (Station!=Current || TitleRequested!=TitleSource || Gain==0.f)
                 {
                     Volume-=1.f/(.024f*SampleRate);
                     if (Volume<=.00001f)
                     {
                         Volume=0.f;
-                        if (Station!=Current) Select(Station);
+                        if (Station!=Current || TitleRequested!=TitleSource)
+                        {
+                            TitleSource=TitleRequested;
+                            Select(Station);
+                        }
                     }
                 }
                 else if (Current>=1 && Current<=3)
@@ -342,6 +395,47 @@ namespace Vectra::Radio
                 if (!Current || Current==4)
                 {
                     Output[2*I]=Output[2*I+1]=0.f;
+                    continue;
+                }
+                auto& Track=Tracks[Current-1];
+                if(Track.Count && !TitleSource)
+                {
+                    // The master already contains its own space. Don't add a second
+                    // delay line or layer the old synth under the recording.
+                    // Station IDs ride the music clock. Skip a missed break entirely
+                    // when another receiver is speaking or the player has muted it.
+                    const bool CanSpeak=AllowHosts && !Intro && Station==Current && Gain>0.f;
+                    const auto& Segment=Track.Parts[Track.Part];
+                    const int Spot=Track.Head==9*SampleRate ? 0 : Track.Head==102*SampleRate ? 1 :
+                        Track.Head==329*SampleRate ? 2 : -1;
+                    const bool Break=Track.Head==205*SampleRate || (Spot==0 && Track.Part%2==0);
+                    if((Spot>=0 || Break) && CanSpeak)
+                    {
+                        const bool Special=Break && Context>=0 && Context<5 && Track.LastContext!=Context &&
+                            Breaks[Current-1][Context].Mono;
+                        Track.LastContext=Special ? Context : -1;
+                        OnAir=Special ? Breaks[Current-1][Context] : Spot>=0 ? Hosts[Current-1][(Spot+Track.Part)%3] : FHost{};
+                        HostHead=0;
+                        HostGain=1.f;
+                    }
+                    float Voice=0.f;
+                    if(OnAir.Mono)
+                    {
+                        if(!CanSpeak || HostGain<1.f) HostGain-=1.f/192.f;
+                        if(HostGain>0.f) Voice=1.55f*HostGain*OnAir.Mono[HostHead++];
+                        if(HostGain<=0.f || HostHead>=OnAir.Length) OnAir={};
+                    }
+                    if(OnAir.Mono) UnderVoice+=(.29f-UnderVoice)*.0015f;
+                    else if(UnderVoice<.9995f) UnderVoice+=(1.f-UnderVoice)*.00012f;
+                    else UnderVoice=1.f;
+                    const float Scale=Volume*(.066f/32768.f);
+                    Output[2*I]=(Segment.Stereo[2*Track.Head]*UnderVoice+Voice)*Scale;
+                    Output[2*I+1]=(Segment.Stereo[2*Track.Head+1]*UnderVoice+Voice)*Scale;
+                    if(++Track.Head==Segment.Frames)
+                    {
+                        Track.Head=0;
+                        if(++Track.Part==Track.Count) Track.Part=0;
+                    }
                     continue;
                 }
                 float L=0,R=0;
@@ -357,6 +451,51 @@ namespace Vectra::Radio
                 Output[2*I]=(L+Wet*Left)*Scale;
                 Output[2*I+1]=(R+Wet*Right)*Scale;
                 Tap=(Tap+1)&Mask;
+            }
+        }
+    };
+
+    // A single live newsreader shared by the TV and radio. The incoming
+    // position is authoritative on tune-in. Consecutive mixer callbacks use
+    // the local sample clock rather than the less precise game tick.
+    class FNewsVoice
+    {
+        std::uint64_t Playing=0;
+        int Cursor=0;
+        float ReadGain=0.f,Side=0.f,Low=0.f,Duck=1.f,Previous=0.f,Tail=0.f;
+        int Release=0;
+    public:
+        void Add(float* Output,int Frames,std::uint64_t Key,int Seek,const std::int16_t* Take,
+                 int Length,float Level,float Target,float Cutoff)
+        {
+            if(!Key && !Playing && !Release && Duck==1.f) return;
+            if(Key!=Playing)
+            {
+                // A short de-click ramp removes the previous sample without
+                // playing the old sentence over the next one.
+                Release=192;
+                Tail=Previous;
+                Playing=Key;
+                Cursor=Seek;
+                ReadGain=Low=0.f;
+            }
+            if(!Release && Cursor>=Length && Duck==1.f && Low==0.f) return;
+            const float Pole=1.f-std::exp(-6.283185307f*Cutoff/SampleRate);
+            for(int I=0;I<Frames;++I)
+            {
+                const bool Live=Take && Cursor>=0 && Cursor<Length;
+                const float Floor=Live && Level>.02f ? .28f : 1.f;
+                Duck+=(Floor-Duck)*(Floor<1.f ? .0018f : .00012f);
+                if(Floor==1.f && Duck>.9997f) Duck=1.f;
+                Side+=.001f*(Target-Side);
+                ReadGain+=.0025f*((Live ? Level : 0.f)-ReadGain);
+                const float X=Live ? Take[Cursor++]*(.21f/32768.f) : 0.f;
+                Low+=Pole*(X-Low);
+                if(!Live && std::abs(Low)<1.e-12f) Low=0.f;
+                Previous=Low*ReadGain;
+                if(Release>0) Previous+=Tail*(float(--Release)/192.f);
+                Output[2*I]=Output[2*I]*Duck+Previous*std::sqrt(1.f-Side);
+                Output[2*I+1]=Output[2*I+1]*Duck+Previous*std::sqrt(1.f+Side);
             }
         }
     };

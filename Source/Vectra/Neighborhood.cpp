@@ -307,9 +307,9 @@ namespace Vectra
                 Ink.Mesh=Art.Create(Art.Sphere,{.016f,.012f,.009f});
                 Iris.Mesh=Art.Create(Art.Sphere,{.29f,.365f,.125f});
                 Blush.Mesh=Art.Create(Art.Sphere,{.482f,.169f,.121f});
-                Caramel.Surface(.26f,.81f,.28f);
-                Cream.Surface(.17f,.83f,.21f);
-                Stripe.Surface(.24f,.78f,.32f);
+                Caramel.Surface(.34f,.78f,.42f);
+                Cream.Surface(.27f,.82f,.36f);
+                Stripe.Surface(.31f,.77f,.41f);
                 Ink.Surface(0.f,.31f,.04f);
                 Iris.Surface(0.f,.22f,.11f);
                 Blush.Surface(0.f,.52f,.19f);
@@ -387,6 +387,12 @@ namespace Vectra
                         const FVector Bend=Flank(End*.52);
                         Stripe.Taper(Spine,Flank(.02),Bend,1.47-.14*(I%2),1.27);
                         Stripe.Taper(Spine,Bend,Flank(End),.95,1.15);
+                        if(I==1 || I==2)
+                        {
+                            // A broken fork hugs each flank. It keeps the coat
+                            // from reading as four identical bands in profile.
+                            Stripe.Taper(Spine,Bend,Flank(End-.18)+FVector(-1.66,0.,-.06),.57,.63);
+                        }
                     }
                     for(double F:{-1.,1.})
                     {
@@ -448,12 +454,19 @@ namespace Vectra
                     Blush.Piece(Ear,{1.52,.19*S,2.1},{1.21,3.52,5.1},{13.,0.,S*16.});
                     Stripe.Taper(Ear,{.6,1.91*S,2.09},{-.6,2.27*S,6.14},.84,.75);
                     Cream.Taper(Ear,{1.9,-.47*S,.56},{2.22,.44*S,3.46},.49,.36);
+                    // Pale furnishings overlap the inner ear and follow its
+                    // existing twitch. No extra joints or coat batches.
+                    Cream.Taper(Ear,{1.69,-.86*S,1.05},{2.38,.23*S,2.51},.27,.26);
+                    Cream.Taper(Ear,{1.73,1.24*S,1.21},{2.03,.92*S,3.69},.35,.28);
                     Stripe.Piece(Head,{2.57,S*7.29,.22},{6.65,1.34,1.32},{9.,-S*21.,0.});
                     // Short guard hairs sweep back from the cheek into the
                     // ruff. Keep them local to the skull through the bowl pose.
                     Caramel.Taper(Head,{2.6,S*6.5,-.86},{-3.62,S*8.64,-1.92},1.92,2.36);
                     Stripe.Taper(Head,{3.78,S*6.22,-.91},{-2.54,S*8.79,-2.27},1.1,.86);
                     Cream.Taper(Head,{4.97,S*4.77,-2.67},{-.92,S*7.3,-4.53},1.61,1.98);
+                    Caramel.Taper(Head,{2.27,S*7.03,.39},{-3.48,S*8.88,-.69},.82,1.21);
+                    Cream.Taper(Head,{3.21,S*5.85,-2.84},{-2.42,S*7.53,-3.62},.78,.94);
+                    Cream.Taper(Head,{5.45,S*3.91,2.94},{3.38,S*5.24,5.84},.12,.094);
                     const FTransform Eye=FTransform(FRotator(0.,S*26.,-S*9.),{6.38,S*3.75,.88})*Head;
                     Ink.Piece(Eye,{0,0,0},{1.53,3.66,.24+2.67*Blink});
                     Iris.Piece(Eye,{.26,0,0},{1.34,3.14,2.43*Blink});

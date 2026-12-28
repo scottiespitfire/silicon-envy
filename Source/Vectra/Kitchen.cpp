@@ -1,4 +1,5 @@
 #include "Kitchen.h"
+#include "CarryHands.h"
 #include "CompanySimulation.h"
 #include "HomeControls.h"
 #include "KitchenAudio.h"
@@ -8,6 +9,7 @@
 #include "StudioRecordings.h"
 
 #include "Components/AudioComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "CookingToast.h"
@@ -37,6 +39,7 @@ namespace KitchenDetail
     // A demitasse keeps the surface visible above the near edge of the rim
     // from the narrow walking aisle. Dimensions and flow volumes scale together.
     constexpr double CupScale=.69;
+    const FQuat RackHandle=FRotator(0.,180.,0.).Quaternion();
     constexpr double CupArea=UE_DOUBLE_PI*CupRadius*CupRadius*CupScale*CupScale;
     constexpr double CupDepth=100./CupArea,CoffeeDepth=90./CupArea;
     constexpr double PanDepth=940./(UE_DOUBLE_PI*PanRadius*PanRadius);
@@ -55,7 +58,10 @@ namespace KitchenDetail
         using TToast=Vectra::FCookingToast;
         TToast Toast;
         FToastService Service;
+        FVector BreakfastGrip=FVector::ZeroVector;
         TWeakObjectPtr<AActor> Room;
+        TWeakObjectPtr<USceneComponent> Drapes[3];
+        bool BreezeBound=false,BreezeMoving=false;
         struct FVoice
         {
             TWeakObjectPtr<UAudioComponent> Channel;
@@ -108,6 +114,7 @@ namespace KitchenDetail
         double Slide[2]{},HeldFor=0.;
         bool Loaded=false;
         double D=0.,M=0.,Clock=0.,NextSteam=0.;
+        int32 SteamSources=0;
         bool LastCoffee=false,LastExtraction=false,Chili=false,WithEgg=false;
         int32 LastSoup=0;
 
@@ -352,7 +359,7 @@ namespace KitchenDetail
             Jet=B.Skin(Root,JetFinish);
             Splash=B.Skin(Root,SprayFinish);
             Bubbles=B.Skin(Pot,B.Finish({.79f,.91f,.98f,.63f}));
-            Vapour=B.Skin(Root,B.Finish({.82f,.83f,.83f,.083f}));
+            Vapour=B.Skin(Root,B.Finish({.84f,.86f,.86f,.026f}));
         }
 
         void StopSounds()
@@ -383,13 +390,13 @@ namespace KitchenDetail
             const bool ToastPlate=Toast.Side==TToast::Plated;
             if(ToastPlate && Cue==ECue::StickDown) Cue=ECue::PanDown;
             const int32 Variant=Cue==ECue::Pour ? Brewer.Code() : ToastPlate && Cue==ECue::Eat ? Cabinet+3 : Cabinet;
-            if (auto* Channel=Vectra::PlayKitchenCue(Room->GetWorld(),Cue,Gain,Room.Get(),Variant,&Cleanup))
+            // Spawn at the contact before attenuation is evaluated, including
+            // the first strike of a short bowl or mug set-down by the sofa.
+            const bool OnTray=(RestOnTray && (Cue==ECue::PanDown || Cue==ECue::StickDown)) ||
+                              (MugRestOnTray && Cue==ECue::SetDown);
+            if (auto* Channel=Vectra::PlayKitchenCue(Room->GetWorld(),Cue,Gain,Room.Get(),Variant,&Cleanup,OnTray))
             {
                 Brewer.Tune(Cue,Channel);
-                if(RestOnTray && (Cue==ECue::PanDown || Cue==ECue::StickDown))
-                    Channel->SetWorldLocation(Room->GetActorTransform().TransformPosition(BowlRest()));
-                if(MugRestOnTray && Cue==ECue::SetDown)
-                    Channel->SetWorldLocation(Room->GetActorTransform().TransformPosition(MugRest()));
                 Channels.Add(FVoice{Channel,Cleanup,Vectra::FxGain(Room->GetWorld())});
                 if (Door) DoorSounds[Cabinet]=Channel;
             }
@@ -426,7 +433,7 @@ namespace KitchenDetail
             CanWave=FWater{};
             CupWave=FWater{};
             PanWave=FWater{};
-            Cup->SetRelativeLocationAndRotation(CupHome,FQuat::Identity);
+            Cup->SetRelativeLocationAndRotation(CupHome,RackHandle);
             Hold(EGrip::None);
             DoorsOpen[0]=DoorsOpen[1]=false;
             Slide[0]=Slide[1]=0.;
@@ -548,6 +555,7 @@ namespace KitchenDetail
             if (HeldFor>=ChiliPour) Hold(EGrip::None);
             break;
         case EGrip::AddingEgg:
+            if (PreviousGrip<.56 && HeldFor>=.56) Play(ECue::Egg,Muted,PanDistance);
             if (HeldFor>=EggPlacement) Hold(EGrip::None);
             break;
         default: break;
@@ -671,11 +679,14 @@ namespace KitchenDetail
         {
             const int32 Next=FMath::Min(Count,I+1);
             const double Rise=I ? (SurfaceZ[Next]-SurfaceZ[I-1])*Count/(Next-I+1) : 0.;
+            // Wetting at the wall gives the liquid a narrow curved glint.
+            // The inner rings retain the displacement from the wave solver.
+            const double Meniscus=I==Count ? .083*FMath::Min(1.,Depth/.31) : 0.;
             for (int32 J=0;J<=Sides;++J)
             {
                 const FVector N=Profile[J].Normal,XY=Profile[J].Position*(double(I)/Count);
-                const double Slope=Rise/(N|Profile[J].Position);
-                double Z=Depth+SurfaceZ[I]+Grade.X*XY.X+Grade.Y*XY.Y;
+                const double Slope=(Rise+Meniscus*Count)/(N|Profile[J].Position);
+                double Z=Depth+SurfaceZ[I]+Grade.X*XY.X+Grade.Y*XY.Y+Meniscus;
                 FVector Normal(-Grade.X-Slope*N.X,-Grade.Y-Slope*N.Y,1.);
                 if (Heat>0.)
                 {
@@ -730,21 +741,22 @@ namespace KitchenDetail
         {
             const double F=FMath::Lerp(First,Last,I/16.);
             const double Phase=Reduced ? 0. : 41.*(T-F);
-            const double Width=Flow.Radius(F)*(1.+.055*FMath::Cos(Phase)+.025*FMath::Sin(2.2*Phase));
+            const double Width=Flow.Radius(F)*(1.+.061*FMath::Cos(Phase)+.031*FMath::Sin(2.2*Phase));
             const FVector Tangent=(Flow.Velocity-FVector(0.,0.,Gravity*F)).GetSafeNormal();
-            const FVector Axis=Tangent^FVector::ForwardVector;
+            const FVector Axis=(Tangent^FVector::ForwardVector).GetSafeNormal();
+            const FVector Across=Axis^Tangent;
             const FVector Center=Flow.At(F)+FVector(.12*FMath::Sin(Phase),.075*FMath::Sin(1.7*Phase),0.)*Width*(F/Fall);
             for (int32 J=0;J<=Sides;++J)
             {
                 const double A=2.*UE_DOUBLE_PI*J/Sides;
-                const FVector N=FVector::ForwardVector*FMath::Cos(A)+Axis*FMath::Sin(A);
+                const FVector N=Across*FMath::Cos(A)+Axis*FMath::Sin(A);
                 Water.Vertex(Center+N*Width,N,Tangent,J,Sides,I);
             }
             // A narrow highlight follows the jet's changing cross section.
             for (int32 J=0;J<=1;++J)
             {
-                const double A=1.88+.24*J+.13*FMath::Sin(Phase*.72);
-                const FVector N=FVector::ForwardVector*FMath::Cos(A)+Axis*FMath::Sin(A);
+                const double A=1.88+.32*J+.18*FMath::Sin(Phase*.72);
+                const FVector N=Across*FMath::Cos(A)+Axis*FMath::Sin(A);
                 Drops.Vertex(Center+N*Width*1.015,N,Tangent,J,1,I);
             }
         }
@@ -778,20 +790,27 @@ namespace KitchenDetail
     {
         for (int32 I=0;I<Count;++I)
         {
-            const double A=I*2.4;
+            const double A=I*2.4+Time*.18;
             const FVector Origin=Start+FVector(Width*FMath::Cos(A),Width*FMath::Sin(A),0.);
-            // Taper both ends, advecting only the curl up the thread.
-            for (int32 J=0;J<=16;++J)
+            // A shared draft carries the upper plume away from the cup.
+            // Local eddies rise at different rates and break up its outline.
+            const double Draft=1.49+.71*FMath::Sin(.83*Time);
+            const double Height=8.9+1.37*I+1.42*FMath::Sin(A+Time*1.35);
+            for (int32 J=0;J<=22;++J)
             {
-                const double U=J/16.,Z=U*(12.1+1.42*I+1.06*FMath::Sin(A+Time*1.35));
-                const double Phase=Z*.49-Time*3.6+A;
-                const FVector Center=Origin+FVector(.08*Z*FMath::Sin(Phase)+U*U*1.45,.079*Z*FMath::Cos(Phase),Z);
-                const double Radius=.006+FMath::Sin(UE_DOUBLE_PI*U)*(.38+.14*FMath::Cos(Phase*1.7)+.17*U);
+                const double U=J/22.,Z=U*Height;
+                const double Phase=Z*.51-Time*(3.42+.14*I)+A;
+                const double Curl=FMath::Sin(Phase);
+                const FVector Center=Origin+FVector(.09*Z*Curl+U*U*Draft,.081*Z*FMath::Cos(Phase),Z);
+                // Several fine, fading filaments in place of a broad ribbon.
+                const double Radius=.003+FMath::Square(FMath::Sin(UE_DOUBLE_PI*U))*
+                    (.21+.084*FMath::Cos(Phase*1.7)+.17*U);
                 for (int32 K=0;K<=6;++K)
                 {
                     const double Angle=K*UE_DOUBLE_PI/3.;
                     const FVector N(FMath::Cos(Angle),FMath::Sin(Angle),0.);
-                    Fog.Vertex(Center+N*Radius,N,{-N.Y,N.X,0.},K,6,J);
+                    Fog.Vertex(Center+FVector(N.X*(1.+.27*Curl),N.Y*(1.-.27*Curl),0.)*Radius,
+                        N,{-N.Y,N.X,0.},K,6,J);
                 }
             }
         }
@@ -808,10 +827,14 @@ namespace KitchenDetail
         }
         const FQuat View=Aim.Rotation().Quaternion();
         const FQuat Facing=View*FRotator(0.,-90.,0.).Quaternion();
-        const FVector Hand=Eye+View.RotateVector({43.,14.,-9.3});
+        const double Settle=Reduced ? 0. : .21*FMath::Sin(Clock*2.41);
+        const FVector Hand=Eye+View.RotateVector({43.,14.,-9.3+Settle});
         const bool Loading=Grip==EGrip::Loading;
         const bool Opening=Grip==EGrip::Tearing;
         const bool Tipping=Grip==EGrip::Dropping;
+        // Keep the tail toward the aisle, away from the cupboard lip. The
+        // pouch seam and falling beans use the same point above the hopper.
+        const FQuat BeanTilt(FVector::ForwardVector,-2.11);
         const auto PlaceBag=[&](USceneComponent* Piece,FVector Shelf,bool Taken,bool Tilt,FVector Over)
         {
             FVector P=Shelf;
@@ -825,14 +848,15 @@ namespace KitchenDetail
                 {
                     const double Above=Ease(HeldFor,0.,.42);
                     P=FMath::Lerp(StartGrip,Over,Above);
-                    Q=FQuat::Slerp(Facing,FQuat(FVector::ForwardVector,Loading ? 2.2 : 2.72),Above);
+                    if(!Reduced && !Loading) P.Z+=16.*Above*(1.-Above);
+                    Q=FQuat::Slerp(Facing,Loading ? BeanTilt : FQuat(FVector::ForwardVector,2.72),Above);
                 }
             }
             Piece->SetRelativeLocationAndRotation(P,Q);
         };
         const FVector Spout=Hopper+FVector(0.,0.,5.1);
         PlaceBag(Bag,BeanShelf,Loading || Grip==EGrip::Beans,Loading,
-            Spout-FQuat(FVector::ForwardVector,2.2).RotateVector({0.,0.,11.}));
+            Spout-BeanTilt.RotateVector({0.,0.,11.}));
         PlaceBag(Packet,PacketShelf,Tipping || Opening || Grip==EGrip::Open || Grip==EGrip::Packet,
             Tipping,PanHome+FVector(0.,4.1,27.2));
         const double Tear=Opening ? Ease(HeldFor,.04,.46) : 0.;
@@ -933,16 +957,23 @@ namespace KitchenDetail
         const double Sip=Sipping() ? Ease(SipTime,.02,.61)-Ease(SipTime,1.19,1.8) : 0.;
         const double Tip=Sipping() ? Ease(SipTime,.44,1.09)-Ease(SipTime,1.2,1.57) : 0.;
         const FVector NearCup=Eye+View.RotateVector(Reduced ? FVector(44.,5.,-12.) : FVector(23.,3.,-9.));
-        const FVector Hand=Eye+View.RotateVector({32.,12.,-13.});
+        const double Weight=Reduced || !HasCup ? 0. : .32*(Sipping() ? 1.-Ease(D,.65,Espresso ? SipSpacing+1.4 : 1.4) : 1.);
+        const double Resting=Reduced ? 0. : .16*FMath::Sin(Clock*2.41);
+        const FVector Hand=Eye+View.RotateVector({32.,12.,-13.-Weight+Resting});
         FVector CupP=MugRest();
+        double CupReach=0.;
         if(Fresh)
         {
+            CupReach=Ease(D,0.,.45);
             CupP=ToSink(CupHome,FMath::Min(D,2.49),2.49);
-            CupP=FMath::Lerp(CupP,Hand,Ease(D,2.49,3.19));
+            const double Away=Ease(D,2.49,3.19);
+            CupP=FMath::Lerp(CupP,Hand,Away);
+            CupP.Z+=24.*Away*(1.-Away);
         }
         else if(MugHeld)
         {
             const double Held=PlacingMug ? 1.-Ease(LiftTime,0.,MugLower) : Ease(LiftTime,0.,MugLift);
+            CupReach=Held;
             CupP=FMath::Lerp(CupP,Hand,Held);
             if(MugRestOnTray && !Reduced) CupP.Z+=20.*Held*(1.-Held);
             CupP=FMath::Lerp(CupP,NearCup,Sip);
@@ -966,7 +997,10 @@ namespace KitchenDetail
         }
         const FVector TiltAxis=FRotator(0.,Aim.Rotation().Yaw,0.).RotateVector(FVector::RightVector);
         const FQuat SipAngle(TiltAxis,-Tip*(Reduced?.38:.93));
-        Cup->SetRelativeLocationAndRotation(CupP,SipAngle);
+        // The loop stays on the drinker's right through a turn or a sip.
+        const FQuat Handle=FRotator(0.,Aim.Rotation().Yaw+90.,0.).Quaternion();
+        const FQuat CupAngle=SipAngle*FQuat::Slerp(RackHandle,Handle,CupReach);
+        Cup->SetRelativeLocationAndRotation(CupP,CupAngle);
         Pot->SetRelativeLocationAndRotation(PotP,PotAngle);
         // Liquid acceleration is measured on the room axes.
         Soup->SetRelativeRotation(PotAngle.Inverse());
@@ -1100,7 +1134,7 @@ namespace KitchenDetail
         }
         // A tilted vessel keeps the free surface level with the room. Drain
         // the mug during the sip, then return it to the same footprint.
-        const FVector Up=SipAngle.UnrotateVector(FVector::UpVector);
+        const FVector Up=CupAngle.UnrotateVector(FVector::UpVector);
         const FVector2D Tilt(-Up.X/Up.Z,-Up.Y/Up.Z);
         if (Sipping()) CupLevel*=1.-(Espresso ? .47*Ease(D,.62,1.17)+.53*Ease(D,SipSpacing+.62,SipSpacing+1.17) :
                                         Ease(D,.62,1.17));
@@ -1185,8 +1219,19 @@ namespace KitchenDetail
         const FQuat StickAngle=HoldingBowl() ? FQuat::Slerp(PotAngle,View*FRotator(10.,-58.,0.).Quaternion(),Grab) :
             FRotator(-Grab*19.,Grab*29.,0.).Quaternion();
         Sticks->SetRelativeLocationAndRotation(TipP+FVector(0.,0.,Arc),StickAngle);
-        if(Toasting) Service.Draw(Toast,PotP,PotAngle,Reduced,Eat,
-            BiteTime<1.5 ? Lift*BiteReach : 0.,NearFood);
+        if(Toasting)
+        {
+            Service.Draw(Toast,PotP,PotAngle,Reduced,Eat,BiteTime<1.5 ? Lift*BiteReach : 0.,NearFood);
+            if(Eating)
+            {
+                // The morsel vanishes at the mouth. Return the empty hand
+                // along that same path instead of snapping back to the plate.
+                const auto* Piece=Service.Selected>0 ? Service.Dishes[Service.Selected-1].Bite : Service.Portion;
+                const FVector Palm=FMath::Lerp(PotP+FVector(0.,0.,2.6),NearFood,Lift*BiteReach);
+                BreakfastGrip=Piece && Piece->IsVisible() ? Piece->GetComponentLocation() :
+                    Room->GetActorTransform().TransformPosition(Palm);
+            }
+        }
         const bool LiftingBite=!Toasting && Eating && BiteTime>.44 && BiteTime<1.49;
         Bite->SetVisibility(LiftingBite);
         BiteFlakes->SetVisibility(LiftingBite && Chili);
@@ -1194,16 +1239,26 @@ namespace KitchenDetail
 
         // Wisps and individual surface bubbles need less frequent updates.
         const bool MugSteam=Drink==EDrink::Coffee || (Brewing && D>2.6);
-        const bool Foggy=MugSteam || Boil>.21 || (!Toasting && Meal==EMeal::Ready);
-        if (!Foggy) Vapour->SetVisibility(false);
+        const bool MealSteam=Boil>.21 || (!Toasting && (Meal==EMeal::Ready || (Eating && PanLevel>.72)));
+        const int32 Sources=(MugSteam ? 1 : 0)+(MealSteam ? 2 : 0);
         if (Boil<.21) Bubbles->SetVisibility(false);
-        if (Clock<NextSteam || !Foggy) return;
+        if (!Sources)
+        {
+            Vapour->SetVisibility(false);
+            SteamSources=0;
+            return;
+        }
+        // Follow the carried vessel every frame while keeping the slower
+        // mesh cadence. When both are hot, keep the shared room coordinates.
+        const FVector Origin=Sources==1 ? CupP : Sources==2 ? PotP : FVector::ZeroVector;
+        if (!Vapour->GetRelativeLocation().Equals(Origin,.001)) Vapour->SetRelativeLocation(Origin);
+        if (Clock<NextSteam && SteamSources==Sources) return;
+        SteamSources=Sources;
         NextSteam=Clock+(Reduced ? .1 : .043);
         const double Animation=Clock*(Reduced?.32:1.);
         FShape Fog;
-        if (MugSteam) Steam(Fog,CupP+FVector(0.,0.,(.9+CupLevel)*CupScale),Animation,.78,2);
-        if (Boil>.21 || (!Toasting && Meal==EMeal::Ready))
-            Steam(Fog,PotP+FVector(0.,0.,.88+PanLevel),Animation,4.7,4);
+        if (MugSteam) Steam(Fog,CupP-Origin+FVector(0.,0.,(.9+CupLevel)*CupScale),Animation,.78,2);
+        if (MealSteam) Steam(Fog,PotP-Origin+FVector(0.,0.,.88+PanLevel),Animation,4.7,4);
         if (Fog.Points.Num()) { Fog.Write(Vapour); Vapour->SetVisibility(true); }
         if (Boil>.21)
         {
@@ -1975,6 +2030,161 @@ namespace Vectra
         if (Scene->Paused || !Scene->Room.IsValid() || Delta<=0.f || Idle()) return;
         Scene->Advance(Delta,Eye,Muted);
         Scene->Draw(Delta,Eye,Aim,ReducedMotion);
+    }
+
+    void FKitchen::Breeze(float WindowOpen,float DoorOpen,double Seconds,bool ReducedMotion)
+    {
+        if (!Scene || !Scene->Room.IsValid() || Scene->Paused) return;
+        auto& S=*Scene;
+        const double Window=ReducedMotion ? 0. : FMath::Clamp(double(WindowOpen),0.,1.);
+        const double Door=ReducedMotion ? 0. : FMath::Clamp(double(DoorOpen),0.,1.);
+        const bool Active=Window>0. || Door>0.;
+        if (!Active && !S.BreezeMoving) return;
+        S.BreezeMoving=Active;
+        if (!S.BreezeBound)
+        {
+            const FName Tags[]={TEXT("HomeSashLinen"),TEXT("HomeCurtainSouth"),TEXT("HomeCurtainNorth")};
+            for (int32 I=0;I<3;++I) S.Drapes[I]=S.Room->FindComponentByTag<USceneComponent>(Tags[I]);
+            S.BreezeBound=true;
+        }
+        // Swing the sewn panels around their actual ties. No cloth vertices
+        // change at runtime. Closing both openings restores the exact rest pose.
+        for (int32 I=0;I<3;++I)
+        {
+            auto* Cloth=S.Drapes[I].Get();
+            if (!Cloth) continue;
+            const double Side=I==1 ? -1. : 1.;
+            const FVector Pin=I==0 ? FVector(-193.,689.,216.) :
+                FVector(36.,Side*176.,235.-230.*(.527+Side*.024));
+            const double Flow=I==0 ? Window*3.1 : Window*.42+Door*.73+Window*Door*.62;
+            const double T=Seconds*1.67-I*.87;
+            const double Swing=Flow*(.56+.39*FMath::Sin(T)+.23*FMath::Sin(T*1.78+.51));
+            const FQuat Q=I==0 ? FRotator(0.,0.,Swing).Quaternion() :
+                FRotator(-Swing,0.,.36*Flow*FMath::Sin(T-.34)).Quaternion();
+            Cloth->SetRelativeLocationAndRotation(Pin-Q.RotateVector(Pin),Q);
+        }
+    }
+
+    bool FKitchen::PoseHands(FCarryHandsInput& Hands,const APlayerCameraManager* CameraPOV) const
+    {
+        using namespace KitchenDetail;
+        if (!CameraPOV || !Scene || !Scene->Room.IsValid()) return false;
+        const auto& S=*Scene;
+        const int32 Door=S.Slide[0]>0. && S.Slide[0]<1. ? 0 :
+            S.Slide[1]>0. && S.Slide[1]<1. ? 1 : INDEX_NONE;
+        const bool Garnishing=S.WithBasil && S.HerbAge<.44 && !Hands.bReducedMotion;
+        if (!S.Holding() && !S.PanFilling() && Door==INDEX_NONE && !Garnishing) return false;
+        Hands.View=FTransform(CameraPOV->GetCameraRotation(),CameraPOV->GetCameraLocation());
+        Hands.ViewSlope=FMath::Tan(FMath::DegreesToRadians(CameraPOV->GetFOVAngle()*.5f));
+        auto& Left=Hands.LeftContact;
+        auto& Right=Hands.RightContact;
+        const auto Hold=[](FHandContact& Contact,const USceneComponent* Part,FVector Point,
+                           float Roll=0.f,float Open=.18f)
+        {
+            Contact={Part->GetComponentTransform().TransformPosition(Point),Roll,Open,true};
+        };
+        if (S.MugHeld || S.Sipping() || S.Drink==EDrink::Filling)
+        {
+            Hold(Right,S.Cup,{7.28,0.,5.4},-5.f,.07f);
+            Right.Pose=EKitchenHold::Mug;
+            Right.Axis=S.Cup->GetForwardVector();
+            if (S.Drink==EDrink::Filling)
+                Right.SinkReach=float(Ease(S.D,0.,.38)-Ease(S.D,2.49,3.11));
+        }
+        else if (S.CanState!=ECan::Home)
+        {
+            Hold(Right,S.Can,{-8.18,0.,7.03},-8.f,.13f);
+            Right.Pose=EKitchenHold::Mug;
+            Right.Axis=-S.Can->GetForwardVector();
+            if (S.CanState==ECan::Filling)
+                Right.SinkReach=float(Ease(S.CanTime,0.,.44)-Ease(S.CanTime,2.42,2.97));
+        }
+        else if (S.Grip!=EGrip::None)
+        {
+            switch (S.Grip)
+            {
+            case EGrip::Tank: case EGrip::Filling: case EGrip::Docking:
+                // Wrap the outer jacket, clear of the central metering column.
+                Hold(Right,S.Tank,{-3.65,-4.86,22.48},-11.f,.24f);
+                Right.Pose=EKitchenHold::Tank;
+                Right.Axis=-S.Tank->GetForwardVector();
+                if (S.Grip==EGrip::Filling)
+                    Right.SinkReach=float(Ease(S.HeldFor,0.,.31)-Ease(S.HeldFor,2.78,3.07));
+                break;
+            case EGrip::Beans: case EGrip::Loading:
+                Hold(Right,S.Bag,{-6.48,-.28,-1.5},-12.f,.26f);
+                Right.Pose=EKitchenHold::Pouch;
+                Right.Axis=-S.Bag->GetForwardVector();
+                break;
+            case EGrip::Packet: case EGrip::Open: case EGrip::Dropping: case EGrip::Tearing:
+                Hold(Right,S.Packet,{-7.68,.39,-1.12},-9.f,.29f);
+                Right.Pose=EKitchenHold::Pouch;
+                Right.Axis=-S.Packet->GetForwardVector();
+                if (S.Grip==EGrip::Tearing)
+                {
+                    Hold(Left,S.PacketSeal,{6.,0.,9.23},-43.f,.28f);
+                    Left.Pinch=1.f;
+                }
+                break;
+            case EGrip::Seasoning:
+                if (!Hands.bReducedMotion) Hold(Right,S.Pouch,{-2.,-2.6,0.},-47.f,.3f);
+                break;
+            case EGrip::AddingEgg:
+                if (!Hands.bReducedMotion)
+                {
+                    Hold(Right,S.EggHalves[0],{-1.15,0.,.55},-46.f,.24f);
+                    Hold(Left,S.EggHalves[1],{1.15,0.,.55},-46.f,.24f);
+                }
+                break;
+            default: break;
+            }
+        }
+        else
+        {
+            const bool Toasting=S.Toast.Side!=FCounter::TToast::Off;
+            if (S.HoldingBowl() || S.PanFilling())
+            {
+                const auto* Dish=Toasting ? S.Service.Plate : S.Pot;
+                const double Outer=Toasting ? 9.44 : 12.74;
+                const double Height=Toasting ? 1.79 : 8.14;
+                const float Roll=Toasting ? 63.f : 18.f;
+                Hold(Left,Dish,{Outer,0.,Height},Roll,.34f);
+                Hold(Right,Dish,{-Outer,0.,Height},Roll,.34f);
+                if(!Toasting)
+                {
+                    Left.Pose=Right.Pose=EKitchenHold::Pan;
+                    Left.Axis=Dish->GetForwardVector();
+                    Right.Axis=-Left.Axis;
+                }
+                if (S.PanFilling())
+                    Right.SinkReach=float(Ease(S.M,.04,.46)-Ease(S.M,2.82,3.37));
+            }
+            if (S.TakingBite() || S.Meal==EMeal::Eating)
+            {
+                const auto Handle=Right;
+                if (Toasting) Right={S.BreakfastGrip,-34.f,.23f,true};
+                else Hold(Right,S.Sticks,{-12.5,0.,.14},-32.f,.2f);
+                Right.Pinch=Toasting ? .81f : .49f;
+                if (Handle.bActive && S.TakingBite())
+                {
+                    const double Grip=Ease(S.M,0.,.17)-Ease(S.M,2.01,SingleBite);
+                    Right.Point=FMath::Lerp(Handle.Point,Right.Point,Grip);
+                    if (!Hands.bReducedMotion) Right.Point.Z+=11.*Grip*(1.-Grip);
+                    Right.Roll=FMath::Lerp(Handle.Roll,Right.Roll,float(Grip));
+                    Right.Pinch*=float(Grip);
+                    Right.Openness=FMath::Lerp(Handle.Openness,Right.Openness,float(Grip));
+                }
+            }
+            else if (Garnishing && S.BasilLeaves->IsVisible())
+                Hold(Right,S.BasilLeaves,{0.,0.,.26},-41.f,.21f);
+        }
+        if (Door!=INDEX_NONE && !Left.bActive && !Hands.bReducedMotion)
+        {
+            // The other hand can still hold the mug or a bag.
+            auto& Free=Door==1 && !Right.bActive ? Right : Left;
+            Hold(Free,S.Doors[Door],{0.,-3.62,-10.8},-60.f,.13f);
+        }
+        return Left.bActive || Right.bActive;
     }
 
     bool FKitchen::Interact(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,

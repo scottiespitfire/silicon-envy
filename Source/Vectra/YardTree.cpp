@@ -125,6 +125,7 @@ namespace Vectra::YardCanopy
             const double Bend=FMath::Sin(Stem.X*.81+Stem.Y*.32+Stem.Z*.43);
             const bool Herb=Detail==EBlade::Oval || Detail==EBlade::Lance;
             const bool Broadleaf=Detail==EBlade::Close || Detail==EBlade::Near || Herb;
+            const double TipTwist=Broadleaf ? .29*FMath::Sin(.43*Stem.X+.29*Stem.Z) : 0.;
             // Cup the two margins by different amounts. The shoulder of
             // a mature maple leaf folds over before the drawn-out tip.
             const double FoldDepth=Broadleaf ? .17+.09*Bend : 0.;
@@ -138,17 +139,21 @@ namespace Vectra::YardCanopy
                         +Side*(Width*Bend*T*(.78-.59*T));
                     const FVector Axis=(Along*Length+Up*(.31*Length*(1.-2.*T)-2.*Curl*T)
                         +Side*(Width*Bend*(.78-1.18*T))).GetSafeNormal();
-                    const FVector Across=(Side+Up*(Bend*T*.47)).GetSafeNormal();
+                    // The last third twists independently of the petiole.
+                    // Include it in the normals so wet leaf tips catch light
+                    // on different sides without more silhouette triangles.
+                    const double Twist=T*T*TipTwist;
+                    const FVector Across=(Side+Up*(Bend*T*.47+Twist)).GetSafeNormal();
                     const FVector Face=(Axis^Across).GetSafeNormal();
                     const double Ruffle=Broadleaf && Edge!=0.
-                        ? FoldDepth*(.61+.28*Bend*Edge+.21*FMath::Cos(14.*T+Edge)) : 0.;
+                        ? FoldDepth*(.71+.3*Bend*Edge+.3*FMath::Cos(14.*T+Edge)) : 0.;
                     Points.Add(Center+Across*(Edge*Span*Width)+Face*((1.-FMath::Abs(Edge))*.22-Ruffle)*Span*Width);
                     const FVector N=((Face+Across*(Edge*(.29+Ruffle)))*Sign+FVector::UpVector*.31).GetSafeNormal();
                     Normals.Add(N);
                     Tangents.Emplace((Axis-N*(Axis|N)).GetSafeNormal(),Sign<0.);
                     // Keep the vein pattern at the same physical scale across
                     // broad lobes and narrow sinuses as the blade tapers.
-                    const double UVWidth=Broadleaf ? FMath::Min(1.,Span*.69) : 1.;
+                    const double UVWidth=Broadleaf ? FMath::Min(1.,Span*.77) : FMath::Min(1.,Span);
                     UV.Emplace(T,.5+.5*Edge*UVWidth);
                 };
                 Point(0.,0.,0.);
@@ -179,24 +184,25 @@ namespace Vectra::YardCanopy
                         }
                         // A narrow petiole, broad shoulder and a drawn-out
                         // tip. Spend the samples at changes of curvature.
-                        const double Shape[]={.079,.17,.304,.456,.592,.718,.856};
-                        // On the low maple sprays reuse the same seven
-                        // edge samples for a basal lobe, a shallow sinus
-                        // and a pointed side lobe. Leave the young leaves
-                        // narrower and the stationary shadow cards alone.
-                        constexpr double Maple[]={.116,.78,.60,1.11,.54,.64,.22};
-                        const double Lobe=.68+.25*Camber;
-                        const int32 Count=Detail==EBlade::Close ? 7 : Detail==EBlade::Near ? 5 : 3;
+                        // Only the low, reachable sprays get rounded shoulders
+                        // on both sides of the main lobe. Keep the same rib fan
+                        // and the original silhouette of the shadow cards.
+                        constexpr double Shape[]={.079,.17,.304,.387,.456,.508,.592,.718,.856};
+                        constexpr double Maple[]={.116,.78,.60,.91,1.11,.88,.54,.64,.22};
+                        constexpr int32 NearSamples[]={0,2,4,6,8};
+                        constexpr int32 ShadowSamples[]={1,4,7};
+                        const double Lobe=.64+.21*Camber+.11*E*Bend;
+                        const int32 Count=Detail==EBlade::Close ? 9 : Detail==EBlade::Near ? 5 : 3;
                         for(int32 J=0;J<Count;++J)
                         {
                             const int32 K=E>0. ? J : Count-1-J;
-                            const int32 Index=Count==7 ? K : Count==5 ? K+(K>=1)+(K>=4) : K*2+1;
+                            const int32 Index=Count==9 ? K : Count==5 ? NearSamples[K] : ShadowSamples[K];
                             const double V=Shape[Index];
                             const double U=V+V*(1.-V)*(.15*E*Bend-.14*Camber);
                             const double Broad=FMath::Sin(UE_DOUBLE_PI*V);
                             const double Span=Broad*(1.22-.54*V+.061*E*Camber)
                                 *(1.-.16*FMath::SmoothStep(.58,.93,V));
-                            Point(U,E,Count==7 ? FMath::Lerp(Span,Maple[K]*1.23,Lobe) : Span);
+                            Point(U,E,Count==9 ? FMath::Lerp(Span,Maple[K]*1.23,Lobe) : Span);
                         }
                     };
                     Margin(1.);
@@ -262,6 +268,8 @@ namespace Vectra::YardCanopy
             const FVector Side=Pose.RotateVector(FVector::RightVector);
             const FVector Up=Along^Side;
             const double Twist=.52*FMath::Sin(Stem.Y*7.+Stem.X);
+            const double Sweep=Sedge ? FMath::Sin(Stem.Y*.38+Stem.X*.29) : 0.;
+            const double Flex=Sedge ? .42+.33*Twist : 0.;
             for(double Sign : {1.,-1.})
             {
                 if(TopOnly && Sign<0.) break;
@@ -269,17 +277,19 @@ namespace Vectra::YardCanopy
                 {
                     const double T=double(K)/Steps;
                     const double Curve=T*(1.-T);
-                    const double Span=Sedge ? (.98-.88*T*T)*1.28 :
+                    const double Span=Sedge ? (.98-.88*T*T)*(1.2+.16*Sweep) :
                         .022+FMath::Pow(FMath::Sin(UE_DOUBLE_PI*FMath::Clamp(T,.001,.999)),.75)*(1.18-.4*T);
                     // Keep mature blades upright near the root, then bend
                     // their tips with a different spring for each tussock.
-                    const double Flex=Sedge ? .42+.33*Twist : 0.;
                     const double Sag=T*T*(1.-Flex+Flex*T);
                     const double Rate=T*(2.-2.*Flex+3.*Flex*T);
+                    // Wind-combed clumps share a slight tip bias. The narrower
+                    // upper third twists more, while every root stays planted.
                     const FVector Mid=Stem+Along*(Length*T)+Up*(Curve*.21*Length-Sag*Droop)
-                        +Side*(Twist*Curve*Width*1.6);
-                    const FVector Axis=(Along*Length+Up*((1.-2.*T)*.21*Length-Rate*Droop)).GetSafeNormal();
-                    const FVector Cross=(Side+Up*(Twist*T)).GetSafeNormal();
+                        +Side*(Twist*Curve*Width*1.6+Sweep*T*T*Length*.059);
+                    const FVector Axis=(Along*Length+Up*((1.-2.*T)*.21*Length-Rate*Droop)
+                        +Side*(Twist*(1.-2.*T)*Width*1.6+Sweep*T*Length*.118)).GetSafeNormal();
+                    const FVector Cross=(Side+Up*(Twist*T+Sweep*T*T*.31)).GetSafeNormal();
                     const FVector Face=(Axis^Cross).GetSafeNormal();
                     const int32 I=Points.Num();
                     // Merge the last 2% of blade width into one point per
@@ -299,7 +309,8 @@ namespace Vectra::YardCanopy
                     for(double E : {-1.,1.})
                     {
                         Points.Add(Mid+Cross*(E*Width*Span*(1.+.058*FMath::Sin(Stem.X+T*21.+E))));
-                        Normals.Add(((Face+Cross*(E*.41))*Sign+Light).GetSafeNormal());
+                        const double Fold=Sedge ? .29+.27*Curve+.075*Sweep : .41;
+                        Normals.Add(((Face+Cross*(E*Fold))*Sign+Light).GetSafeNormal());
                         Tangents.Emplace(Axis,Sign<0.);
                         UV.Add({U,(E+1.)*.5});
                     }
@@ -672,7 +683,7 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
         int32 Limbs;
     };
     const FHardwood GroveLine[]={
-        {{1970,-995,-18},1.08,1.24,.82,8}, {{2550,-846,-18},1.68,1.37,1.28,10},
+        {{1970,-1355,-18},1.08,1.24,.82,8}, {{2670,-945,-18},1.68,1.37,1.28,10},
         {{3020,-303,-18},1.86,1.49,1.49,9}, {{2450,1060,-18},1.32,1.33,.97,11},
         {{964,-1690,-18},1.65,1.39,1.17,10}, {{-409,2490,-18},1.74,1.54,.91,8}
     };
@@ -718,7 +729,7 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
     for(int I=0; I<10; ++I)
     {
         const double Height = 176.+Range(-10,18);
-        const double Y = -268.+I*14.;
+        const double Y = 287.+I*14.;
         Spray({2371,Y,Height},FVector::ZeroVector,Range(41,60),I*45.,19,true);
         const int32 Steps = Random.RandRange(1,6);
         for(int J=1; J<=Steps; ++J)
@@ -743,8 +754,9 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
             const FVector Foot(X+EdgeGrowth.FRandRange(-3.f,3.f),Y+EdgeGrowth.FRandRange(-4.f,4.f),-13.47);
             const double Length=H*EdgeGrowth.FRandRange(.52f,1.06f);
             const FRotator Pose(EdgeGrowth.FRandRange(51.f,82.f),I*38.+J*137.5,0.);
-            // Lush fuller sedges across the courtyard border.
-            Sedges[(I+J/3)%3].Leaf(Foot,Pose,Length*1.12,EdgeGrowth.FRandRange(.52f,.92f),Length*.28,J==0 ? 2 : 1,true);
+            // Spend one extra bend on longer blades at the walkway edge.
+            Sedges[(I+J/3)%3].Leaf(Foot,Pose,Length*1.12,EdgeGrowth.FRandRange(.52f,.92f),
+                Length*.28,J==0 || Length>9. ? 2 : 1,true);
         }
     }
     // Clump along the bed, stepping out into the pocket around the tree.
@@ -1112,6 +1124,36 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
     Terracotta->SetScalarParameterValue(TEXT("Stone"),.55f);
     Clay.Commit(Rig,Terracotta,true);
     Earth.Commit(Rig,Bark({.049f,.028f,.013f}),false);
+    // Fallen maple leaves use the same lobed, cupped outline as the lowest
+    // living sprays. Keep the drifts at the windward face of each kerb and
+    // clear of the court, feeding dish, gate, puddles and playable surfaces.
+    {
+        FRandomStream Fall(48371);
+        KitchenGeometry::FBuilder Maker{Rig,Paint,nullptr};
+        for(int Shade=0;Shade<2;++Shade)
+        {
+            FPlant Litter;
+            for(int I=0;I<76;++I)
+            {
+                const double U=Fall.FRand(),V=Fall.FRand();
+                const FVector Foot=I%4==0 ? FVector(303.+U*17.,-349.+V*479.,-13.86) :
+                    I%4==1 ? FVector(356.+U*38.,-375.+V*703.,-12.77) :
+                    I%4==2 ? FVector(-602.+U*509.,969.+V*29.,-10.83) :
+                             FVector(-319.+U*195.,790.+V*139.,-14.74);
+                const double L=Fall.FRandRange(7.f,15.f);
+                Litter.Blade(Foot,{Fall.FRandRange(1.f,5.f),Fall.FRandRange(-80.f,210.f),Fall.FRandRange(-9.f,9.f)},
+                    L,L*Fall.FRandRange(.27f,.4f),L*.049,FPlant::EBlade::Close);
+            }
+            auto* Surface=Bark(Shade ? FLinearColor(.384f,.131f,.022f) : FLinearColor(.223f,.051f,.016f));
+            Surface->SetScalarParameterValue(TEXT("SurfaceSlot"),8.f);
+            auto* Layer=Maker.Skin(Rig->GetRootComponent(),Surface,Litter);
+            Layer->SetLightingChannels(false,false,true);
+            Layer->SetVisibleInRayTracing(false);
+            Layer->SetAffectDistanceFieldLighting(false);
+            Layer->ComponentTags.Add(TEXT("LeafFall48"));
+            Layer->SetVisibility(false);
+        }
+    }
     Wood.Commit(Rig,Bark({.112f,.076f,.052f},true),true);
     Twigs.Commit(Rig,Bark({.089f,.063f,.043f},true),false);
     for (int32 Shade=0;Shade<4;++Shade)

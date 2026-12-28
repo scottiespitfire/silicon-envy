@@ -15,19 +15,51 @@
         (int32(PizzaState==2)<<10) | (int32(LampAtDoor)<<11);
     const bool HasDelivery=Arrivals!=0;
     const bool MailWaiting=(ReadMail & (Sim.AtDestination() ? 8 : 1))==0;
+    const auto Inbox47=Vectra::LateShift47::Inbox(Sim,FirstAir47);
+    // Announce only new information. The first projection after loading a
+    // company silently restores the archive, including any missed broadcast.
+    const unsigned NewCalls47=Inbox47.Mask & ~Phone3D.HeardOffers;
+    if(PhoneAllowed && !HomeArrival && !Phone3D.CallPlaying)
+    {
+        if(Phone3D.InboxReady && NewCalls47)
+        {
+            for(int32 I=0;I<Inbox47.Count;++I)
+            {
+                const int32 Clip=Inbox47.Items[I];
+                if(!(NewCalls47&(1u<<(Clip-91)))) continue;
+                Phone3D.Incoming=Clip;
+                Phone3D.SelectedCall=0;
+                if(!bMuted && !HasDelivery && AirAge47<0.)
+                    Fixture(TEXT("RingCall"),Local,.32f*Vectra::NoticeGain(GetWorld()));
+                if(!bPhoneOpen && WorldNow>=ToastUntil && AirAge47<0.)
+                    ShowToast(FString::Printf(TEXT("%s   /   Q  1  C"),
+                        UTF8_TO_TCHAR(Vectra::LateShift47::Message(Clip).Name)),4.5f);
+                break;
+            }
+        }
+        Phone3D.InboxReady=true;
+        Phone3D.HeardOffers|=Inbox47.Mask;
+    }
+    if(Phone3D.Incoming && !(Inbox47.Mask&(1u<<(Phone3D.Incoming-91)))) Phone3D.Incoming=0;
+    if(!bPhoneOpen || PhoneTab!=1 || !Inbox47.Count) Phone3D.Calls=false;
+    if(!Phone3D.Calls) Phone3D.CallPlaying=0;
+    if(!Phone3D.CallPlaying)
+    {
+        int32 Chosen=0;
+        const int32 Wanted=Phone3D.SelectedCall ? Phone3D.SelectedCall : Phone3D.Incoming;
+        for(int32 I=0;I<Inbox47.Count;++I) if(Inbox47.Items[I]==Wanted) Chosen=I;
+        Phone3D.SelectedCall=Inbox47.Items[Chosen];
+    }
     const bool HasAlert=MailWaiting || HasDelivery;
     const bool EliActive=Sim.Starter() && Sim.JobIndex()==0 && !Sim.BuildSpec().Buyer && !Sim.AtDestination();
-    const int32 NoticeApp=HasDelivery ? 2 : MailWaiting || (EliActive && !EliReply36) ? 1 :
+    const int32 NoticeApp=HasDelivery ? 2 : Phone3D.Incoming || MailWaiting || (EliActive && !EliReply36) ? 1 :
         Ledger36.Rent(WalkTime.Day)+Ledger36.Utilities(WalkTime.Day)>0 ? 9 : 7;
     const bool StarterDone=Sim.JobIndex()>0 || Sim.AtDestination();
-    int32 GoalsDone=0;
-    if (UnpackedCount>=1) ++GoalsDone;
-    if (UnpackedCount>=7) ++GoalsDone;
-    if (bPizzaEverOrdered || PizzaState>0) ++GoalsDone;
-    if (InstrumentSetup.Owned & 1) ++GoalsDone;
-    if (InstrumentSetup.Owned & 2) ++GoalsDone;
-    if (StarterDone) ++GoalsDone;
-
+    const bool Equipped50=Sim.Equipment().Mask!=0;
+    const bool Parts50=Sim.Kit()!=Vectra::EKit::Empty || StarterDone;
+    const bool Leased50=Sim.Team44().Leased!=0;
+    const int32 GoalsDone=int32(Equipped50)+int32(Parts50)+int32(Sim.ApprovedCount()>0)
+        +int32(Sim.ApprovedCount()>=5)+int32(Leased50)+int32(UnpackedCount>=7);
 
     static int32 BuzzFlip=0;
     const bool NewDrop=(Arrivals & ~Phone3D.LastArrivals)!=0;
@@ -37,9 +69,12 @@
         PhoneFeedbackText=TEXT("2   Delivery at the front door");
         PhoneFeedbackUntil=WorldNow+2.2;
     }
-    if (!HomeArrival && HasAlert && (NewDrop || (!bArrivalAlert && !bPhoneOpen)) && !bMuted && PhoneAllowed)
+    // Deliveries already ring the physical bell at 3B. Keep the phone badge
+    // and on-screen delivery update without playing a buzz over the chime.
+    if(!HomeArrival && MailWaiting && !HasDelivery && !Phone3D.Incoming && !bArrivalAlert &&
+       !bPhoneOpen && !bMuted && PhoneAllowed && Vectra::NoticeGain(GetWorld())>0.f)
     {
-        Fixture((BuzzFlip++ & 1) ? TEXT("PhoneBuzz1") : TEXT("PhoneBuzz0"),Local,.28f);
+        Fixture((BuzzFlip++ & 1) ? TEXT("PhoneBuzz1") : TEXT("PhoneBuzz0"),Local,.19f*Vectra::NoticeGain(GetWorld()));
         Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneNotify);
     }
     bArrivalAlert=HasAlert && !HomeArrival;
@@ -47,7 +82,7 @@
 
     const bool WasPhoneOpen=bPhoneOpen;
     if (!PhoneAllowed) bPhoneOpen=false;
-    else if (!bEntry36 && PlayerOwner->WasInputKeyJustPressed(EKeys::Q))
+    else if (!bEntry36 && (QuickAction49==EQuick49::Phone || (Walker->Bindings.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q))))
     {
         bPhoneOpen=!bPhoneOpen;
         if (bPhoneOpen)
@@ -121,6 +156,8 @@
         bool Trigger=HitPhoneKey(EKeys::Enter) && StartTab==PhoneTab;
         int32 PhoneStep=0;
         bool ToggleGuidance=false;
+        bool SwitchCalls47=HitPhoneKey(EKeys::C);
+        bool NoticeCalls47=false;
 
         // Direct mouse-click hit-testing onto the live 3D phone screen (full keyboard parity kept!).
         if (PhoneTab==StartTab && HitPhoneKey(EKeys::LeftMouseButton))
@@ -145,6 +182,7 @@
                     if (PhoneTab==0 && Px.X>=22.f && Px.X<=338.f && Px.Y>=550.f && Px.Y<=620.f)
                     {
                         PhoneHomeCursor=NoticeApp-1;
+                        NoticeCalls47=NoticeApp==1 && Phone3D.Incoming;
                         Trigger=true;
                     }
                 }
@@ -154,6 +192,13 @@
                     {
                         PhoneTab=0;
                         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
+                    }
+                    else if (PhoneTab==1 && Px.X>=18 && Px.X<=342 && Px.Y>=602 && Px.Y<=648 && Inbox47.Count)
+                        SwitchCalls47=true;
+                    else if (PhoneTab==1 && Phone3D.Calls)
+                    {
+                        if(Px.X>=18 && Px.X<=342 && Px.Y>=475 && Px.Y<=537) Trigger=true;
+                        if(Px.X>=18 && Px.X<=342 && Px.Y>=550 && Px.Y<=598) PhoneStep=Px.X<180 ? -1 : 1;
                     }
                     else if (PhoneTab==1 && EliActive && !EliReply36 && Px.X>=18 && Px.X<=342 && Px.Y>=382 && Px.Y<=489)
                     {
@@ -222,6 +267,7 @@
             if (Trigger)
             {
                 PhoneTab=PhoneHomeCursor+1;
+                if(NoticeCalls47) { Phone3D.Calls=true; Phone3D.SelectedCall=Phone3D.Incoming; }
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneOpen);
             }
         }
@@ -329,6 +375,7 @@
         PState.UnpackedCount=0;
         for(int I=0;I<7;++I) PState.UnpackedCount+=int32((MoveInBits>>I)&1u);
         PState.GoalsDone=GoalsDone;
+        PState.Equipped50=Equipped50; PState.Parts50=Parts50; PState.Leased50=Leased50;
         PState.GoalsPage=PhoneGoalsPage;
         PState.FastestFPS=PersonalRecords.FastestFPS;
         PState.BestEfficiency=PersonalRecords.BestEfficiency;
@@ -339,7 +386,7 @@
         const auto Chall=Vectra::ChallengeForJob(Sim.JobIndex());
         if (Chall.bActive)
             PState.ActiveChallenge=FString::Printf(TEXT("%s: %s (+$%d)"),WCHAR_TO_TCHAR(Chall.Title),WCHAR_TO_TCHAR(Chall.GoalText),Chall.BonusUSD);
-        PState.HasAlert=MailWaiting || (EliActive && !EliReply36);
+        PState.HasAlert=Phone3D.Incoming || MailWaiting || (EliActive && !EliReply36);
         PState.HasDelivery=HasDelivery;
         PState.HasPizzaOrdered=bPizzaEverOrdered || PizzaState>0;
         PState.StarterDone=StarterDone;
@@ -349,7 +396,7 @@
             Kit==EKit::Empty ? TEXT("Draft") : TEXT("Committed");
         PState.Subject=FString::Printf(TEXT("%s   /   %d GB   /   $%d base"),Contract40,
             Sim.Capacity(Sim.JobIndex()),Sim.PriceFor(Sim.JobIndex()));
-        PState.NextStep=MovingDay ? FString(TEXT("Use your PC, then 1 for Mail.")) : NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);
+        PState.NextStep=MovingDay ? FString(TEXT("Open Mail on your PC.")) : NextAction+(TaskTail.IsEmpty() ? FString() : FString(TEXT(" "))+TaskTail);
         if (WorldNow<PhoneFeedbackUntil) PState.Feedback=PhoneFeedbackText;
 
         const int32 GearReady=WaitingEquipment.Ready(Sim.ElapsedSeconds());
@@ -392,7 +439,7 @@
     }
 
     // Compact [Q] PHONE chip beside [H] CONTROLS.
-    if (ShowTip && PhoneAllowed && !bWalkHints)
+    if (ShowTip && PhoneAllowed && !bWalkHints && HasAlert && !HomeArrival && Walker->Bindings.Key(EKeys::Q)==EKeys::Q)
     {
         const float PChipW=106.f;
         const float PX=HudW-121.f-HintWidth-10.f-PChipW;
@@ -434,8 +481,8 @@
             TEXT("");
         const FString BotTitle=FString::Printf(TEXT("%s  •  %s%s"),
             Vectra::FCoopBot::CastName(CoopBot.StyleId),Vectra::FCoopBot::ModeName(CoopBot.Mode),RoleTag);
-        const FString BotKeys=TEXT("F8 Hide  •  F9 Mode  •  F7 Look  •  J Wave  •  G Talk");
-        // Measure via StudioFace-aware generous width so "G Talk" never clips at 900p.
+        const FString BotKeys=TEXT("Tab    Companion actions");
+        // Keep both lines readable on smaller screens.
         const float BW=FMath::Max(430.f,FMath::Max(HudTextWidth(BotKeys,13.f),HudTextWidth(BotTitle,14.5f))+64.f);
         const float BH=52.f;
         const float BX=HudW-BW-18.f;

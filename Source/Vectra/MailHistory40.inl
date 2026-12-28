@@ -1,5 +1,5 @@
 // Read-only threads from the approved editions. The mailbox uses 0..3 for
-// live rows and 4+job for this view. Never accept or spend from the archive.
+// regular rows, 4+job for this view and 9..11 for optional radio offers.
 const VectraUI::FStudioUI HistoryUI40(Canvas,Left,Top,Scale);
 const auto HistoryHit40=[&](float X40,float Y40,float Width40,const FString& Label40)
 {
@@ -53,8 +53,17 @@ HistoryUI40.Type(Record40.Score ? Digits(Record40.Score)+TEXT(" pts") : FString(
 HistoryUI40.Body(Money(Total40)+TEXT(" paid at pickup, including ")+Money(Sim.CraftPremium(ThreadJob40))+
     TEXT(" in awards"),790,617,20,Type,0,475);
 HistoryUI40.Type(Money(Sim.DealNet(ThreadJob40))+TEXT(" net"),1458,617,22,Sage,600,1,168);
-HistoryUI40.Body(StabilityMail46(ThreadJob40),552,661,19,Type,0,894);
-HistoryUI40.Body(TEXT("This order earned 2 research points."),552,715,21,Type);
+if(Sim.JulesHit47(ThreadJob40))
+{
+    HistoryUI40.Body(TEXT("Night Drive   /   Day ")+Digits(Vectra::WorldTime(Sim.JulesApprovedAt47()).Day+1)+
+        TEXT(" at 18:00, 20:00 or 22:00   /   Stable + Quiet"),552,661,19,Sage,0,894);
+    HistoryUI40.Body(TEXT("Replay after airplay in Q > Messages > C."),552,715,21,Type,0,515);
+}
+else
+{
+    HistoryUI40.Body(StabilityMail46(ThreadJob40),552,661,19,Type,0,894);
+    HistoryUI40.Body(TEXT("This order earned 2 research points."),552,715,21,Type);
+}
 if(HistoryHit40(1096,688,362,TEXT("P   Open setup photo")) || Pressed(EKeys::P))
 {
     AlbumJob39=ThreadJob40; bAlbum39=true; Cue(Vectra::UiReview);

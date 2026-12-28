@@ -170,7 +170,7 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
     if (!AtTable || !bToolHeld || Kind!=3 || bAlcoholEraser || bReducedMotion) SyringeGripAt40=-1.;
     if (!AtTable)
     {
-        if(PowerPod37) PowerPod37->SetVisibility(false,true);
+        if(PowerPod37 && PowerPod37->IsVisible()) PowerPod37->SetVisibility(false,true);
         for (auto& Tool:BenchPickups)
             if (Tool && Tool->IsVisible()) Tool->SetVisibility(false,true);
         if (AlcoholSwabProp && AlcoholSwabProp->IsVisible()) AlcoholSwabProp->SetVisibility(false,true);

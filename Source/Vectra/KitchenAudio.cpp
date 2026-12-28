@@ -141,12 +141,48 @@ namespace KitchenFoley
             return Frames>0;
         }
 
+        // Fit a whole take to an animation window, including the release.
+        // Read directly from the immutable bank. Never loop a motor stop,
+        // splash or closing click to extend an action.
+        bool Master(const TCHAR* Name,float At,float Length,float Level=1.f,bool Fit=false)
+        {
+            const auto* Data=Vectra::StudioMaster(Name);
+            if (!Data || Data->Num()<96 || PlaybackRate!=RecordingRate) return false;
+            const int32 Start=FMath::RoundToInt(At*PlaybackRate);
+            const int32 End=FMath::Min(Wave.Num(),FMath::RoundToInt((At+Length)*PlaybackRate));
+            const int32 Frames=Fit ? End-Start : FMath::Min(End-Start,Data->Num());
+            if (Start<0 || Frames<2) return false;
+            const float Step=float(Data->Num()-1)/(Frames-1);
+            for (int32 I=0;I<Frames;++I)
+            {
+                const float Position=FMath::Min(I*Step,float(Data->Num()-1));
+                const int32 J=FMath::Min(int32(Position),Data->Num()-2);
+                const float Sample=FMath::Lerp(float((*Data)[J]),float((*Data)[J+1]),Position-J);
+                const float Edge=FMath::Min(1.f,FMath::Min(I/48.f,(Frames-1-I)/480.f));
+                Wave[Start+I]+=Sample*(Level/32768.f)*Edge;
+            }
+            return true;
+        }
+
         bool Fill(Vectra::EKitchenCue Cue)
         {
             using E=Vectra::EKitchenCue;
             const bool Tank=Cue==E::FillTank,Pan=Cue==E::FillPan,Can=Cue==E::FillCan;
             const float Hit=Tank ? .186f : Pan ? .132f : Can ? .134f : .142f;
             const float Length=Pan ? 2.f : Can ? 1.57f : 1.65f;
+            if (Pan || Tank || Can)
+            {
+                static constexpr const TCHAR* Watering[]={TEXT("PourHD2"),TEXT("PourHD3"),TEXT("PourHD4")};
+                static int32 NextWatering=0;
+                const TCHAR* Take=Can ? Watering[NextWatering] : Tank ? TEXT("PourHD1") : TEXT("PourHD0");
+                if (Can) NextWatering=(NextWatering+1)%3;
+                if (Master(Take,Hit,Length,1.f,true))
+                {
+                    // Only the initial tap opening precedes the recorded vessel.
+                    Layer(TEXT("Tap"),.003f,Hit+.035f,.26f);
+                    return SetLevel(Wave,.024f,.225f);
+                }
+            }
             if (Can)
             {
                 static const TCHAR* const Cans[]={TEXT("SteelCan"),TEXT("CanB"),TEXT("CanC")};
@@ -241,7 +277,26 @@ namespace KitchenFoley
                 }
                 RMS=.016f;
                 break;
+            case E::Egg:
+                // The two halves enter the broth at .59 and .73 seconds.
+                // Use just the wet attack, without the packet or the drain.
+                if(!Layer(TEXT("NoodleHD1"),0.f,.117f,.78f,.91f)) return false;
+                Layer(TEXT("NoodleHD1"),.142f,.112f,.57f,1.06f);
+                PotTone(Wave);
+                RMS=.007f;
+                break;
             case E::Noodles:
+            {
+                // Drop starts at 420 ms and reaches the broth about 170 ms
+                // later. This cue fires at 450 ms, just as the bag tips.
+                static bool Alternate=false;
+                const TCHAR* Drop=Alternate ? TEXT("NoodleHD1") : TEXT("NoodleHD0");
+                Alternate=!Alternate;
+                if (Master(Drop,.14f,.64f))
+                {
+                    Layer(TEXT("Bag"),.002f,.15f,.40f,1.12f);
+                    break;
+                }
                 // One displacement of broth, then a short drain off the block.
                 // The pour recording has about 110 ms of quiet lead-in.
                 if (!Layer(TEXT("Pour"),.014f,.42f,.88f,.89f) &&
@@ -253,6 +308,7 @@ namespace KitchenFoley
                 PotTone(Wave);
                 RMS=.018f;
                 break;
+            }
             case E::Eat:
             {
                 if(ServingIndex>=3 && ServingIndex<=5)
@@ -268,11 +324,24 @@ namespace KitchenFoley
                     RMS=.0052f;
                     break;
                 }
+                // Keep the first and last bites tied to the bowl. Alternate
+                // only the middle performance. The chopsticks reach the mouth
+                // about 600 ms after pickup, following a light bowl contact.
+                static bool AlternatePull=false;
+                const bool Last=ServingIndex==2;
+                const TCHAR* Pull=Last ? TEXT("EatHD2") : ServingIndex==1 ?
+                    (AlternatePull ? TEXT("EatHD3") : TEXT("EatHD1")) : TEXT("EatHD0");
+                if (ServingIndex==1) AlternatePull=!AlternatePull;
+                if (Master(Pull,.55f,1.20f))
+                {
+                    Layer(TEXT("Dish"),.004f,.107f,Last ? .25f : .34f,Last ? 1.20f : 1.11f);
+                    RMS=Last ? .010f : .0115f;
+                    break;
+                }
                 // Index the actual serving. A skipped bite, mute or a restored
                 // company must never change which take opens the next bowl.
                 static const TCHAR* const Meals[]={TEXT("Eat2"),TEXT("Eat3")};
                 const int32 Pick=ServingIndex==1 ? 1 : 0;
-                const bool Last=ServingIndex==2;
                 if (!Layer(Meals[Pick],.012f,1.75f,.8f,Last ? 1.052f : 1.f) &&
                     !Layer(Meals[1u-Pick],.012f,1.75f,.8f)) return false;
                 // Keep the full pull. The stick return is a separate event.
@@ -326,9 +395,11 @@ namespace KitchenFoley
             }
             case E::Cupboard: case E::CloseCupboard:
             {
-                // The upper panels slide for 1/2.63 s. The recorded strike
-                // is 89 ms into the take. On closing, land it at the stop.
+                // The upper panels slide for 1/2.63 s. Land the new close
+                // latch at the stop. The original take has 89 ms of lead.
                 const bool Opening=Cue==E::Cupboard;
+                if (Master(Opening ? TEXT("CabinetHD0") : TEXT("CabinetHD1"),Opening ? .015f : .363f,.41f))
+                    return SetLevel(Wave,.014f,.174f);
                 if (!Layer(TEXT("Cupboard"),Opening ? .002f : .284f,.31f,
                            Opening ? .74f : .95f,Opening ? 1.02f : .93f)) return false;
                 Layer(Opening ? TEXT("Slide") : TEXT("SlideClose"),.030f,.32f,.16f,1.13f);
@@ -361,7 +432,31 @@ namespace KitchenFoley
                 Ring(.051f,1027.f,23.f,.051f,.041f);
                 RMS=.010f;
                 break;
-            case E::Grinder: case E::Pour: return false;
+            case E::Grinder:
+            {
+                // Leave the coast clear of the earliest extraction. The
+                // machine still applies the selected burr pitch to the voice.
+                static bool Alternate=false;
+                const TCHAR* Burr=Alternate ? TEXT("GrinderHD1") : TEXT("GrinderHD0");
+                Alternate=!Alternate;
+                if (!Master(Burr,0.f,1.47f,1.f,true)) return false;
+                RMS=.022f;
+                break;
+            }
+            case E::Pour:
+            {
+                // Six pump / stream combinations, with the last drops after
+                // the motor stops. Both share the brew profile's sample clock.
+                static constexpr const TCHAR* Crema[]={TEXT("CremaHD0"),TEXT("CremaHD1"),TEXT("CremaHD2")};
+                static int32 Next=0;
+                const int32 Pair=Next;
+                Next=(Next+1)%6;
+                const float Duration=float(Wave.Num())/RecordingRate;
+                if (!Master(Pair%2 ? TEXT("PumpHD1") : TEXT("PumpHD0"),.004f,.88f*Duration,.66f,true) ||
+                    !Master(Crema[Pair%3],.108f,Duration-.108f,1.f,true)) return false;
+                RMS=.016f;
+                break;
+            }
             }
             return SetLevel(Wave,RMS,.21f);
         }
@@ -529,7 +624,7 @@ namespace KitchenFoley
 
         void Reflection(float Delay,float Gain)
         {
-            const int32 N=FMath::RoundToInt(Rate*Delay);
+            const int32 N=FMath::RoundToInt(PlaybackRate*Delay);
             for (int32 I=Wave.Num()-1;I>=N;--I) Wave[I]+=Gain*Wave[I-N];
         }
 
@@ -668,6 +763,13 @@ UAudioComponent* Vectra::PlayPeelAt(UWorld* World,AActor* Office,const FVector& 
     if (!KitchenFoley::Available(World)) return nullptr;
     const float Gain=FxGain(World);
     if (Gain<=.001f) return nullptr;
+    if(const auto* Master=StudioMaster(TEXT("LabelHD")))
+    {
+        KitchenFoley::FTake Peel(.45f,53021,KitchenFoley::RecordingRate);
+        for(int32 I=0;I<FMath::Min(Peel.Wave.Num(),Master->Num());++I)
+            Peel.Wave[I]=(*Master)[I]/32768.f;
+        return Peel.Play(World,.17f*Gain,Office,LocalPoint,false,Cleanup);
+    }
     KitchenFoley::FTake Paper(.45f,53021);
     Paper.Rustle(.004f,.052f,.21f,.08f,.44f);
     Paper.Rustle(.031f,.24f,.11f,.21f,.79f);
@@ -679,7 +781,7 @@ UAudioComponent* Vectra::PlayPeelAt(UWorld* World,AActor* Office,const FVector& 
     Paper.Rustle(.260f,.035f,.31f,.09f,.57f);
     Paper.Ring(.263f,388.f,241.f,.053f,.085f);
     Paper.Rustle(.31f,.092f,.102f,.06f,.36f);
-    return Paper.Play(World,.39f*Gain,Office,LocalPoint,false,Cleanup);
+    return Paper.Play(World,.30f*Gain,Office,LocalPoint,false,Cleanup);
 }
 
 void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AActor* Office,FVector LocalPoint)
@@ -691,7 +793,7 @@ void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AA
     // Keep the cavity pitch mostly stable as the ball loses energy. Pressure
     // affects the initial slap and the short compression of the rubber skin.
     const int32 Take=FMath::RoundToInt(FMath::Fmod(World->GetTimeSeconds(),7.)*120.);
-    KitchenFoley::FTake Ball(Surface==ECourtSound::Rim?.47f:.29f,3571+Take+int32(Surface)*703);
+    KitchenFoley::FTake Ball(Surface==ECourtSound::Rim?.47f:.29f,3571+Take+int32(Surface)*703,KitchenFoley::RecordingRate);
     const float Offset=Ball.Random.FRandRange(-4.f,4.f);
     // Cache short contacts and mix before playback. A bounce or catch
     // still occupies just one voice, even when two surfaces are audible.
@@ -709,29 +811,22 @@ void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AA
         }
     };
     static const FSurfaceTakes Takes;
-    // Roll off the top octave before reading a 48 kHz take into the 24 kHz
-    // impact. This matters most on wire and net contacts at elevated pitch.
+    // Keep the native 48 kHz net, board and hand detail throughout the impact.
     const auto Texture=[&](const TArray<float>& Data,float Skip,float At,float Length,float Level,float Speed,float Damping=1.f)
     {
         float T=Skip*KitchenFoley::RecordingRate;
-        const int32 First=int32(At*KitchenFoley::Rate);
-        if (T+7.f>=Data.Num() || Speed<=0.f) return;
-        // Fade to the available source length, including when sped up.
-        const int32 Available=int32((Data.Num()-7-T)/(2.f*Speed));
-        const int32 N=FMath::Min(Available,FMath::Min(int32(Length*KitchenFoley::Rate),Ball.Wave.Num()-First));
-        const auto Filter=[&Data](int32 J)
-        {
-            return ((Data[J]+Data[J+6])+6.f*(Data[J+1]+Data[J+5])+
-                    15.f*(Data[J+2]+Data[J+4])+20.f*Data[J+3])*(1.f/64.f);
-        };
+        const int32 First=int32(At*Ball.PlaybackRate);
+        if(T+2.f>=Data.Num() || Speed<=0.f) return;
+        const int32 Available=int32((Data.Num()-2-T)/Speed);
+        const int32 N=FMath::Min(Available,FMath::Min(int32(Length*Ball.PlaybackRate),Ball.Wave.Num()-First));
         float Low=0.f;
-        for (int32 I=0;I<N;++I,T+=2.f*Speed)
+        for(int32 I=0;I<N;++I,T+=Speed)
         {
             const int32 J=int32(T);
-            if (J+7>=Data.Num()) break;
-            const float X=FMath::Lerp(Filter(J),Filter(J+1),T-J);
-            Low+=.073f*(X-Low);
-            const float Edge=FMath::Min(1.f,FMath::Min(I*.01f,(N-1-I)*.004f));
+            if(J+1>=Data.Num()) break;
+            const float X=FMath::Lerp(Data[J],Data[J+1],T-J);
+            Low+=.0372f*(X-Low);
+            const float Edge=FMath::Min(1.f,FMath::Min(I*.005f,(N-1-I)*.002f));
             Ball.Wave[First+I]+=(X-Damping*Low)*Edge*Level;
         }
     };
@@ -739,8 +834,18 @@ void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AA
     if (Surface!=ECourtSound::Net && Surface!=ECourtSound::Throw)
     {
         // The slab sustains the ball's cavity response. A hand damps it quickly.
-        static const TArray<int16> Recording=[](){
+        static const TArray<int16>* const Impacts[]={
+            StudioMaster(TEXT("BounceHD")),StudioMaster(TEXT("BounceHD1")),StudioMaster(TEXT("BounceHD2"))};
+        static uint32 Strike=0;
+        const auto* Master=Impacts[Strike++%3];
+        if(!Master) Master=Impacts[0];
+        static const TArray<int16> Fallback=[](){
             TArray<int16> PCM;
+            if(Impacts[0])
+            {
+                UE_LOG(LogTemp,Display,TEXT("Court recording ready (48000 Hz)"));
+                return PCM;
+            }
             TArray<uint8> Bytes;
             if (FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectContentDir()/TEXT("WorkshopAudio/Court.pcm"))) &&
                 Bytes.Num()==12000)
@@ -752,6 +857,7 @@ void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AA
             else UE_LOG(LogTemp,Warning,TEXT("Court recording missing, using procedural bounce"));
             return PCM;
         }();
+        const auto& Recording=Master ? *Master : Fallback;
         if (Recording.Num())
         {
             HasBody=true;
@@ -763,12 +869,12 @@ void Vectra::PlayCourtImpact(UWorld* World,float Strength,ECourtSound Surface,AA
             float Skin=0.f;
             for (int32 I=0;I<Ball.Wave.Num();++I)
             {
-                const float T=I*Speed;
+                const float T=I*Speed*(Master ? 1.f : .5f);
                 const int32 J=int32(T);
                 if (J+1>=Recording.Num()) break;
                 const float X=FMath::Lerp(float(Recording[J]),float(Recording[J+1]),T-J)/32768.f;
                 Skin+=(.09f+.61f*Power)*(X-Skin);
-                const float Time=float(I)/KitchenFoley::Rate;
+                const float Time=float(I)/Ball.PlaybackRate;
                 Ball.Wave[I]=Skin*Weight*(1.f-FMath::SmoothStep(.024f,Release,Time));
             }
             if (Ground)
@@ -954,7 +1060,7 @@ UAudioComponent* Vectra::PlayFridgeCue(UWorld* World,EFridgeCue Cue,AActor* Room
     return S.Play(World,Gain,Room,Point);
 }
 
-UAudioComponent* Vectra::PlayKitchenCue(UWorld* World,EKitchenCue Cue,float Gain,AActor* Room,int32 Cabinet,FTimerHandle* Cleanup)
+UAudioComponent* Vectra::PlayKitchenCue(UWorld* World,EKitchenCue Cue,float Gain,AActor* Room,int32 Cabinet,FTimerHandle* Cleanup,bool OnTray)
 {
     if (!KitchenFoley::Available(World) || Gain<=.01f) return nullptr;
     Gain*=FxGain(World);
@@ -968,11 +1074,12 @@ UAudioComponent* Vectra::PlayKitchenCue(UWorld* World,EKitchenCue Cue,float Gain
     const float Duration=Cue==E::FillPan ? 2.29f : Cue==E::FillCup || Cue==E::FillTank ? 1.94f :
         Cue==E::Pour ? 1.60f*Flow : Cue==E::Grinder || Cue==E::Boil ? 1.85f :
         Cue==E::Eat ? 1.77f : Cue==E::SetDown || Cue==E::StickDown ? .18f :
-        Cue==E::FillCan ? 1.86f : Cue==E::CanDown ? .23f : .79f;
+        Cue==E::FillCan ? 1.86f : Cue==E::CanDown ? .23f : Cue==E::Egg ? .28f : .79f;
     FVector Source(5.,169.,101.);
-    if (Cue==E::FillCup || Cue==E::FillPan || Cue==E::FillTank || Cue==E::FillCan) Source={-38.,189.,95.};
+    if (OnTray) Source=FKitchen::Tray();
+    else if (Cue==E::FillCup || Cue==E::FillPan || Cue==E::FillTank || Cue==E::FillCan) Source={-38.,189.,95.};
     else if (Cue==E::CanDown) Source=FKitchen::CanHome();
-    else if (Cue==E::PanDown || Cue==E::Noodles || Cue==E::Boil) Source={-90.,186.,101.};
+    else if (Cue==E::PanDown || Cue==E::Noodles || Cue==E::Boil || Cue==E::Egg) Source={-90.,186.,101.};
     else if (Cue==E::StickDown) Source={-76.,170.,94.84};
     else if (Cue==E::Cupboard || Cue==E::CloseCupboard) Source={Cabinet ? -92. : -2.,180.,168.};
     else if (Cue==E::Grinder || Cue==E::Beans) Source={5.,184.6,126.9};
@@ -981,9 +1088,8 @@ UAudioComponent* Vectra::PlayKitchenCue(UWorld* World,EKitchenCue Cue,float Gain
 
     const int32 Variant=int32(FMath::Fmod(World->GetTimeSeconds(),1.)*7.);
     const int32 Seed=8109+int32(Cue)*511+Variant*31;
-    // Use the 0.18 loaded burr, coast, pump and last two drops together.
-    // Keep the 0.19 hopper and first sip as separate performances.
-    if (Cue!=E::Grinder && Cue!=E::Pour)
+    // A missing coffee stem falls back to the full old pair rather than
+    // playing a partial mix under the original machine.
     {
         KitchenFoley::FTake Recorded(Duration,Seed,KitchenFoley::RecordingRate);
         // The existing selector is the cabinet side for doors and the
@@ -1060,6 +1166,10 @@ UAudioComponent* Vectra::PlayKitchenCue(UWorld* World,EKitchenCue Cue,float Gain
             S.Ring(T,Pitch,-.39f*Pitch,.049f,.024f+.013f*T);
             S.Rustle(T,.024f,.052f+.026f*T,.069f,.44f);
         }
+        break;
+    case E::Egg:
+        S.Water(.018f,.081f,.30f,false);
+        S.Water(.158f,.072f,.22f,false);
         break;
     case E::Noodles:
         S.Foil(.002f,.109f,.68f);

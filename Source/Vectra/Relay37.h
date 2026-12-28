@@ -113,6 +113,60 @@ namespace Vectra
         {
             return A.Id && B.Id && A.Job==B.Job && A.Spec==B.Spec && SameDesign40(A.Product,B.Product) && A.SQ==B.SQ;
         }
+        // Project the exact integer written by RecordTurn41 on lift. A retune
+        // does not replace the recorded test until the next complete pass.
+        int PreviewTurn50(const FCompanySimulation& S) const
+        {
+            const int Stored=S.TurnFPS41(S.JobIndex());
+            if(Stored || S.Dispatch()!=EDispatch::Bench || S.IsRunning() || !S.MeetsSpec() ||
+               S.GetOrder().Lab.Selection()!=S.Tier() || !Latest.Id || !Latest.Passed || Latest.FaultTick>=0 ||
+               Latest.Job!=S.JobIndex() || Latest.Spec!=S.BoardAt(S.Tier()) ||
+               !SameDesign40(Latest.Product,S.BuildSpec()) || Latest.Score!=S.GetOrder().Lab.LastScore() ||
+               !(Latest.Hairpin>=1.f && Latest.Hairpin<=10000.f)) return Stored;
+            return int(Latest.Hairpin);
+        }
+        // Earlier saves kept electrically stable runs even when the assembly
+        // failed certification. Keep the trace readable without endorsing it.
+        bool BestCertified50() const
+        {
+            return Best40.Id && Best40.Passed && (BestMarks40&Craft::Stable) &&
+                Craft::Value(BestMarks40)==Best40.Premium;
+        }
+        // Forecast only the turn at stock clocks on nominal silicon. The
+        // actual grade, workmanship and full Relay test still decide the sale.
+        struct FJaeDraft50 { int BaseNet; float TurnLow; };
+        static FJaeDraft50 JaeDraft50(const FCompanySimulation& S,bool Expanded)
+        {
+            auto Spec=S.JobBoard(S.JobIndex());
+            FBenchTuningConfig Config;
+            Config.Product=S.BuildSpec();
+            const int More=int(Expanded)-Config.Product.Extra;
+            Config.Product.Extra=int(Expanded);
+            Spec.MemoryGB+=2*Spec.PackageGB*int(Expanded);
+            Spec.CostUSD=S.PartsCost()+More*2*S.Catalog(MemoryItem).Price;
+            const int Quote=S.PriceFor(S.JobIndex())+More*12;
+            float Low=10000.f;
+            for(int Tick=HairpinFirstTick;Tick<=HairpinLastTick;++Tick)
+            {
+                const auto Frame=ReadBenchmarkTuned(Spec,float(Tick)/BenchRunTicks,FGpuTuning::Stock(),1.f,
+                    Config,FAssemblyDefects::Clean());
+                if(Frame.Reading.FPS<Low) Low=Frame.Reading.FPS;
+            }
+            return {Quote-Spec.CostUSD,Low};
+        }
+        static const char* Remedy50(const FAssemblyDefects& D,int Marks,EQuality40 State)
+        {
+            if(State==Unknown40) return "Run Relay again for a complete reading.";
+            if(D.bBoardScorch || D.bColdSolderJoint || D.ColdMask) return "Lift the cooler. Reheat marked joints to 215-235 C.";
+            if(!D.bCoolerFilmRemoved) return "Lift the heatsink and peel off the blue film.";
+            if(D.MissingVramPads) return "Lift the cooler and place a pad on every memory chip.";
+            if(D.MisalignedVramPads) return "Lift the cooler and recenter overhanging pads.";
+            if(!D.bThermalPasteApplied || D.ThermalPasteCoverage<.80f) return "Clean the die. Spread fresh paste across at least 90%.";
+            if(State==Throttled40) return "Try stock clocks and more fan cooling, then retest.";
+            if(State==Unstable40) return "Restore stock clocks and voltage, then retest.";
+            if(!(Marks&Craft::Prep)) return "Earn an assembly mark, e.g. 95% on each pad. Retest.";
+            return "Run Relay again to check the assembled card.";
+        }
         // Only these recent run IDs carry an award breakdown. Migrated runs
         // may have a total without any marks. Never infer an item from a total.
         Craft::FAwardChange40 AwardChange40(const FRun37& Reference) const
@@ -130,7 +184,8 @@ namespace Vectra
             Previous=Latest; PriorState40=LastState40; PriorMarks40=Marks40;
             Latest=R; LastState40=Quality; Marks40=R.Passed ? Marks : 0;
             if(!SameCard40(Best40,R)) { Best40={}; BestMarks40=0; }
-            if(R.Passed && Quality==Stable40 && (!Best40.Id || R.Net>Best40.Net ||
+            if(R.Passed && Quality==Stable40 && (Marks40&Craft::Stable) && Craft::Value(Marks40)==R.Premium &&
+               (!BestCertified50() || R.Net>Best40.Net ||
                (R.Net==Best40.Net && R.Score>Best40.Score)))
             {
                 Best40=R;

@@ -200,7 +200,7 @@ def check_extras(folder, archive=False):
                 marker = f"VECTRA_ARRIVAL_PASS workFirst={index}"
                 require(f"VECTRA_FOUNDER_ROUTE_PASS quick={index}" in log, "missing founder route")
             if check == "saves":
-                profile = Path(single(log, r'^LogInit: Command Line: .*?-UserDir="([^"]+)"', "save profile"))
+                profile = Acceptance.launch_path(single(log, r"^LogInit: Command Line: (.+)$", "save launch"), "UserDir")
                 require(profile.parent == ROOT / "Saved/SaveTests" and profile.name.startswith("Run-"),
                         "unrecognized save profile")
                 saves.add(profile)
@@ -236,6 +236,7 @@ def run(folder):
         launch(label, "craft", "--resume-stage", name, "--stage-run", source, "--res", size)
     launch("power11", "craft", "--uhd")
     launch("perf2", "monitorprofile", "--uhd")
+    launch("live", "glassprofile", "--uhd")
     for mode in ("arrival", "saves", "audio"):
         launch("check-" + mode, mode)
 
@@ -246,7 +247,10 @@ def main():
     action.add_argument("folder", nargs="?", type=Path)
     action.add_argument("--run", action="store_true", help="Use an already built, frozen workspace")
     parser.add_argument("--strict-fps", action="store_true")
+    parser.add_argument("--legacy-projection", action="store_true", help="inspect pre-0.21.47 archives without a live widget result")
     args = parser.parse_args()
+    if args.run and args.legacy_projection:
+        parser.error("new runs require the live Relay screen")
     try:
         if args.run:
             folder = Path(tempfile.mkdtemp(prefix="Workflow-", dir=ROOT / "Saved")).resolve()
@@ -255,7 +259,11 @@ def main():
         else:
             folder = args.folder.resolve()
         require(folder.parent == (ROOT / "Saved").resolve(), "expected local Saved/<batch>")
-        result = Acceptance.main([str(folder)] + (["--strict-fps"] if args.strict_fps else []))
+        if args.legacy_projection:
+            require(not (folder / "live.txt").exists(), "cannot skip an existing live screen result")
+            print("Legacy reference only | live widget performance unverified")
+        live = [] if args.legacy_projection else ["--live", "live.txt"]
+        result = Acceptance.main([str(folder), *live] + (["--strict-fps"] if args.strict_fps else []))
         if result == 2:
             return result
         replays(folder)

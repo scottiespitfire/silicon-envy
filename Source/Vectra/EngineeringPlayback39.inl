@@ -71,10 +71,12 @@ if(Stage38==TEXT("fault") || Stage38==TEXT("offers") || Stage38==TEXT("approval"
             }
             const FString Path46=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("SaveGamesQA/Company2.sav"));
             TArray<uint8> Original46;
-            if(!FFileHelper::LoadFileToArray(Original46,*Path46) || Original46.Num()<16 ||
-               Original46[4]!=45 || Original46[Original46.Num()-5]!=2) return false;
+            constexpr int LedgerBytes=Vectra::FLiving48::Bytes+Vectra::FLiving48::ExtraBytes;
+            if(!FFileHelper::LoadFileToArray(Original46,*Path46) || Original46.Num()<16+LedgerBytes ||
+               Original46[4]!=FCompanySave::FileVersion || Original46[Original46.Num()-5-LedgerBytes]!=2) return false;
             auto Old46=Original46;
-            Old46.SetNum(Old46.Num()-1);
+            // v44 predates both the neighborhood ledger and the print options.
+            Old46.SetNum(Old46.Num()-1-LedgerBytes);
             Old46[4]=44;
             const uint32 Checksum46=FCrc::MemCrc32(Old46.GetData(),Old46.Num()-4);
             for(int N46=0;N46<4;++N46) Old46[Old46.Num()-4+N46]=uint8(Checksum46>>(8*N46));
@@ -180,7 +182,24 @@ if(Stage38==TEXT("fault") || Stage38==TEXT("offers") || Stage38==TEXT("approval"
                 Disk44.State.Team44==Sim.Team44() && Disk44.State.Cash==965;
         });
         Shot(27.53f,TEXT("Lease44.png"));
-        Key(28.05f,EKeys::V);
+        // Stage the QA pawn on the patio, then walk the whole route using
+        // actual bound movement inputs. No positioning between gate and jig.
+        At(28.05f,[this](){SetView(EView::Walk); Court.SetGate(true);});
+        Look(28.23f,175.,617.,0.f,-5.f);
+        Shot(28.8f,TEXT("Patio50.png"));
+        Key(28.98f,EKeys::W,3.53f);
+        Check39(32.78f,TEXT("court_approach"),[this](){
+            const auto P=Walker->GetActorLocation()-Office->GetActorLocation();
+            return P.X>860. && P.X<940. && P.Y>595. && P.Y<640. && !bAtGarage44;
+        });
+        // The new bay is beyond both apartments. Walk at 205 cm/s.
+        Shot(32.82f,TEXT("Court50.png"));
+        Key(32.92f,EKeys::A,5.06f);
+        Shot(35.98f,TEXT("Street50.png"));
+        ReadbackDelay+=2.82f;
+        Shot(35.48f,TEXT("Approach49.png"));
+        Key(35.84f,EKeys::W,3.f);
+        ReadbackDelay+=10.42f;
         Check39(29.f,TEXT("garage"),[this](){
             return bAtGarage44 && Walker->bGarage44 && View==EView::Walk && PlayerOwner->GetViewTarget()==Walker.Get() && GarageSpace44;
         });
@@ -192,7 +211,7 @@ if(Stage38==TEXT("fault") || Stage38==TEXT("offers") || Stage38==TEXT("approval"
         });
         At(31.33f,[this](){
             Walker->SetActorLocation(AWorkshopPawn::GarageOrigin44()+FVector(145,-165,84));
-            Walker->SetLook(-90.f,-13.f);
+            Walker->SetLook(-90.f,-38.f);
         });
         Shot(32.24f,TEXT("Team44.png"));
         Key(32.66f,EKeys::E);
@@ -202,10 +221,12 @@ if(Stage38==TEXT("fault") || Stage38==TEXT("offers") || Stage38==TEXT("approval"
             Walker->SetActorLocation(AWorkshopPawn::GarageOrigin44()+FVector(-365,0,84));
             Walker->SetLook(180.f,0.f);
         });
-        Key(35.36f,EKeys::E);
+        Key(35.36f,EKeys::W,2.72f);
+        ReadbackDelay+=2.34f;
         Check39(36.23f,TEXT("home"),[this,&Sim](){
-            return !bAtGarage44 && !Walker->bGarage44 && !GarageSpace44 && View==EView::Walk &&
-                Sim.Cash()==965 && Sim.InGarage43() && Sim.Team44().Hired && FVector::Dist2D(Walker->GetActorLocation(),HomeAnchor44)<2.;
+            const auto P=Walker->GetActorLocation()-Office->GetActorLocation();
+            return !bAtGarage44 && !Walker->bGarage44 && GarageSpace44 && View==EView::Walk &&
+                Sim.Cash()==965 && Sim.InGarage43() && Sim.Team44().Hired && P.X<1010. && P.X>890.;
         });
         // Visit the production bench and take one one-card order through Sam.
         // Only isolated temporary slot two is writable.

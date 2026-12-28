@@ -84,6 +84,11 @@ void FWorkshopBindings::Defaults()
 const FKey& FWorkshopBindings::Key(const FKey& Default) const
 {
     for (int32 I=0;I<BenchStart;++I) if (BindingRow(I).Initial==Default) return Values[I];
+    // Preserve user-bound movement and actions. Insert, Delete and Backslash are
+    // outside the assignable list and never trigger UE view-mode commands.
+    if(Default==EKeys::N || Default==EKeys::Q || Default==EKeys::V)
+        for(int32 I=0;I<BenchStart;++I)
+            if(Values[I]==Default) return Default==EKeys::N ? EKeys::Insert : Default==EKeys::Q ? EKeys::Delete : EKeys::Backslash;
     return Default;
 }
 const FKey& FWorkshopBindings::Bench(const FKey& Default) const
@@ -174,11 +179,11 @@ void FWorkshopBindings::Capture(APlayerController* Player)
         Values[Selected]=Candidate;
         bCapture=false;
         Save();
-        const bool SharedHint=(Selected<7) && (Candidate==EKeys::Q || Candidate==EKeys::G || Candidate==EKeys::J ||
+        const bool SharedHint=(Selected<7) && (
             Candidate==EKeys::One || Candidate==EKeys::Two || Candidate==EKeys::Three ||
             Candidate==EKeys::Four || Candidate==EKeys::Five || Candidate==EKeys::Six);
         Notice=SharedHint
-            ? FString(Action(Selected))+TEXT("   /   ")+Display(Selected)+TEXT("   /   Also used by Phone / Co-op / TV")
+            ? FString(Action(Selected))+TEXT("   /   ")+Display(Selected)+TEXT("   /   Also used by TV")
             : FString(Action(Selected))+TEXT("   /   ")+Display(Selected)+TEXT("   /   Saved for all companies");
         return;
     }

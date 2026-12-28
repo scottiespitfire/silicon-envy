@@ -98,6 +98,9 @@ AVectraLab::AVectraLab()
 void AVectraLab::BeginPlay()
 {
     Super::BeginPlay();
+    // Warm the immutable audio pages once, before the first playable frame.
+    // Otherwise the first patio interaction synchronously loads every clip.
+    Vectra::StudioMaster(TEXT("PatioOpen0"));
     Mode = GetWorld()->GetAuthGameMode<AVectraGameMode>();
     if (Mode && PlayerOwner && BoxMesh && RoundMesh && Surface)
     {
@@ -281,7 +284,8 @@ void AVectraLab::BeginPlay()
             FPlatformMisc::RequestExit(false);
         });
     }
-    if (FParse::Param(FCommandLine::Get(), TEXT("VectraAudio"))) TestWorkshopMix();
+    if (FParse::Param(FCommandLine::Get(), TEXT("VectraAudio")) ||
+        FParse::Param(FCommandLine::Get(), TEXT("VectraListen49"))) TestWorkshopMix();
     if (FParse::Param(FCommandLine::Get(), TEXT("VectraSmoke")))
     {
         if (Walker && Office && ViewCamera && Surface && Pivot)
@@ -1368,20 +1372,25 @@ void AVectraLab::TickLiveBenchmarkSafety()
 void AVectraLab::UpdateFans()
 {
     float TargetRPM = 0.f, AudioUsage=0.f;
+    Vectra::EBenchCue47 Cue47{};
     const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
     if (!bTitle && Mode)
     {
         const auto& Sim = Mode->Simulation;
         if (Sim.IsRunning())
         {
-            const auto FanSample = Runs37.Active.Id ? Runs37.Active.Sample(Sim.Progress()).Reading : Vectra::ReadBenchmarkTuned(
-                Sim.GetOrder().Lab.Board(), Sim.Progress(), LastTestedTuning, CurrentSiliconQuality(), GetBenchTuningConfig(), CurrentAssemblyDefects()).Reading;
-            TargetRPM=FanSample.FanRPM; AudioUsage=FanSample.Usage;
+            const auto Defects=Runs37.Active.Id ? Runs37.Active.Defects : CurrentAssemblyDefects();
+            const auto FanSample = Runs37.Active.Id ? Runs37.Active.Sample(Sim.Progress()) : Vectra::ReadBenchmarkTuned(
+                Sim.GetOrder().Lab.Board(), Sim.Progress(), LastTestedTuning, CurrentSiliconQuality(), GetBenchTuningConfig(), Defects);
+            TargetRPM=FanSample.Reading.FanRPM;
+            AudioUsage=FanSample.Reading.Usage;
+            Cue47=Vectra::BenchCue47(FanSample,Defects,Runs37.Active.Id ? Runs37.Active.Tune : LastTestedTuning);
         }
         else if (View==EView::Test && RelayPanel39.Running)
         {
             TargetRPM=RelayPanel39.FanRPM;
             AudioUsage=RelayPanel39.Load;
+            Cue47=Vectra::BenchCue47(RelayPanel39.Data.Last,CurrentAssemblyDefects(),ActiveTuning);
         }
         else if (Sim.HasResult() && Sim.Assembled() && bRigConnected && BenchFailState == Vectra::EBenchFailReason::None)
         {
@@ -1421,7 +1430,7 @@ void AVectraLab::UpdateFans()
                 FRotator(0., Base.Z, 0.).RotateVector(Home.ToolDelta(Home.Seats, Vectra::EquipMat));
         }
         Vectra::UpdateBenchFan(GetWorld(), Voice, Source,
-            bMuted || bSettings ? 0.f : AudioRPM,AudioUsage);
+            bMuted || bSettings ? 0.f : AudioRPM,AudioUsage,Mode ? Mode->Simulation.BuildSpec().Cooler : 0,Cue47);
         BenchVoice = Voice;
     }
 }

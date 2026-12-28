@@ -21,7 +21,7 @@ namespace VectraShipping
     // point, with the smaller return mailer resting on the floor.
     const FVector Desk(9.,53.,80.);
     const FVector Printer(-20.,53.,83.);
-    const FTransform Door(FRotator(0.,90.,0.),FVector(-220.,-190.,5.11));
+    const FTransform Door(FRotator(0.,90.,0.),FVector(-220.,-274.,6.22));
     const FName MakerSlip(TEXT("MailerMaker"));
     const FName ModelSlip(TEXT("MailerModel"));
 
@@ -497,7 +497,7 @@ FTransform Vectra::PrintedLabelPose(float PrintProgress)
 
 void Vectra::UpdateShipping(const FShippingProps& Props, EDispatch Dispatch, AActor* ReferenceRig,
                             UCameraComponent* Camera, bool bWalking, float PrintProgress,const FTransform& DeskPose,
-                            FVector PrinterSpot,bool HasMailer)
+                            FVector PrinterSpot,bool HasMailer,bool InTransit)
 {
     using namespace VectraShipping;
     AActor* Office=Props.Office.Get();
@@ -521,10 +521,11 @@ void Vectra::UpdateShipping(const FShippingProps& Props, EDispatch Dispatch, AAc
     Place(Office,Props.Label.Get(),PaperInHand ? Camera : nullptr,
           PrintedLabelPose(Dispatch==EDispatch::Printed ? PrintProgress : 1.f)*Device,
           FTransform(FRotator(47.,-8.,-5.),FVector(29.,7.,-8.)),{5.65,4.4,.1},DeskPose);
-    Place(Office,Props.Parcel.Get(),BoxInHand ? Camera : nullptr,Sealed ? Drop : Door*Room,
-          FTransform(FRotator(8.,-2.,-2.),FVector(38.5,1.,-16.9)),{11.2,19.55,5.1},DeskPose);
+    if(!InTransit)
+        Place(Office,Props.Parcel.Get(),BoxInHand ? Camera : nullptr,Sealed ? Drop : Door*Room,
+              FTransform(FRotator(8.,-2.,-2.),FVector(38.5,1.,-16.9)),{11.2,19.55,5.1},DeskPose);
     Show(Props.Carton.Get(),(HasMailer && Dispatch==EDispatch::Bench) || CardInHand || CardInBox);
     Show(Props.Label.Get(),Dispatch==EDispatch::Printed || (PaperInHand && bWalking && Camera));
     Show(ReferenceRig,CardInBox || (CardInHand && bWalking && Camera));
-    Show(Props.Parcel.Get(),Sealed || AtDoor || (BoxInHand && bWalking && Camera));
+    if(!InTransit) Show(Props.Parcel.Get(),Sealed || AtDoor || (BoxInHand && bWalking && Camera));
 }

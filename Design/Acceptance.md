@@ -2,6 +2,14 @@
 
 Run from the active project root in PowerShell. Check [the queue](StudioQueue.md) for scope and freeze the build before capturing evidence. No simultaneous editor, graphics benchmark or local GPU inference.
 
+## Apartment and neighborhood 0.21.48
+
+Use the current editor module and one isolated Unreal process at a time. Run `python -I -B Tests/Neighborhood48.py --low` for the Performance preset or omit `--low` for Quality. This route uses an unsaved retail fixture and a disposable directory under Saved/Block48QA. Review the images as well as the result marker. The customer photo must show the same card in Edition48 and Review48. A black rectangle fails even if the material exists.
+
+During a fresh playtest, stand in 3B and press N. Accept a neighbor's card, approach the front door and look down at the teal sleeve. Use E there or reopen N at the door. At the installed bench use N to check the card, select the repair indicated by the failed reading and retest. Return it at the door. Verify one $42 payment in the side balance and unchanged company cash. Try storage and reinstallation, then reload. Check a real customer approval in Collection and enter the Showcase twice on the same day. Only the first entry can count.
+
+The approval replay below also tests talking to Sam with R during assembly, using Y at the leased apartment's front door and returning through the garage exit. The household route with `life --bowl` covers the interrupted meal. Inspect Tank, BeanPour, Noodles, SofaEspresso and SofaBite for a connected grip. In `walk`, compare the label at staging and collection. Check the court and gate at walking speed with `outdoor --rain --uhd --preset quality --material-review`. A silent capture cannot establish perceived sound direction or loudness.
+
 ## Select one short loop while editing
 
 After a C++ edit run `python -I -B Tools/Vectra.py build --workspace`. Run a matching model check or reproduce directly in a disposable profile. Choose a compatible recording from the same gameplay revision. Regenerate the recording after save, accounting, order or fixture changes.
@@ -72,6 +80,10 @@ python -I -B Tools/Workflow.py --run --strict-fps
 
 The final command runs the offscreen suite serially on a current editor module. It prints a new local folder under Saved. To check existing evidence without relaunching, use `python -I -B Tools/Workflow.py Saved/Workflow38 --strict-fps` with the desired batch folder. Keep the referenced Run directories and that folder together. If verification fails, retain the evidence, correct the cause and rerun the affected checks. Never reuse partial captures as proof.
 
-The suite requires two native Quality routes with 57 ordered checks each, a sealed 18-stage recording, 23 distinct replays, two TIM traces and motion sequences, two initial paths, save/reload, audio and a recomputed 4K monitor profile. Missing or inconsistent evidence exits 2. A missed 100 FPS average exits 1 with strict mode. Without strict mode it is reported separately. A motion review flag requires inspection. Successful automation leaves human approval pending. Check the real desktop shortcut, contact and sound by hand before declaring those reviewed.
+The suite requires two native Quality routes with 57 ordered checks each, a sealed 18-stage recording, 23 distinct replays, two TIM traces and motion sequences, two initial paths, save/reload, audio and two recomputed native 4K monitor profiles. Missing or inconsistent evidence exits 2. A missed 100 FPS average exits 1 with strict mode. Without strict mode it is reported separately. A motion review flag requires inspection. Successful automation leaves human approval pending. Check the real desktop shortcut, contact and sound by hand before declaring those reviewed.
+
+From 0.21.47, both the matching projected reference (perf2.txt) and the in-world Relay screen (live.txt) must qualify. The live route verifies the 960×540 widget on the physical monitor in the 3840×2160 viewport. Use --legacy-projection only to inspect older archives without the live route. A projected result alone cannot qualify a new build.
+
+For performance work, record the same native Quality route before and after, using an uncapped, unmodified launch. Keep the CSV and Unreal log for each sample. Report the spread across runs, the 1% lows and slow frames alongside the strict result. Compare matching views and the walking route for lighting instability or missing objects. Diagnostic GPU statistics, custom console commands, a changed shadow safety path and fixed-rate runs cannot qualify the monitor test. Report render scaling separately. Keep the complete tracked Content directory with local source checkpoints, including LFS objects. Exclude private audio banks. WindowsRelease checks the stage manifest for the apartment material and both texture atlases, the live screen material, fonts and logo. Treat a game load warning for any of these as a failed comparison.
 
 Expected game states are explicit in Tools/Acceptance.py. Review intended economy or progression changes against the design before updating those expectations. Keep new functional checks and a case that should fail. Run additional affected routes for changed features, including accessibility, graphics, alternate settings or spatial sound as applicable.

@@ -25,11 +25,17 @@ const float P=!Trace ? 0.f : Live ? Sim.Progress() : Run.FaultTick>=0 ?
 const bool Boot=Trace && Live && P*Duration<1.12f;
 const bool Pinned=Trace && Baseline.Id==Run.Id;
 const bool CompareTrace=Trace && Baseline.Id>0 && !Pinned && Baseline.FaultTick<0;
-const bool Hairpin=Sim.JobIndex()==1;
+const bool Jae50=Sim.BuildSpec().Buyer==1 && ActiveDesign==Sim.Tier();
+const bool Hairpin=Sim.JobIndex()==1 && Spec.MemoryGB==8;
+const FString JaeGoal50=Jae50 ? FString::Printf(TEXT("Jae   /   Certified + %d FPS minimum through the turn"),Sim.TurnGoal41(Sim.JobIndex())) : FString();
+const bool Jules47=Sim.BuildSpec().Buyer==Vectra::FEdition::Jules47 && ActiveDesign==Sim.Tier();
+const int QuietRPM47=Jules47 ? Sim.JulesLimit47(Sim.JobIndex()) : 0;
+const FString QuietGoal47=Jules47 ?
+    FString::Printf(TEXT("Jules   /   Stable + Quiet   /   Finish below %d RPM"),QuietRPM47) : FString();
 const bool CanRun=!Live && ReadyRig37();
 const bool Throttle40=Complete && Runs37.LastState40==Vectra::FRunBook37::Throttled40;
 const auto& Best40=Runs37.Best40;
-const bool Same40=Best40.Id && Best40.Job==Sim.JobIndex() && Best40.Spec==Spec && Vectra::FRunBook37::SameDesign40(Best40.Product,TuneCfg.Product) && Best40.SQ==SQ;
+const bool Same40=Runs37.BestCertified50() && Best40.Job==Sim.JobIndex() && Best40.Spec==Spec && Vectra::FRunBook37::SameDesign40(Best40.Product,TuneCfg.Product) && Best40.SQ==SQ;
 const bool Better40=Same40 && Complete && Run.Passed && Best40.Net>Run.Net;
 const bool AdjustHot40=Over(462,50,470,57);
 const auto* Recall40=Same40 ? &Best40 : Sim.JobIndex()>0 ? &Runs37.Shipped[Sim.JobIndex()-1] : nullptr;
@@ -127,7 +133,7 @@ if(Offer40)
 {
     Round(462,51,470,55,6,AdjustHot40 ? Swatch(0x28323C) : GlassWell);
     const auto& Profile40=*Recall40;
-    Text(Same40 ? FString::Printf(TEXT("V   Restore best stable   /   #%d   $%d net"),Profile40.Id,Profile40.Net) :
+    Text(Same40 ? FString::Printf(TEXT("V   Best certified tuning   /   #%d   $%d net"),Profile40.Id,Profile40.Net) :
         TEXT("V   Try the previous card's tuning"),477,58,17,AdjustHot40 ? HoverLime : Signal,0,true,442);
     Text(FString::Printf(TEXT("Core %+d   /   Memory %+d MHz   /   %d%% power   /   Retest"),
         Profile40.Tune.ClockOffsetMHz(),Profile40.Tune.MemClockOffsetMHz(),Profile40.Tune.PowerLimitPct),
@@ -205,6 +211,11 @@ const bool InspectTrace=Trace && !Live && Over(X,Y,W,H);
 const float At=InspectTrace ? FMath::Clamp((MX-X)/W,0.f,P) : P;
 const auto TunedAt=Trace ? Run.Sample(At) : Vectra::FTunedBenchResult{};
 const auto Reading=TunedAt.Reading;
+// The cursor follows the tested setup, even if the sliders have since moved.
+// Scrubbing describes the sound without powering up the live audio voice.
+const auto DeviceCue47=Vectra::BenchCue47(TunedAt,Run.Defects,Run.Tune);
+const auto Caption47=Vectra::BenchCaption47(DeviceCue47,TunedAt,Run.Defects,Run.Tune);
+const bool HasCue47=DeviceCue47!=Vectra::EBenchCue47::None;
 const auto& Plot=Channels[PlotIndex];
 constexpr int32 Samples=Vectra::BenchRunTicks;
 const int32 Last=FMath::Clamp(FMath::CeilToInt(P*Samples),0,Samples);
@@ -303,7 +314,7 @@ if (CompareTrace)
         Line(X+W*I/Samples,ScreenY(PinValues[I]),X+W*FMath::Min(P,float(J)/Samples),ScreenY(PinValues[J]),ReadoutWhite,1.6f);
     }
 }
-if(Hairpin && Trace)
+if((Hairpin || Jae50) && Trace)
 {
     const float A=X+W*Vectra::HairpinFirstTick/Samples, B=X+W*Vectra::HairpinLastTick/Samples;
     Box(A,Y,B-A,H,ReadoutWhite.CopyWithNewOpacity(.055f));
@@ -360,6 +371,8 @@ for (int32 TIdx=0; TIdx<4; ++TIdx)
     MicroLabel(Ch.ShortLabel,TX+18.f,TY+16.f,Active ? Signal : GlassMicro,0.f,12.f);
     HeroNum(Trace ? Value(Reading.*Ch.Field,ChIdx) : Dash,TX+18.f,TY+42.f,36.f,ValCol);
     MicroLabel(Ch.Unit,TX+18.f,TY+92.f,GlassMicro,0.f,11.5f);
+    if(HasCue47 && ChIdx==(DeviceCue47==Vectra::EBenchCue47::Buzz ? 4 : 5))
+        Text(ANSI_TO_TCHAR(Caption47.Sound),TX+72.f,TY+88.f,17,WarnAmber,0,true,196);
 
     // Recessed sparkline well on right side of tile
     const float SX=TX+276.f, SY=TY+20.f, SW=158.f, SH=86.f;
@@ -599,9 +612,9 @@ else
         LivePeak.Metrics.ThermalThrottle ? WarnAmber : Signal;
     const TCHAR* RiskText=LivePeak.Metrics.FailReason==Vectra::EBenchFailReason::ScorchedVRM ? TEXT("VRM DANGER") :
         (LivePeak.Metrics.PowerUnstable || LivePeak.Metrics.ClockUnstable || LivePeak.Metrics.FailReason!=Vectra::EBenchFailReason::None) ? TEXT("UNSTABLE") :
-        LivePeak.Metrics.ThermalThrottle ? TEXT("THROTTLE") : TEXT("STABLE");
+        LivePeak.Metrics.ThermalThrottle ? TEXT("THROTTLE") : TEXT("LOW RISK");
     Round(PX+372.f,PY+Pad,278.f,32.f,5.f,GlassWell);
-    MicroLabel(FounderProfile.Story==0 ? FString::Printf(TEXT("EST %s PTS  \u2022  %s"),*Digits(LivePeak.Metrics.TunedScore),RiskText) : FString(RiskText),
+    MicroLabel(FounderProfile.Story==0 ? FString::Printf(TEXT("EST %s PTS  \u2022  %s"),*Digits(LivePeak.Metrics.TunedScore),RiskText) : FString(TEXT("FORECAST   /   "))+RiskText,
         PX+511.f,PY+Pad+10.f,RiskCol,.5f,11.5f);
 
     const bool FixedMetal=ActiveDef.AppliedMetalFraction<0.f ? ActiveDef.bUseLiquidMetal : ActiveDef.AppliedMetalFraction>.5f;
@@ -706,7 +719,8 @@ else
     const float FX=Col2X+14.f, FY=Row2Y+12.f, FW=ColW-28.f;
     const auto CurFan=ActiveTuning.FanCurveMode();
     Text(ActiveTuning.Fan40 ? TEXT("Custom   /   D") : TEXT("Fan Curve"),FX,FY,16.f,ReadoutWhite,0.f,true,150.f);
-    Readout(FString::Printf(TEXT("Est. %s RPM"),*Digits(FMath::RoundToInt(LivePeak.Reading.FanRPM))),FX+FW,FY,17.f,Signal,1.f);
+    Readout(FString::Printf(TEXT("Est. %s RPM"),*Digits(FMath::RoundToInt(LivePeak.Reading.FanRPM))),FX+FW,FY,17.f,
+        Jules47 && LivePeak.Reading.FanRPM>=QuietRPM47 ? WarnAmber : Signal,1.f);
     const TCHAR* FanNames[3]={TEXT("Quiet"),TEXT("Balanced"),TEXT("Aggressive")};
     const Vectra::EFanCurveMode FanModes[3]={Vectra::EFanCurveMode::Quiet,Vectra::EFanCurveMode::Balanced,Vectra::EFanCurveMode::Aggressive};
     const float SegW=(FW-12.f)/3.f;
@@ -759,10 +773,13 @@ if (Pressed(EKeys::B) || (BenchHot && Click)) { TuningDragSlider=INDEX_NONE; Cue
 // The lower bar stays operational while the player is reviewing a trace.
 if(Live)
 {
-    Text(Boot ? TEXT("Power on   /   Checking the board") : Hairpin ?
+    Text(Jules47 ? QuietGoal47 : Jae50 ? JaeGoal50 : Boot ? TEXT("Power on   /   Checking the board") : Hairpin ?
         TEXT("Hairpin   /   7.10 to 8.40 seconds") : TEXT("Testing under load"),354,773,21,ReadoutWhite,0,true,656);
-    Text(Hairpin ? TurnGoal37 :
-         TEXT("Fans and clocks respond to the simulated workload."),354,808,16,GlassMicro,0,false,650);
+    if(HasCue47)
+        Text(ANSI_TO_TCHAR(Caption47.Action),354,808,17,WarnAmber,0,true,650);
+    else
+        Text(Jae50 ? TEXT("Slowest frame from 7.10 to 8.40 seconds decides the review star.") : Hairpin ? TurnGoal37 :
+             TEXT("Fans and clocks respond to the simulated workload."),354,808,16,GlassMicro,0,false,650);
 }
 else if(Failed || VrmScorched)
 {
@@ -771,7 +788,11 @@ else if(Failed || VrmScorched)
     Round(872,780,148,40,6,GuideHot46 ? Swatch(0x222A33) : GlassWell);
     Text(bRelayGuide46 ? TEXT("L  Hide help") : TEXT("L  Get help"),946,791,15,GuideHot46 ? HoverLime : ReadoutWhite,.5f,true,138);
     const FString Sensor46=BenchFailDetail.IsEmpty() ? FString(TEXT("Power rail offline")) : BenchFailDetail;
-    Text(bRelayGuide46 && !BenchAdvice46.IsEmpty() ? BenchAdvice46 : Sensor46,
+    // Offer symptom-specific advice for the actual trip, independent of cursor position.
+    const bool Mount47=Symptom37==Vectra::EBenchSymptom::CoolerContact &&
+        Run.Defects.bCoolerFilmRemoved && Run.Defects.MisalignedVramPads && !bScorchedState;
+    Text(bRelayGuide46 && Mount47 ? FString(TEXT("Center the pads and reseat the cooler.")) :
+         bRelayGuide46 && !BenchAdvice46.IsEmpty() ? BenchAdvice46 : Sensor46,
          354,768,23,FaultRed,0,true,505);
     FString Tip37=TEXT("Return to the bench to inspect the card.");
     if (HighlightBench)
@@ -794,8 +815,8 @@ else if(!Complete)
 {
     Text(Ready ? Digits(Lab.LastScore())+TEXT(" PTS   /   Saved score") :
         TEXT("Buyer target   /   ")+Digits(Sim.RequiredScore())+TEXT(" PTS"),354,771,21,ReadoutWhite,0,true,650);
-    Text(Hairpin ? TurnGoal37 :
-        TEXT("Power on to test memory, cooling and stability."),354,807,16,GlassMicro,0,false,655);
+    Text(Jules47 ? QuietGoal47 : Jae50 ? JaeGoal50 : Hairpin ? TurnGoal37 :
+        TEXT("Power on to test memory, cooling and stability."),354,807,16,Jules47 ? Signal : GlassMicro,0,false,655);
 }
 else
 {
@@ -803,11 +824,11 @@ else
     const auto Changes40=Runs37.AwardChange40(Better40 ? Best40 : Runs37.Previous);
     const bool CompareLast40=!Better40 && Changes40.Before!=Changes40.After;
     const FString Verdict=Better40 ?
-        FString::Printf(TEXT("$%d net   /   -$%d vs best stable"),Run.Net,Best40.Net-Run.Net) :
+        FString::Printf(TEXT("$%d net   /   -$%d vs best certified"),Run.Net,Best40.Net-Run.Net) :
         CompareLast40 ? FString::Printf(TEXT("$%d net   /   %s$%d vs last test"),Run.Net,
             Changes40.Delta()<0 ? TEXT("-") : TEXT("+"),FMath::Abs(Changes40.Delta())) : Run.Passed ?
-        (Run.Challenge>0 ? Money(Run.Challenge)+TEXT(" paid now   \u2022   ") : FString(TEXT("PASS   /   ")))+
-        Money(Run.Net)+TEXT(" net at pickup") :
+        (Run.Challenge>0 ? Money(Run.Challenge)+TEXT(" paid now   \u2022   ") : FString(Certified46 ? TEXT("CERTIFIED   /   ") : TEXT("SCORE ONLY   /   ")))+
+        Money(Run.Net)+TEXT(" net") :
         TEXT("BELOW SPEC   /   Target ")+Digits(Run.Target)+TEXT(" pts");
     const FString ExtraPaid40=(Better40 || CompareLast40) && Run.Challenge ?
         TEXT("   /   ")+Money(Run.Challenge)+TEXT(" paid now") : FString();
@@ -823,36 +844,49 @@ else
             Row40+=FString::Printf(TEXT("%s %s$%d"),ANSI_TO_TCHAR(Label40),Shift40>0 ? TEXT("+") : TEXT("-"),FMath::Abs(Shift40));
         });
     }
-    const FString TurnReading=FString::Printf(TEXT("Turn %.1f FPS   /   Peak %.1f W"),Run.Hairpin,Run.PeakWatts);
+    const FString TurnReading=FString::Printf(TEXT("Turn %.2f FPS   /   Peak %.1f W"),Run.Hairpin,Run.PeakWatts);
     const FString Thermals=FString::Printf(TEXT("GPU %.1f   VRAM %.1f \u00B0C"),EndReading.Celsius,Run.Sample(1.f).Metrics.VramTempC);
     if(!BuildDelta40.IsEmpty())
         Text(BuildDelta40,346,TestDelta40.IsEmpty() ? 789 : 779,16,ReadoutWhite,0,false,514);
     if(!TestDelta40.IsEmpty())
         Text(TestDelta40,346,BuildDelta40.IsEmpty() ? 789 : 798,16,ReadoutWhite,0,false,514);
     if(BuildDelta40.IsEmpty() && TestDelta40.IsEmpty())
-        Text(Hairpin ? TurnReading+TEXT("   /   ")+Thermals :
+        Text(Jae50 || Hairpin ? TurnReading+TEXT("   /   ")+Thermals :
         FString::Printf(TEXT("GPU %.1f \u00B0C    VRAM %.1f \u00B0C    %.0f RPM    %.1f W"),
             EndReading.Celsius,Run.Sample(1.f).Metrics.VramTempC,EndReading.FanRPM,Run.PeakWatts),
         346,789,16,ReadoutWhite,0,false,514);
     const char* Repair40=Changes40.Repair();
     const FString Recovery40=Repair40 ? FString(ANSI_TO_TCHAR(Repair40)) :
-        Offer40 ? FString(Throttle40 ? TEXT("Throttled. V loads best tuning. Space tests it.") :
-            TEXT("V loads best tuning. Space tests it for payout.")) :
-        Best40.Tune==ActiveTuning ? FString(TEXT("Best tuning loaded. Space tests it for payout.")) :
+        Same40 && Offer40 ? FString(TEXT("V loads certified tuning. Space retests this card.")) :
+        Same40 && Best40.Tune==ActiveTuning && !(Run.Tune==ActiveTuning) ? FString(TEXT("Certified tuning loaded. Space tests it for payout.")) :
         FString(TEXT("The latest pass sets your payout. Retest to replace it."));
-    Text(Better40 || (CompareLast40 && Repair40) ? Recovery40 :
+    const bool QuietMet47=Jules47 && Run.Passed && Sim.PriorityMet(Sim.JobIndex());
+    const FString GoalResult47=!Jules47 || !Run.Passed ? QuietGoal47 :
+        QuietMet47 ? FString(TEXT("Night Drive   /   Quiet verified. Ready to ship.")) :
+        !Certified46 ? FString(TEXT("No shoutout yet. Resolve the stability issue and retest.")) :
+        FString::Printf(TEXT("No shoutout yet. Try Quiet and retest under %d RPM."),QuietRPM47);
+    const int Turn50=Runs37.PreviewTurn50(Sim);
+    const int Stars50=Sim.RatingFor(Sim.JobIndex(),Turn50);
+    const auto Quality50=static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40);
+    const bool JaeMiss50=Jae50 && Run.Passed && Turn50>0 && Turn50<Sim.TurnGoal41(Sim.JobIndex());
+    Text(Run.Passed && !Certified46 ? FString(UTF8_TO_TCHAR(Vectra::FRunBook37::Remedy50(Run.Defects,Runs37.Marks40,Quality50))) :
+        JaeMiss50 && Spec.MemoryGB==4 ? TEXT("4 GB limits this turn. Consider more VRAM next time.") :
+        JaeMiss50 ? TEXT("Turn below goal. Try a faster tune, then retest.") :
+        Jules47 ? GoalResult47 : Better40 || (CompareLast40 && Repair40) ? Recovery40 :
         Throttle40 ? TEXT("Throttling costs stability and load bonuses. Try stock.") :
         Run.Passed && Spec.MemoryGB<8 ? FString::Printf(TEXT("$%d base + $%d craft. Load awards start at 8 GB."),Run.Net-Run.Premium,Run.Premium) :
         Hairpin && !Run.Challenge ? TurnGoal37 :
         Run.Passed ? TEXT("Stand up, then lift the card at the mat.") : TEXT("Adjust tuning or inspect your build."),
-        346,818,16,GlassMicro,0,false,514);
+        346,818,16,(Run.Passed && !Certified46) || JaeMiss50 ? WarnAmber : Jules47 ? (QuietMet47 ? Signal : WarnAmber) : GlassMicro,0,false,514);
     if(Run.Passed)
     {
-        const char* Reason46=Vectra::FRunBook37::StabilityBlock46(Run.Defects,true,Runs37.Marks40,true,
-            static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40));
-        Text(Certified46 ? FString::Printf(TEXT("Stability +$%d included   /   Relay attaches this result automatically."),Vectra::Craft::Value(Vectra::Craft::Stable)) :
-            FString::Printf(TEXT("Score accepted   /   No stability award   /   %s"),Reason46 ? UTF8_TO_TCHAR(Reason46) : TEXT("Retest to certify")),
-            346,837,14,Certified46 ? Signal : WarnAmber,0,true,689);
+        const char* Reason46=Vectra::FRunBook37::StabilityBlock46(Run.Defects,true,Runs37.Marks40,true,Quality50);
+        const FString StarsLine50=Jae50 && Turn50 ?
+            FString::Printf(TEXT("Jae %d/5   /   Turn %d of %d FPS"),Stars50,Turn50,Sim.TurnGoal41(Sim.JobIndex())) :
+            FString::Printf(TEXT("Review estimate %d/5"),Stars50);
+        const FString Award50=Certified46 ? FString::Printf(TEXT("Automatic stability +$%d included"),Vectra::Craft::Value(Vectra::Craft::Stable)) :
+            FString::Printf(TEXT("No $%d stability   /   %s"),Vectra::Craft::Value(Vectra::Craft::Stable),Reason46 ? UTF8_TO_TCHAR(Reason46) : TEXT("Retest to certify"));
+        Text(StarsLine50+TEXT("   /   ")+Award50,346,837,14,Certified46 && !JaeMiss50 ? Signal : WarnAmber,0,true,689);
     }
     if (!Pinned)
     {

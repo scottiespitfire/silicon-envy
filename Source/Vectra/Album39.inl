@@ -98,7 +98,8 @@ const FString RepText39=J39 ? FString::Printf(TEXT("Reputation  %d > %d / 5"),Si
     FString::Printf(TEXT("First rating  %d / 5"),Rep39);
 Text(RepText39,124,797,18,StudioLime,0,true,317);
 const bool Repeat40=Sim.RepeatBuyer(J39+1,Who39);
-Text(Ref39>=0 ? FString(Repeat40 ? TEXT("Repeat + referral to ") : TEXT("Referral to "))+FString(UTF8_TO_TCHAR(Sim.BuyerName(J39+1,Ref39)))+TEXT("   /   +$5 limit") :
+Text(Sim.JulesHit47(J39) ? FString(TEXT("Night Drive   /   Sam and Hana   /   +$5 limit each")) :
+    Ref39>=0 ? FString(Repeat40 ? TEXT("Repeat + referral to ") : TEXT("Referral to "))+FString(UTF8_TO_TCHAR(Sim.BuyerName(J39+1,Ref39)))+TEXT("   /   +$5 limit") :
     Repeat40 ? FString(TEXT("Repeat earned at 4 stars   /   +$5 limit")) :
     J39+1<Sim.JobCount() ? FString(TEXT("Five stars earn a specialist referral.")) : FString(TEXT("Series complete.")),
     462,797,17,StudioMuted,0,false,430);
@@ -130,7 +131,7 @@ for(int32 K39=0;K39<4;++K39)
 }
 Box(X39,549,534,1,Rule);
 // Translate the customer's bottleneck into an actual study on their branch.
-const int Base39=Who39==1 ? 4 : Who39==2 ? 4 : Who39==3 ? 1 : Who39==4 ? 0 :
+const int Base39=Who39==1 ? 4 : Who39==2 ? 4 : (Who39==3 || Who39==Vectra::FEdition::Jules47) ? 1 : Who39==4 ? 0 :
     Who39==5 ? 2 : Sim.JobBoard(J39).MemoryGB==4 ? 3 : Sim.JobBoard(J39).MemoryGB==8 ? 0 : 1;
 const int Node39=Base39+((Sim.Foundry().Research&(1<<Base39)) ? 5 : 0);
 const bool Known39=(Sim.Foundry().Research&(1<<Node39))!=0;

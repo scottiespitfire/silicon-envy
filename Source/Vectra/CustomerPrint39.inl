@@ -9,7 +9,8 @@ namespace Vectra::Keepsake39
     {
         const int Buyer=Sim.Foundry().Cards[Job].Buyer;
         const int Memory=Sim.JobBoard(Job).MemoryGB;
-        const int Index=Buyer ? Buyer : Memory==4 ? 6 : Memory==8 ? 7 : 0;
+        // The studio uses the editing workstation. Slot 6 is Eli's old tower.
+        const int Index=Buyer==FEdition::Jules47 ? 2 : Buyer ? Buyer : Memory==4 ? 6 : Memory==8 ? 7 : 0;
         const int FirstRetail=Sim.JobCount()-BoardCount;
         const int Stripe=Job<FirstRetail ? Sim.FirstEdition().Stripe[Job] : Sim.Brand().Stripe[Job-FirstRetail];
         return Index+8*(Sim.Foundry().Fans(Job)-1+3*Stripe);

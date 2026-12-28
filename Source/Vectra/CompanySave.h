@@ -6,6 +6,7 @@
 #include "ArrivalLedger.h"
 #include "CompanySimulation.h"
 #include "WorkshopInteraction.h"
+#include "LivingWorld48.h"
 #include "WorkshopMovement.h"
 #include "TabbyBond.h"
 #include "LayoutPresets.h"
@@ -88,6 +89,7 @@ namespace Vectra
         double PizzaDue=0.; // Elapsed simulation seconds when pizza arrives.
         // V30 GPU Experimentation, Safe Rollback & Independent Personal Records.
         uint8 Award39=0; // 1-based approved job on the wall
+        FLiving48 Living48{};
         uint8 AwardExtras46=0; // optional archive and score alongside the photograph
         FRunBook37 Runs37{};
         FBoardState37 Board37{};
@@ -188,7 +190,7 @@ namespace Vectra
         static constexpr int32 V37Bytes=45; // eleven tuning profiles plus the framed job
         static constexpr int32 V36Bytes=FRunBook37::EmptyBytes+FBoardState37::EmptyBytes;
         static constexpr int32 V35Bytes = FLedger36::FieldBytes+3+4;
-        static constexpr int32 Post38Bytes=2+FLine45::Bytes+FTeam44::Bytes+FExpansion43::Bytes+FResearch42::Bytes+FService41::Bytes;
+        static constexpr int32 Post38Bytes=FLiving48::Bytes+FLiving48::ExtraBytes+2+FLine45::Bytes+FTeam44::Bytes+FExpansion43::Bytes+FResearch42::Bytes+FService41::Bytes;
         static constexpr int32 AfterAlbum = V24Bytes+V25Bytes+V26Bytes+V27Bytes+V28Bytes+V29Bytes+V30Bytes+V31Bytes+V32Bytes+V33Bytes+V34Bytes+V35Bytes+V36Bytes+V37Bytes+V38Bytes+Post38Bytes;
         static constexpr int32 AfterLamp = V23Bytes+AfterAlbum;
         static constexpr int32 AfterBreakfast = V22Bytes+AfterLamp;
@@ -203,7 +205,7 @@ namespace Vectra
 
     struct FCompanySave
     {
-        static constexpr uint32 FileVersion = 45;
+        static constexpr uint32 FileVersion = 47;
         FCompanySnapshot State;
         FWorkshopProgress Work;
         uint8 ReadMail = 0;

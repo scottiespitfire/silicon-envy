@@ -15,12 +15,12 @@ const FString Name46=DeskRecipient+TEXT("   /   ")+GB(Sim.Capacity(Sim.JobIndex(
 FString Goal46, Detail46;
 if(Invite46)
 {
-    Goal46=HasReply ? TEXT("1   Open Mail for feedback") : TEXT("1   Open Mail for the request");
+    Goal46=HasReply ? TEXT("Open Mail for feedback") : TEXT("Open Mail for the request");
     Detail46=HasReply ? OrderNotice : Name46+TEXT("   /   Draft");
 }
 if(Setup46 && (!Invite46 || Page==8))
 {
-    Goal46=TEXT("W   Open Workshop");
+    Goal46=TEXT("Open Workshop");
     if(!Tools46.Has(Vectra::EquipBench)) Detail46=TEXT("Order the test bench first.");
     else if(!Tools46.BuildReady()) Detail46=TEXT("Order the test PC and tools.");
     else if(NeedsPrinter46) Detail46=TEXT("Order the label printer.");
@@ -30,12 +30,12 @@ if(Setup46 && (!Invite46 || Page==8))
 }
 else if(!Invite46 && !Purchased)
 {
-    Goal46=Sim.CartReady() ? TEXT("2   Review checkout in Browser") : TEXT("2   Open Browser for parts");
+    Goal46=Sim.CartReady() ? TEXT("Review checkout in Browser") : TEXT("Open Browser for parts");
     Detail46=Name46+TEXT("   /   Draft");
 }
 else if(!Invite46)
 {
-    Goal46=CanBook ? TEXT("3   Book pickup in Orders") : HasOffers ? TEXT("3   Review pair orders") : TEXT("3   Open Orders");
+    Goal46=CanBook ? TEXT("Book pickup in Orders") : HasOffers ? TEXT("Review pair orders") : TEXT("Open Orders");
     Detail46=OrderNotice;
     if(Detail46.IsEmpty())
     {

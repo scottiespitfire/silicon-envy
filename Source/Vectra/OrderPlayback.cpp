@@ -27,7 +27,11 @@ bool AVectraLab::ShippedPropsMatch(int32 Chips) const
     const bool InCarton=State==EDispatch::Packed || State==EDispatch::Printed || PaperInHand;
     const bool Card=(State==EDispatch::Carrying && View==EView::Walk) || InCarton;
     const bool OpenBox=State==EDispatch::Bench || State==EDispatch::Carrying || InCarton;
-    const bool Box=State==EDispatch::Sealed || State==EDispatch::Labelled ||
+    const bool InCourierHands=State==EDispatch::Collected && Block48.Courier.Visible && Block48.Collected &&
+        Block48.Departure>=0. && Mode->Simulation.ElapsedSeconds()-Block48.Departure<3.6;
+    if(InCourierHands && (!Shipping.Parcel.IsValid() || !Block48.Courier.Body.IsValid() ||
+        FVector::Dist2D(Shipping.Parcel->GetActorLocation(),Block48.Courier.Body->GetActorLocation())>90.)) return false;
+    const bool Box=InCourierHands || State==EDispatch::Sealed || State==EDispatch::Labelled ||
         State==EDispatch::Staged || State==EDispatch::Scheduled;
     if (!ReferenceRig || ReferenceRig->IsHidden()==Card || !BenchKit || BenchKit->IsHidden() ||
         !Pivot || !Pivot->GetOwner() || Pivot->GetOwner()->IsHidden()==(State==EDispatch::Bench) ||
@@ -58,7 +62,7 @@ bool AVectraLab::ShippedPropsMatch(int32 Chips) const
     if (State==EDispatch::Sealed &&
         !Shipping.Parcel->GetActorLocation().Equals(Office->GetActorLocation()+Home.DeskPose().TransformPosition({9,53,80}),1.)) return false;
     if ((State==EDispatch::Staged || State==EDispatch::Scheduled) &&
-        !Shipping.Parcel->GetActorLocation().Equals(Office->GetActorLocation()+FVector(-220,-190,5.11),1.))
+        !Shipping.Parcel->GetActorLocation().Equals(Office->GetActorLocation()+FVector(-220,-274,6.22),1.))
         return false;
     // The shroud obscures the packages. Inspect the actual chip meshes while
     // the prototype is in hand and in its open carton, before sealing it.
@@ -192,7 +196,7 @@ void AVectraLab::TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<
             return Home.Seats.CustomDesk && Home.DeskPose().Equals(Frame,.01) && Walker->Seats==Home.Seats;
         });
     }
-    const FVector Table=Frame.TransformPosition({9,53,80}), Computer=Frame.TransformPosition({20,-14,111}), Door(-220,-190,5);
+    const FVector Table=Frame.TransformPosition({9,53,80}), Computer=Frame.TransformPosition({20,-14,111}), Door(-220,-274,6.22);
 
     // Use the collision edge as a common starting point for the pack table.
     Face(0.00f,0.f);
@@ -289,6 +293,12 @@ void AVectraLab::TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<
     {
         Key(Booking,EKeys::E);
         Key(Booking+0.38f,EKeys::E);
+        // Follow the handoff at eye level after comparing the label on the mat.
+        At(Booking+4.9f,[this](){
+            const FVector Hands48=Office->GetActorLocation()+FVector(-219.,-321.,105.);
+            const auto Look48=(Hands48-Walker->EyeLocation()).Rotation();
+            Walker->SetLook(Look48.Yaw,Look48.Pitch);
+        });
     }
     else
     {
@@ -347,6 +357,10 @@ void AVectraLab::TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<
     if (BookAtDoor)
     {
         Shot(19.39f,TEXT("Collected.png"));
+        Check(19.57f,TEXT("courier carries the scanned sleeve clear of the landing"),[this](){
+            return Block48.Hall.Active() && Block48.Courier.Visible && Shipping.Parcel.IsValid() &&
+                !Shipping.Parcel->IsHidden() && (Shipping.Parcel->GetActorLocation()-Office->GetActorLocation()).Z>91.;
+        });
         WalkToPC(19.94f);
         Key(22.02f,EKeys::Four);
         At(22.18f,[this](){bTestPointer=true; TestPointer=FVector2D(80,85);});

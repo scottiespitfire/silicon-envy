@@ -211,17 +211,23 @@ namespace Vectra::Patio
             Arc(StripeX,135.,36,true,Line);
             Arc(Hoop.X,90.,26,false,Stripe);
 
-            // A low verge separates the delivery lane. The taller ball stop
-            // protects the workshop windows behind the basket.
+            // Leave a real opening for the movement capsule, including at
+            // the edges of the ramp. The tall net stays behind the hoop.
             auto* Rail=Finish({.052f,.092f,.105f},nullptr,nullptr,true);
             auto* Cord=Finish({.08f,.118f,.124f});
-            for (int I=0;I<=12;++I)
+            const auto RailSpan=[&](double From,double To,int Posts,bool Net)
             {
-                const double Y=-800.+I*133.;
-                const double H=I>=8 ? 338. : 94.;
-                Put(Rail,{1179.,Y,Grade+H*.5},{6,6,H});
-            }
-            for (double Height : {6.,76.}) Put(Rail,{1179,-2,Height},{5,1596,5});
+                const double H=Net ? 338. : 94.;
+                for(int Post=0;Post<Posts;++Post)
+                    Put(Rail,{1179.,From+(To-From)*Post/Posts,Grade+H*.5},{6,6,H});
+                for(double Height : {6.,76.})
+                    Put(Rail,{1179.,(From+To)*.5,Height},{5,To-From,5});
+            };
+            RailSpan(-800.,FGarageRoute49::RailLeft,2,false);
+            Put(Rail,{1179.,FGarageRoute49::RailLeft,Grade+47.},{6,6,94});
+            RailSpan(FGarageRoute49::RailRight,264.,5,false);
+            RailSpan(264.,796.,4,true);
+            Put(Rail,{1179.,796.,Grade+169.},{6,6,338});
             Put(Rail,{1179,530,324},{6,538,6});
             for (int I=0;I<33;++I) Put(Cord,{1179,272.+16*I,156},{.72,.72,329});
             for (int I=0;I<20;++I) Put(Cord,{1179,530,-3.+16*I},{.72,526,.72});
@@ -627,7 +633,7 @@ struct Vectra::FPatioCourt::FCourtScene
             Bounce({1,0,0},104.+BallRadius-Position.X,.56);
         if (Position.Z<333. && Position.Y>264. && Before.X<=1179.)
             Bounce({-1,0,0},Position.X+BallRadius-1176.,.45);
-        else if (Position.Z<89. && Before.X<=1179.)
+        else if (Position.Z<89. && FGarageRoute49::RailContact(Position.Y,BallRadius) && Before.X<=1179.)
             Bounce({-1,0,0},Position.X+BallRadius-1176.,.54);
         if (Position.Z<186. && FMath::Abs(Before.Y)<810.)
         {

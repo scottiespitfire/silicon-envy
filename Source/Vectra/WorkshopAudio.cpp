@@ -79,6 +79,27 @@ namespace
             FWorkshopBank Result;
             if (!Result.Load(FPaths::ProjectContentDir()/TEXT("WorkshopAudio/Foley.pcm"),"VXF1",TakeCount))
                 UE_LOG(LogTemp, Warning, TEXT("Workshop audio bank missing or invalid. Check Content/WorkshopAudio/Foley.pcm."));
+            // Bring the sole to the animation contact instead of waiting for
+            // 40-75 ms of pre-roll. Retain a 9 ms lead and a 3 ms fade-in.
+            for(int32 N=0;N<AssemblyStart && Result.PCM.Num();++N)
+            {
+                const int32 First=Result.First[N], Count=Result.First[N+1]-First;
+                int16* PCM=Result.PCM.GetData()+First;
+                double Energy=0.;
+                for(int32 I=0;I<Count;++I) Energy+=double(PCM[I])*PCM[I];
+                double Lead=0.;
+                int32 Start=0;
+                while(Start<Count && Lead<Energy*.002)
+                {
+                    Lead+=double(PCM[Start])*PCM[Start];
+                    ++Start;
+                }
+                Start=FMath::Clamp(Start-432,0,3600);
+                if(!Start) continue;
+                FMemory::Memmove(PCM,PCM+Start,(Count-Start)*sizeof(int16));
+                FMemory::Memzero(PCM+Count-Start,Start*sizeof(int16));
+                for(int32 I=0;I<FMath::Min(144,Count-Start);++I) PCM[I]=int16(PCM[I]*I/144);
+            }
             return Result;
         }();
         return Bank;
@@ -121,6 +142,20 @@ namespace
         static const bool bSilent=FParse::Param(FCommandLine::Get(),TEXT("nosound"));
         return !bSilent && IsValid(World) && !World->bIsTearingDown && World->AllowAudioPlayback();
     }
+
+    // Studio masters are immutable and owned by the game module. Resolve names
+    // once per group on the game thread, outside the sample and mixer loops.
+    template<uint32 Count>
+    struct TWorkshopTakes
+    {
+        const TArray<int16>* Clips[Count]{};
+        explicit TWorkshopTakes(const TCHAR* Prefix)
+        {
+            for(uint32 I=0;I<Count;++I)
+                Clips[I]=Vectra::StudioMaster(*FString::Printf(TEXT("%s%u"),Prefix,I));
+        }
+        const TArray<int16>* operator[](uint32 Index) const { return Clips[Index%Count]; }
+    };
 
     enum class EWorkshopBus { Effects, Environment, Notice };
 
@@ -567,12 +602,13 @@ void Vectra::UpdateBreakAudio(UWorld* World,bool bActive,bool bDrawing,float Bre
         TWeakObjectPtr<UAudioComponent> Voice;
         bool Drawing=false;
         bool Alternate=false;
+        uint32 Pair=0;
     };
     static TMap<TWeakObjectPtr<UWorld>,FBreath> Voices;
     if (!bActive && Voices.IsEmpty()) return;
     const TWeakObjectPtr<UWorld> Key(World);
     FBreath* State=Voices.Find(Key);
-    if (!bActive || !CanPlayWorkshopAudio(World))
+    if (!bActive || !CanPlayWorkshopAudio(World) || FxGain(World)<=0.f)
     {
         if (State && State->Voice.IsValid()) State->Voice->FadeOut(.032f,0.f);
         if (State) Voices.Remove(Key);
@@ -590,25 +626,48 @@ void Vectra::UpdateBreakAudio(UWorld* World,bool bActive,bool bDrawing,float Bre
     if (State->Voice.IsValid()) State->Voice->FadeOut(.032f,0.f);
     State->Voice.Reset();
 
-    // A fresh draw interrupts a previous release but is itself silent.
-    if (bDrawing) return;
+    // The hand animation fills in 1.4 s. A renewed draw partway through
+    // a release only has the remaining capacity. Holding never loops it.
     const float Amount=FMath::Clamp(Breath,0.f,1.f);
+    if(bDrawing)
+    {
+        static const TWorkshopTakes<3> Draws(TEXT("InhaleHD"));
+        static uint32 NextPair=0;
+        State->Pair=NextPair++;
+        const auto* Draw=Draws[State->Pair];
+        if(!Draw || Amount>=.96f) return;
+        const int32 Frames=FMath::Min(Draw->Num(),FMath::RoundToInt((1.f-Amount)*1.4f*WorkshopSampleRate));
+        if(Frames==Draw->Num()) State->Voice=PlayWorkshopSamples(World,*Draw,1,1.f,.052f);
+        else
+        {
+            TArray<int16> Part;
+            Part.Append(Draw->GetData(),Frames);
+            const int32 Fade=FMath::Min(Frames/2,2400);
+            for(int32 I=0;I<Fade;++I)
+                Part[Frames-1-I]=int16(Part[Frames-1-I]*FMath::SmoothStep(0.f,float(Fade),float(I)));
+            State->Voice=PlayWorkshopSamples(World,Part,1,1.f,.052f);
+        }
+        return;
+    }
     if (Amount<.04f) return;
     FRandomStream Random(int32(FMath::Fmod(double(World->GetTimeSeconds()),7.)*4307.));
     const float Duration=.24f+1.08f*Amount;
     State->Alternate=!State->Alternate;
     TArray<float> Performance;
     const TCHAR* Name=State->Alternate ? TEXT("Exhale") : TEXT("Exhale2");
-    if(CopyRecording(Name,Performance))
+    static const TWorkshopTakes<3> Releases(TEXT("ExhaleHD"));
+    const auto* Release=Releases[State->Pair];
+    if(Release || CopyRecording(Name,Performance))
     {
-        const int32 Count=FMath::Min(Performance.Num(),int32(Duration*WorkshopSampleRate));
+        const int32 Count=FMath::Min(Release ? Release->Num() : Performance.Num(),int32(Duration*WorkshopSampleRate));
         TArray<int16> Take;
         Take.SetNumUninitialized(Count);
         for(int32 I=0;I<Count;++I)
         {
             const float T=float(I)/Count;
             const float Envelope=FMath::SmoothStep(0.f,.044f,T)*(1.f-FMath::SmoothStep(.74f,1.f,T));
-            Take[I]=int16(Performance[I]*Envelope*3610.f*(.56f+.44f*Amount));
+            const float Sample=Release ? (*Release)[I]/32768.f : Performance[I];
+            Take[I]=int16(Sample*Envelope*3610.f*(.56f+.44f*Amount));
         }
         State->Voice=PlayWorkshopSamples(World,Take,1,Random.FRandRange(.975f,1.022f));
         return;
@@ -698,9 +757,66 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
     const int32 Variation = int32((Step*11u + 6u*(Step/TakesPerFloor) + 4u*BankFloor) % TakesPerFloor);
     FRandomStream Gesture(static_cast<int32>((Step ^ (Step >> 7)) * 2654435761u + RawFloor*179u));
     const float Pan = (Step & 1u ? 1.f : -1.f) * Gesture.FRandRange(.032f,.067f);
-    const float Wet = (IsYard || IsPatio) ? FMath::Clamp(Rain01, 0.f, 1.f) : 0.f;
-    const float Gain = .62f * (1.f + .10f * Wet) * (bQuick ? 1.16f : 1.f) * Gesture.FRandRange(.89f,1.06f);
+    const float Wet = (IsYard || IsPatio || Footing==EFooting::Concrete) ? FMath::Clamp(Rain01, 0.f, 1.f) : 0.f;
+    const float Gain = (IsYard || IsPatio || Footing==EFooting::Concrete ? .49f : .62f) * (1.f + .06f * Wet) * (bQuick ? 1.16f : 1.f) * Gesture.FRandRange(.89f,1.06f);
     const float Pitch = (1.f + .04f * Wet) * (bQuick ? 1.07f : 1.f) * Gesture.FRandRange(.977f,1.025f);
+    const float Room = IsYard ? .025f : IsPatio ? .06f : Footing == EFooting::Wood ? .32f : Footing == EFooting::Carpet ? .10f : .07f;
+    const float Material=Footing==EFooting::Concrete ? 1.09f : Footing==EFooting::Carpet ? .92f : 1.f;
+    // Same order as EFooting. The odd stride preserves shoe parity on all
+    // five surfaces. A missing master falls through to the original rotation.
+    static const TWorkshopTakes<8> Floors[]={
+        TWorkshopTakes<8>(TEXT("WoodHD")),TWorkshopTakes<8>(TEXT("CarpetHD")),
+        TWorkshopTakes<8>(TEXT("HardHD")),TWorkshopTakes<8>(TEXT("Paver")),TWorkshopTakes<8>(TEXT("Grass"))};
+    if(const auto* Take=Floors[RawFloor][Step*3u+2u*(Step/8)])
+    {
+        auto Stereo=WorkshopStereo(Take->GetData(),Take->Num(),Pan,Room,Gain*Material,0.f);
+        // Water squeezed out from under the sole. Keep this short tail in
+        // the same voice as the dry contact. Indoor concrete passes zero.
+        if(Wet>.025f && !IsYard)
+        {
+            float Low=0.f,Last=0.f;
+            FRandomStream Splash48(int32(Step*31u+101u));
+            const int32 Start=Splash48.RandRange(540,1150);
+            const int32 Frames=FMath::Min(6250,Stereo.Num()/2-Start);
+            for(int32 I=0;I<Frames;++I)
+            {
+                const float U=float(I)/Frames;
+                const float N=Splash48.FRandRange(-1.f,1.f);
+                Low+=.59f*(N-Low);
+                const float Envelope=FMath::Min(1.f,U*23.f)*(1.f-U)*(1.f-U);
+                // Keep the splash behind the recorded shoe. The wet running
+                // stride already has a 1.23x gain before this layer.
+                const float X=(Low-Last)*Envelope*Wet*Gain*(bQuick ? 640.f : 430.f);
+                Last+=.18f*(Low-Last);
+                const int32 L=2*(Start+I);
+                Stereo[L]=int16(FMath::Clamp(Stereo[L]+X*(1.f-Pan),-32767.f,32767.f));
+                Stereo[L+1]=int16(FMath::Clamp(Stereo[L+1]+X*(1.f+Pan),-32767.f,32767.f));
+            }
+        }
+        // A quiet sleeve moves on an occasional stride. Fold it into the
+        // footstep so pitch, interruption and effects gain stay together.
+        if(Step && Gesture.FRand()<(bQuick ? .48f : .29f))
+        {
+            static const TWorkshopTakes<3> Cloth(TEXT("ClothHD"));
+            if(const auto* Rub=Cloth[Step])
+            {
+                const int32 Offset=Gesture.RandRange(720,2400);
+                const int32 Frames=FMath::Min(Rub->Num(),WorkshopSampleRate/2);
+                const int32 End=2*(Offset+Frames);
+                if(End>Stereo.Num()) Stereo.AddZeroed(End-Stereo.Num());
+                const float Weight=Gain*(bQuick ? .014f : .009f);
+                for(int32 I=0;I<Frames;++I)
+                {
+                    const float X=(*Rub)[I]*Weight;
+                    const int32 L=(Offset+I)*2;
+                    Stereo[L]=int16(FMath::Clamp(Stereo[L]+X,-32767.f,32767.f));
+                    Stereo[L+1]=int16(FMath::Clamp(Stereo[L+1]+X,-32767.f,32767.f));
+                }
+            }
+        }
+        PlayWorkshopSamples(World,Stereo,2,Pitch);
+        return;
+    }
     if (IsYard)
     {
         const auto& Samples=YardFootfall40(Step);
@@ -711,8 +827,7 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
             return;
         }
     }
-    const float Surface = IsYard ? .43f : IsPatio ? .50f : Footing==EFooting::Concrete ? 1.09f : Footing==EFooting::Carpet ? .92f : 1.f;
-    const float Room = IsYard ? .025f : IsPatio ? .06f : Footing == EFooting::Wood ? .32f : Footing == EFooting::Carpet ? .10f : .07f;
+    const float Surface = IsYard ? .43f : IsPatio ? .50f : Material;
     PlayWorkshopTake(World, int32(BankFloor)*TakesPerFloor+Variation, Pan, Room, Gain*Surface, Pitch*(IsYard ? .78f : IsPatio ? .86f : 1.f));
 }
 
@@ -922,12 +1037,22 @@ void Vectra::PlayPack(UWorld* World)
 
 UAudioComponent* Vectra::PlayPrint(UWorld* World,const FVector* WorldPoint,FTimerHandle* Cleanup)
 {
-    if (!CanPlayWorkshopAudio(World)) return nullptr;
+    if (!CanPlayWorkshopAudio(World) || FxGain(World)<=0.f) return nullptr;
+    const int32 Target=FMath::RoundToInt(LabelFeedSeconds*WorkshopSampleRate);
+    const auto PlayFeed=[&](const TArray<int16>& Samples)
+    {
+        if(WorldPoint) return PlayWorkshopSamples(World,Samples,1,1.f,1.f,EWorkshopBus::Effects,WorldPoint,nullptr,Cleanup);
+        return PlayWorkshopSamples(World,WorkshopStereo(Samples.GetData(),Samples.Num(),0.f,.61f,1.f,0.f),2,1.f);
+    };
+    static const TWorkshopTakes<3> Feeds(TEXT("PrintHD"));
+    static uint32 NextFeed=0;
+    const auto* Recorded=Feeds[NextFeed++];
+    if(Recorded && Recorded->Num()==Target) return PlayFeed(*Recorded);
+
     const auto& Bank=GetWorkshopBank();
     if (Bank.PCM.IsEmpty()) return nullptr;
     const int32 First=Bank.First[PrintTake];
     const int32 Frames=Bank.First[PrintTake+1]-First;
-    const int32 Target=FMath::RoundToInt(LabelFeedSeconds*WorkshopSampleRate);
     // The original 820 ms take has a steady motor from 100 to 300 ms.
     // Extend only those rollers, keeping the pickup and final click at pitch.
     constexpr int32 Start=WorkshopSampleRate*120/1000;
@@ -958,13 +1083,17 @@ UAudioComponent* Vectra::PlayPrint(UWorld* World,const FVector* WorldPoint,FTime
         }
     }
     Feed.Append(Take+Start,Frames-Start);
-    if(WorldPoint) return PlayWorkshopSamples(World,Feed,1,1.f,1.f,EWorkshopBus::Effects,WorldPoint,nullptr,Cleanup);
-    return PlayWorkshopSamples(World,WorkshopStereo(Feed.GetData(),Feed.Num(),0.f,.61f,1.f,0.f),2,1.f);
+    return PlayFeed(Feed);
 }
 
 void Vectra::PlaySeal(UWorld* World)
 {
-    if (CanPlayWorkshopAudio(World)) PlayWorkshopTake(World, SealTake, 0.f, .46f, 1.f, 1.f);
+    if (!CanPlayWorkshopAudio(World) || FxGain(World)<=0.f) return;
+    static const TWorkshopTakes<2> Seals(TEXT("SealHD"));
+    static uint32 NextSeal=0;
+    if(const auto* Take=Seals[NextSeal++])
+        PlayWorkshopSamples(World,WorkshopStereo(Take->GetData(),Take->Num(),0.f,.46f,1.f,0.f),2,1.f);
+    else PlayWorkshopTake(World,SealTake,0.f,.46f,1.f,1.f);
 }
 
 void Vectra::PlayGate(UWorld* World,USceneComponent* Gate,bool bOpening,float TravelSeconds)
@@ -1005,18 +1134,25 @@ void Vectra::PlayGate(UWorld* World,USceneComponent* Gate,bool bOpening,float Tr
     {
         // The gate rides a rail. A short metal release, rolling timber and
         // a separate stop keep it distinct from the apartment's glass door.
-        Add(TEXT("Window"),.232f,0.f,.058f,1.08f,.105f);
-        Add(bOpening ? TEXT("Slide") : TEXT("SlideClose"),bOpening ? .113f : .051f,
-            .012f,Travel-.012f,Hand.FRandRange(.72f,.80f),.134f);
+        if(StudioMaster(TEXT("GateLift")))
+            Add(TEXT("GateLift"),0.f,0.f,FMath::Min(.191f,Travel),1.f,.16f);
+        else Add(TEXT("Window"),.232f,0.f,.058f,1.08f,.105f);
+        if(StudioMaster(TEXT("GateRail")))
+            Add(TEXT("GateRail"),bOpening ? 0.f : .16f,.012f,Travel-.012f,Hand.FRandRange(.95f,1.04f),.17f);
+        else Add(bOpening ? TEXT("Slide") : TEXT("SlideClose"),bOpening ? .113f : .051f,
+                 .012f,Travel-.012f,Hand.FRandRange(.72f,.80f),.134f);
     }
     // With reduced motion only the stop is heard.
-    Add(TEXT("Latch"),bOpening ? .069f : .355f,Travel,.114f,bOpening ? .89f : 1.04f,.192f);
+    const TCHAR* StopName=bOpening ? TEXT("GateStop0") : TEXT("GateStop1");
+    const bool RecordedStop=StudioMaster(StopName)!=nullptr;
+    if(RecordedStop) Add(StopName,0.f,Travel,.116f,1.f,.22f);
+    else Add(TEXT("Latch"),bOpening ? .069f : .355f,Travel,.114f,bOpening ? .89f : 1.04f,.192f);
     TArray<int16> Samples;
     Samples.SetNumUninitialized(Count);
     for (int32 I=0;I<Count;++I)
     {
         const float T=float(I)/WorkshopSampleRate-Travel;
-        if (T>=0.f && T<.075f)
+        if (!RecordedStop && T>=0.f && T<.075f)
         {
             const float U=T/.075f;
             Mix[I]+=.044f*FMath::Sin((bOpening ? 1540.f : 2070.f)*T)*(1.f-U)*(1.f-U);
@@ -1065,10 +1201,56 @@ float Vectra::NoticeDuck(UWorld* World, bool bRadio)
     return 1.f - Depth * Weight;
 }
 
-void Vectra::PlayDelivery(UWorld* World,AActor* Entrance)
+void Vectra::PlayScanner48(UWorld* World,const FVector& At)
 {
-    if (!CanPlayWorkshopAudio(World)) { return; }
+    if(!CanPlayWorkshopAudio(World)) return;
+    static const TArray<int16> Confirm=[](){
+        TArray<int16> Data;
+        Data.SetNumUninitialized(WorkshopSampleRate*115/1000);
+        for(int I=0;I<Data.Num();++I)
+        {
+            const float T=float(I)/WorkshopSampleRate;
+            const float Env=FMath::Min(1.f,T*285.f)*FMath::Exp(-23.f*T)*FMath::Min(1.f,(.115f-T)*90.f);
+            Data[I]=int16(2680.f*Env*FMath::Sin(2.f*UE_PI*(1690.f+490.f*T)*T));
+        }
+        return Data;
+    }();
+    PlayWorkshopSamples(World,Confirm,1,1.f,1.f,EWorkshopBus::Notice,&At);
+}
+
+void Vectra::PlayPatioSlider(UWorld* World,FVector Point,bool Opening)
+{
+    if(!CanPlayWorkshopAudio(World)) return;
+    // One moving pane. Retire the old recording before its final latch.
+    static TMap<TWeakObjectPtr<UWorld>,TWeakObjectPtr<UAudioComponent>> Active;
+    for(auto It=Active.CreateIterator();It;++It)
+        if(!It.Key().IsValid() || !It.Value().IsValid()) It.RemoveCurrent();
+    if(auto* Prior=Active.FindRef(World).Get()) Prior->FadeOut(.024f,0.f);
+    static uint32 NextOpen=0,NextShut=0;
+    const TCHAR* Take=Opening
+        ? (NextOpen++%2 ? TEXT("PatioOpen1") : TEXT("PatioOpen0"))
+        : (NextShut++%2 ? TEXT("PatioShut1") : TEXT("PatioShut0"));
+    if(!StudioMaster(Take)) Take=Opening ? TEXT("Slide") : TEXT("SlideClose");
+    Active.Add(World,PlayFixture(World,Take,Point,.31f));
+}
+
+void Vectra::PlayDelivery(UWorld* World,AActor* Office)
+{
+    if(!CanPlayWorkshopAudio(World) || NoticeGain(World)<=0.f) return;
+    // Gear, groceries and pizza can arrive on separate ticks of the same visit.
+    // Coalesce the chime alone, leaving each delivery and receipt independent.
+    static TMap<TWeakObjectPtr<UWorld>,double> LastRing;
+    for(auto It=LastRing.CreateIterator();It;++It)
+        if(!It.Key().IsValid()) It.RemoveCurrent();
+    const double Now=World->GetTimeSeconds();
+    if(const double* Previous=LastRing.Find(World); Previous && Now>=*Previous && Now-*Previous<.9) return;
+    LastRing.Add(World,Now);
     TriggerNoticeDuck(World, 0.9f);
+    const FVector Bell=IsValid(Office) ? Office->GetActorLocation()+FVector(-220.,-210.,168.) : FVector::ZeroVector;
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("VectraListen49")))
+        UE_LOG(LogTemp,Display,TEXT("LISTEN49 chime %.2f"),Now);
+#endif
 
     static int32 BellIdx=0;
     const TCHAR* BellName=(BellIdx++ & 1) ? TEXT("Doorbell1") : TEXT("Doorbell0");
@@ -1078,10 +1260,9 @@ void Vectra::PlayDelivery(UWorld* World,AActor* Entrance)
         TArray<int16> BellPcm;
         BellPcm.SetNumUninitialized(RawBell.Num());
         for (int32 I=0; I<RawBell.Num(); ++I)
-            BellPcm[I]=int16(FMath::Clamp(RawBell[I]*.092f,-0.92f,0.92f)*32767.f);
-        if (IsValid(Entrance))
+            BellPcm[I]=int16(FMath::Clamp(RawBell[I]*.070f,-0.92f,0.92f)*32767.f);
+        if (IsValid(Office))
         {
-            const FVector Bell=Entrance->GetActorLocation()+FVector(0.,0.,168.);
             PlayWorkshopSamples(World,BellPcm,1,1.f,1.f,EWorkshopBus::Notice,&Bell);
             return;
         }
@@ -1118,9 +1299,8 @@ void Vectra::PlayDelivery(UWorld* World,AActor* Entrance)
         }
         return Mono;
     }();
-    if (IsValid(Entrance))
+    if (IsValid(Office))
     {
-        const FVector Bell=Entrance->GetActorLocation()+FVector(0.,0.,168.);
         PlayWorkshopSamples(World,Hall,1,1.f,1.f,EWorkshopBus::Notice,&Bell);
         return;
     }

@@ -23,12 +23,33 @@ def digest(path):
         return hashlib.file_digest(data, "sha256").hexdigest()
 
 
+# UE can cook with a missing constructor material and fall back to an engine
+# font. Both change the GPU workload even when the game starts normally.
+RENDER_ASSETS = {
+    "Engine/Content/EngineMaterials/Widget3DPassThrough_Opaque.uasset",
+    "Vectra/Content/Vectra/Art/M_Envy.uasset",
+    "Vectra/Content/Identity/Logo03/SE-03-Horizontal.png",
+    "Vectra/Content/Identity/Logo03/SE-03-Icon.png",
+    *(f"Vectra/Content/Vectra/Art/T_Envy{atlas}.{part}"
+      for atlas in ("Home", "Works") for part in ("uasset", "ubulk")),
+    *(f"Vectra/Content/Identity/Fonts/SourceCodePro-{weight}.ttf"
+      for weight in ("Medium", "SemiBold", "Bold")),
+}
+
+
+def verify_visuals(members):
+    missing = RENDER_ASSETS.difference(members)
+    if missing:
+        raise ValueError("Missing visual assets in Windows stage: " + ", ".join(sorted(missing)))
+
+
 def bundle(stage, crt, payload):
     # The signed-off contact bank can only be distributed inside the complete game pak.
     subprocess.run([sys.executable, "-I", "-B", ROOT / "Tools/StageHardware.py",
                     "audit", "--package", stage], check=True, cwd=ROOT)
     manifest = (stage / "Manifest_UFSFiles_Win64.txt").read_text(encoding="utf-8-sig")
     members = {s.split("\t")[0] for s in manifest.splitlines()}
+    verify_visuals(members)
     for name in members:
         if re.search(r"(?i)(^|/)(Source|Saved|Private|AudioSource|\.git|Intermediate)/"
                      r"|\.(sav\w*|log|wav|mp3|flac|dmp|pdb|cpp|cs|py|key|pem|pfx|env|zip|bat|ps1)$", name):

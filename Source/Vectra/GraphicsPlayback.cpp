@@ -395,8 +395,15 @@ void AVectraLab::TestGraphics()
            RoomLighting(2.f,1.45f),TEXT("quality"));
         Graphics.ScaleIndex=3;
         Graphics.Configure(false);
-        Verify(Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"))==32 &&
+        Verify(Value(TEXT("r.HZBOcclusion"))==1 &&
+            Value(TEXT("r.TemporalAA.Quality"))==2 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.TracingOctahedronResolution"))==5 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"))==24 &&
             Value(TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"))==2 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO"))==1 &&
+            Value(TEXT("r.ScreenPercentage"))==100 &&
+            Value(TEXT("r.SecondaryScreenPercentage.GameViewport"))==100 &&
+            RoomLighting(2.f,1.45f) &&
             Value(TEXT("r.AntiAliasingMethod"))==Graphics.AAMethod() &&
             Value(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"))==4 &&
             Value(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"))==2 &&
@@ -405,7 +412,11 @@ void AVectraLab::TestGraphics()
             Value(TEXT("r.DynamicGlobalIlluminationMethod"))==1,TEXT("native quality gather"));
         Graphics.ScaleIndex=1;
         Graphics.Configure(false);
-        Verify(Value(TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"))==1 &&
+        Verify(Value(TEXT("r.HZBOcclusion"))==0 &&
+            Value(TEXT("r.TemporalAA.Quality"))==1 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.TracingOctahedronResolution"))==8 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"))==16 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"))==1 &&
             Value(TEXT("r.Lumen.Reflections.DownsampleFactor"))==1,TEXT("scaled quality restore"));
     });
     Click(6.57f,538,260);

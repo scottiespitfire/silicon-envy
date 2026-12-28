@@ -26,7 +26,7 @@
             if(Job<0 || Job>JobIndex()) return 0;
             const auto& Card=Venture.Cards[Job];
             if(!Card.Temp && !Card.Watts) return 100; // No stress evidence on legacy stock.
-            const int Work[]={2,8,10,0,14,4};
+            const int Work[]={2,8,10,0,14,4,4};
             const int Heat=Card.Temp>72 ? 2*(Card.Temp-72) : 0;
             const int Assembly=6*(4-Craft::GradeCount(Marks[Job]&Craft::Prep));
             const int Load=Card.Watts>JobBoard(Job).PowerWatts ? 10 : 0;
@@ -73,7 +73,7 @@
         double ServiceInterval41(int Job) const
         {
             if(Job<0 || Job>JobIndex()) return 0.;
-            constexpr int Intervals[]={240,180,150,300,120,210};
+            constexpr int Intervals[]={240,180,150,300,120,210,240};
             return Intervals[Venture.Cards[Job].Buyer];
         }
         double ServiceSeconds41(int Job) const

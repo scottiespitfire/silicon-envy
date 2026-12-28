@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class AActor;
+class APlayerCameraManager;
 class UAudioComponent;
 class UMaterialInterface;
 class UStaticMesh;
@@ -11,6 +12,7 @@ class UWorld;
 namespace Vectra
 {
     class FCompanySimulation;
+    struct FCarryHandsInput;
     // Kitchen snapshots keep stable countertop states. The company owns
     // ingredient counts. A paid serving is charged on the first sip or bite.
     class FKitchen
@@ -35,6 +37,8 @@ namespace Vectra
 #endif
         // Eye and Aim use office-local centimeters and a unit view direction.
         void Tick(float Delta,FVector Eye,FVector Aim,bool Muted,bool ReducedMotion);
+        bool PoseHands(FCarryHandsInput& Hands,const APlayerCameraManager* CameraPOV) const;
+        void Breeze(float WindowOpen,float DoorOpen,double Seconds,bool ReducedMotion);
         bool Interact(FVector Eye,FVector Aim,bool Pressed,bool Muted,FString& Prompt,FString& Status,FCompanySimulation& Sim,
                       bool TrayAvailable=true);
         static FVector CanHome() { return {-65.,170.,91.}; }

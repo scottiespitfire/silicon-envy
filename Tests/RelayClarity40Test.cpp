@@ -316,8 +316,72 @@ static void CheckRetest()
     assert(!History.Best40.Id && !History.BestMarks40);
 }
 
+static void CheckPreview50()
+{
+    for(const bool Upgrade : {false,true})
+    {
+        auto S=Sim::NewCompany(true);
+        assert(S.Offer(1,0,false,S.Revision()));
+        if(Upgrade) assert(S.SetCapacity(true,S.Revision()));
+        const auto Draft=S.Snapshot();
+        const auto Base=Book::JaeDraft50(S,false);
+        const auto Extra=Book::JaeDraft50(S,true);
+        assert(S.Snapshot()==Draft && Base.BaseNet==93 && Extra.BaseNet==75);
+        assert(Base.TurnLow<35.f && Extra.TurnLow>35.f);
+        Assemble(S);
+        Book H;
+        FRun37 R;
+        R.Id=++H.Serial; R.Job=0; R.Spec=S.GetOrder().Lab.Board(); R.Product=S.BuildSpec();
+        R.Target=S.RequiredScore(); R.Defects=FAssemblyDefects::Clean();
+        FBenchTuningConfig Config; Config.Product=R.Product;
+        const auto Result=ReadBenchmarkRun(R.Spec,R.Tune,1.f,Config,R.Defects);
+        assert(Result.Stable && Result.Final.PassedSpec);
+        assert((Upgrade ? Extra.TurnLow : Base.TurnLow)==Result.HairpinMinFPS);
+        R.Score=Result.Final.Metrics.TunedScore; R.Hairpin=Result.HairpinMinFPS; R.Passed=1;
+        assert(S.StartBenchmark(S.Revision()));
+        S.ScheduleBenchmark(-1,R.Score);
+        S.Advance(Sim::BenchmarkSeconds);
+        assert(S.MeetsSpec() && S.SetCraft(Craft::All,S.Revision()));
+        R.Net=S.ProjectedProfit(0); R.Premium=S.CertifiedPremium();
+        H.Finish40(R,Book::Stable40,Craft::All);
+        const int Turn=H.PreviewTurn50(S);
+        assert(Turn==int(R.Hairpin) && (Turn>=S.TurnGoal41(0))==Upgrade);
+        const int Stars=S.RatingFor(0,Turn);
+        assert(Stars==(Upgrade ? 5 : 4) && !S.TurnFPS41(0));
+        auto Wrong=H;
+        Wrong.Latest.Job=1; assert(!Wrong.PreviewTurn50(S));
+        Wrong=H; Wrong.Latest.Score++; assert(!Wrong.PreviewTurn50(S));
+        Wrong=H; Wrong.Latest.Product.Buyer=0; assert(!Wrong.PreviewTurn50(S));
+        Wrong=H; Wrong.Latest.Hairpin=34.999f; assert(Wrong.PreviewTurn50(S)==34);
+        assert(S.LiftCard(S.Revision()));
+        S.RecordTurn41(int(R.Hairpin));
+        assert(S.RatingFor(0)==Stars && Wrong.PreviewTurn50(S)==Turn);
+        assert(S.ReturnCard(S.Revision()) && !S.TurnFPS41(0));
+        assert(H.PreviewTurn50(S)==Turn && S.RatingFor(0,H.PreviewTurn50(S))==Stars);
+        // An electrically stable score with no certificate cannot become a best
+        // certified profile. A legacy reference still round-trips unchanged.
+        Book Legacy;
+        R.Premium=Craft::Value(Craft::Prep); R.Net=999; R.Id=++Legacy.Serial;
+        Legacy.Finish40(R,Book::Stable40,Craft::Prep);
+        assert(!Legacy.Best40.Id && !Legacy.BestCertified50());
+        Legacy.Best40=R; Legacy.BestMarks40=Craft::Prep;
+        FArchive Ar;
+        assert(Legacy.Fields40(Ar) && !Legacy.BestCertified50());
+        Book Restored=Legacy;
+        Restored.Best40={}; Restored.BestMarks40=0;
+        Ar.Index=0; Ar.Read=true;
+        assert(Restored.Fields40(Ar) && Restored==Legacy && !Restored.BestCertified50());
+        auto Fresh=H.Latest; Fresh.Id=++Legacy.Serial;
+        Legacy.Finish40(Fresh,Book::Stable40,Craft::All);
+        assert(Legacy.BestCertified50() && Legacy.Best40.Id==Fresh.Id);
+        R.Id=++Legacy.Serial; Legacy.Finish40(R,Book::Stable40,Craft::Prep);
+        assert(Legacy.BestCertified50() && Legacy.Best40.Id==Fresh.Id);
+    }
+}
+
 int main()
 {
+    CheckPreview50();
     FAssemblyDefects D{};
     D.bCoolerFilmRemoved=true; D.bThermalPasteApplied=true; D.ThermalPasteCoverage=.80f;
     const auto Block=[&](){return Book::StabilityBlock46(D,true,Craft::Film,true,Book::Stable40);};
@@ -326,6 +390,11 @@ int main()
     assert(Book::StabilityBlock46(D,false,Craft::Film,true,Book::Stable40));
     assert(Book::StabilityBlock46(D,true,Craft::Film,false,Book::Stable40));
     assert(!std::strcmp(Book::StabilityBlock46(D,true,Craft::Film,true,Book::Throttled40),"Thermal throttling"));
+    assert(std::strstr(Book::Remedy50(D,Craft::Film,Book::Throttled40),"stock"));
+    assert(std::strstr(Book::Remedy50(D,0,Book::Stable40),"assembly"));
+    D.ThermalPasteCoverage=.79f;
+    assert(std::strstr(Book::Remedy50(D,Craft::Film,Book::Stable40),"90%"));
+    D.ThermalPasteCoverage=.80f;
     D.ThermalPasteCoverage=.799f; assert(Block()); D.ThermalPasteCoverage=.8f;
     D.bBoardScorch=true; assert(Block()); D.bBoardScorch=false;
     D.MisalignedVramPads=1; assert(Block()); D.MisalignedVramPads=0;

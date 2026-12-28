@@ -58,6 +58,7 @@ namespace Vectra::CompanyFiles
         const auto& Work=S.Work;
         if((Work.GarageStyle45 && !Candidate.InGarage43()) || (Work.GarageStyle45&0xc0) ||
            (Work.GarageStyle45&3)==3 || (Work.GarageStyle45&12)==12 || (Work.GarageStyle45&48)==48) return false;
+        if(!Work.Living48.Valid(Candidate.ApprovedCount(),WorldTime(Candidate.ElapsedSeconds()).Day)) return false;
         if(Work.AwardExtras46>3 || (!Work.Award39 && Work.AwardExtras46)) return false;
         if(Work.Award39 && (Work.Award39>Candidate.ApprovedCount() || Work.Album.Wall || !(Work.MoveInBits&32))) return false;
         if(!Work.Board37.ValidFor(Candidate.Tier(),Candidate.FamilySize())) return false;
@@ -585,6 +586,10 @@ namespace Vectra::CompanyFiles
         else if(Ar.IsLoading()) S.Work.GarageStyle45=0;
         if(Version>=45) Ar<<S.Work.AwardExtras46;
         else if(Ar.IsLoading()) S.Work.AwardExtras46=S.Work.Award39 ? 3 : 0;
+        if(Version>=46) S.Work.Living48.Fields(Ar);
+        else if(Ar.IsLoading()) S.Work.Living48={};
+        if(Version>=47) S.Work.Living48.Extras(Ar);
+        else if(Ar.IsLoading()) S.Work.Living48.Migrate48();
         if (Version<9 && Ar.IsLoading()) FMemory::Memzero(State.FirstSeller, sizeof(State.FirstSeller));
         if (Ar.IsError()) return false;
         if (Ar.IsLoading())

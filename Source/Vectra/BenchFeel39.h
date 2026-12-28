@@ -161,6 +161,22 @@ namespace Vectra::Bench39
         return C<215.f ? EHeat::Cold : C<=235.f ? EHeat::Target :
                C<=250.f ? EHeat::High : EHeat::Scorched;
     }
+    // A scorched joint has received heat, but needs repair. It ends a sweep
+    // on release without contributing to the number of conducting joints.
+    struct FHeatCount50
+    {
+        int Cold=0, Set=0, Burnt=0;
+        constexpr void Read(float Peak)
+        {
+            switch(Joint(Peak))
+            {
+                case EHeat::Cold: ++Cold; break;
+                case EHeat::Scorched: ++Burnt; break;
+                default: ++Set; break;
+            }
+        }
+        constexpr bool Releasable() const { return !Cold && (Set || Burnt); }
+    };
     // Peak is a permanent grade. Tool cues follow the temperature at the
     // nozzle, even if this package was already set earlier in the pass.
     enum class EHeatCue40 { Warm, Set, Release, Lift, Burnt, Repair };

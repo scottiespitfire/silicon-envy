@@ -20,7 +20,7 @@ LAUNCH = runpy.run_path(str(ROOT / "Tools/Vectra.py"))
 BANK = runpy.run_path(str(ROOT / "Tools/StageHardware.py"))
 IDENTITY = ("Fonts/OFL.txt", "Fonts/SourceCodePro-Medium.ttf", "Fonts/SourceCodePro-SemiBold.ttf",
             "Fonts/SourceCodePro-Bold.ttf", "Logo03/SE-03-Icon.png", "Logo03/SE-03-Horizontal.png")
-EXTRA = [BANK["RELATIVE"], *(f"Content/Founders/Cast{i}.sev" for i in range(4)), *("Content/Identity/" + name for name in IDENTITY),
+EXTRA = [BANK["RELATIVE"], *(f"Content/Founders/Cast{i}.sev" for i in range(4)), "Content/Founders/Sam50.sev", *("Content/Identity/" + name for name in IDENTITY),
          *("Content/WorkshopAudio/" + name for name in ("Court.pcm", "Rooms.pcm", "Foley.pcm", "Credits.txt"))]
 
 

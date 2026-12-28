@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "BenchFault47.h"
 #include "BenchFanAudio.generated.h"
 
 class UAudioComponent;
@@ -13,8 +14,8 @@ class UBenchFanWave final : public USoundWaveProcedural
 {
     GENERATED_BODY()
 public:
-    void InitializeFan(float RPM,float Demand);
-    void SetFanSpeed(float RPM,float Demand);
+    void InitializeFan(float RPM,float Demand,int32 Cooler,Vectra::EBenchCue47 Cue);
+    void SetFanSpeed(float RPM,float Demand,Vectra::EBenchCue47 Cue);
     virtual Audio::EAudioMixerStreamDataFormat::Type GetGeneratedPCMDataFormat() const override
     {
         return Audio::EAudioMixerStreamDataFormat::Float;
@@ -28,5 +29,7 @@ private:
 namespace Vectra
 {
     // Game thread. Pass only live benchmark telemetry. Zero releases this voice.
-    void UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM,float UsagePercent=0.f);
+    // FEdition::Cooler selects stock dual, single or triple at motor start.
+    void UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM,
+                        float UsagePercent=0.f,int32 Cooler=0,EBenchCue47 Cue=EBenchCue47::None);
 }

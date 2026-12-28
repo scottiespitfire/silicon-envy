@@ -1330,6 +1330,8 @@ void AVectraLab::TestHome()
     Key(43.65f,EKeys::Two);
     Check(44.00f,TEXT("browser reopens supplier"),[DesktopApp](){return DesktopApp(0);});
     Key(44.11f,EKeys::Escape);
+    Check(44.27f,TEXT("close supplier to desktop"),[this](){return View==EView::Desk && bDesktop && !bSettings;});
+    Key(44.36f,EKeys::Escape);
     Check(44.80f,TEXT("leave computer with apartment intact"),[this,Walking](){
         return Walking() && Home.Pack()==Decor;
     });
@@ -1431,6 +1433,12 @@ void AVectraLab::TestHome()
     });
     Shot(72.13f,TEXT("PaidDuringVideo.png"));
     Key(72.90f,EKeys::Escape);
+    At(73.09f,[this,Passed](){
+        if(View!=EView::Desk || !bDesktop || bSettings || Entertainment.Site || Mode->Simulation.Cash()!=898 ||
+           Mode->Simulation.Dispatch()!=Vectra::EDispatch::Collected || Mode->Simulation.CartTotal()!=512)
+        { *Passed=false; UE_LOG(LogTemp,Error,TEXT("Drift TV exit lost the paid order or desktop")); }
+    });
+    Key(73.23f,EKeys::Escape);
     Look(73.76f,-248,445,FVector(-390,445,50));
     Key(74.25f,EKeys::E);
     At(75.11f,[this,Passed,Clock](){
@@ -1457,7 +1465,7 @@ void AVectraLab::TestHome()
         if(Home.Decorating() || Home.Pack()!=Customized)
         { *Passed=false; UE_LOG(LogTemp,Error,TEXT("Home paint cancel failed")); }
     });
-    Key(79.46f,EKeys::E);
+    Key(79.46f,EKeys::B);
     HoldPaint(80.03f,5.55f);
     Key(85.86f,EKeys::Enter);
     At(86.49f,[this,Passed](){
@@ -1527,6 +1535,10 @@ void AVectraLab::TestHome()
             !Home.BagVisible() && Restorable(S);
     });
     Key(96.15f,EKeys::Escape);
+    Household(96.32f,TEXT("close pantry to desktop"),855,[this](const FCompany& S){
+        return View==EView::Desk && bDesktop && !bHouseholdShop && S.GroceriesOrdered();
+    });
+    Key(96.46f,EKeys::Escape);
 
     // The courier runs in real time while we fill the can. A delivery
     // needs empty hands even if the player is looking directly at the bag.

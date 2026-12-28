@@ -20,7 +20,7 @@ Check39(57.35f,TEXT("path_link"),[this,&Sim](){
 });
 Click(57.75f,889,88);
 ReadbackDelay+=1.34f;
-Key(57.02f,EKeys::V);
+At(57.02f,[this](){SetView(EView::Walk);});
 const auto Walk45=[this,&At](float Time,double X,double Y,float Yaw,float Pitch)
 {
     At(Time,[this,X,Y,Yaw,Pitch](){
@@ -29,7 +29,7 @@ const auto Walk45=[this,&At](float Time,double X,double Y,float Yaw,float Pitch)
     });
 };
 Walk45(57.60f,280,285,90,-19);
-Key(57.98f,EKeys::B);
+Key(57.98f,EKeys::Tab);
 Key(58.34f,EKeys::Six);
 Key(58.70f,EKeys::Enter);
 Check39(59.f,TEXT("cart_blocked"),[this](){
@@ -61,7 +61,7 @@ Check39(65.22f,TEXT("save_escape"),[this,&Sim](){
     return Recovered && SaveProgress(true);
 });
 Key(65.52f,EKeys::E);
-Key(66.43f,EKeys::F2);
+Click(66.43f,693,88);
 Key(66.9f,EKeys::One);
 Key(67.34f,EKeys::Enter); Key(67.94f,EKeys::Enter);
 Key(68.45f,EKeys::Escape);
@@ -92,12 +92,21 @@ Check39(74.78f,TEXT("wage_quote"),[this,&Sim](){
     return CompanyPage42==3 && Action45==FLine45::Delegate && Sim.Line45().Active==1 && Sim.Cash()==622;
 });
 Key(75.17f,EKeys::D); Key(75.63f,EKeys::Escape);
-Walk45(75.86f,244,-217,-136,-25);
+Walk45(75.86f,244,-217,-146,-16);
 Check39(76.14f,TEXT("assembly_live"),[&Sim,Visible45](){
     return Sim.Line45().Auto && Sim.Line45().Stage(Sim.ElapsedSeconds())==FLine45::Assembling &&
         Sim.Cash()==598 && !Visible45(TEXT("KitBox45")) && Visible45(TEXT("SamDriver45")) && Visible45(TEXT("GarageLot45"));
 });
-Shot(76.33f,TEXT("Work45.png"));
+Shot(76.33f,TEXT("Kit48.png"));
+// Catch the work itself after Sam has brought the kit to the jig.
+ReadbackDelay+=2.5f;
+Shot(76.18f,TEXT("Work45.png"));
+Key(76.26f,EKeys::E);
+Check39(76.49f,TEXT("ask_sam"),[this](){
+    return bAtGarage44 && View==EView::Walk && !GarageReply48.IsEmpty() &&
+           GarageTalkUntil48>GetWorld()->GetTimeSeconds();
+});
+Shot(76.58f,TEXT("AskSam48.png"));
 // In a dedicated non-realtime run move the listener beside the two stations.
 const bool Hear45=FParse::Param(FCommandLine::Get(),TEXT("VectraFloorMix45"));
 if(Hear45)
@@ -132,6 +141,7 @@ if(Hear45)
     ReadbackDelay+=10.5f;
 }
 else At(76.70f,[&Sim](){Sim.Advance(float(Sim.Line45().Left(Sim.ElapsedSeconds()))+.3f);});
+Walk45(77.10f,268,32,54,-20);
 Check39(77.26f,TEXT("test_live"),[&Sim,Visible45](){
     return Sim.Line45().Stage(Sim.ElapsedSeconds())==FLine45::Testing && Visible45(TEXT("SamProbe45")) &&
         !Visible45(TEXT("SamDriver45"));
@@ -143,5 +153,31 @@ Check39(78.66f,TEXT("style_reload"),[this,&Sim](){
         Sim.Line45().Auto && Sim.Cash()==598;
     ActiveSlot=INDEX_NONE;
     return OK45;
+});
+// A restored lease is immediately walkable. Stay in first person and use
+// reverse movement to walk out through the same opening without a camera cut.
+const bool Listen49=FParse::Param(FCommandLine::Get(),TEXT("VectraListen49"));
+if(Listen49) At(78.81f,[this](){ UAudioMixerBlueprintLibrary::StartRecordingOutput(this,20.f); });
+At(78.84f,[this](){ Court.SetGate(true); });
+Look(78.88f,920.,Vectra::FGarageRoute49::CenterY,0.f,-5.f);
+Key(79.29f,EKeys::W,2.95f);
+ReadbackDelay+=6.26f;
+Check39(76.5f,TEXT("front_door_to_garage"),[this,&Sim](){
+    const FVector P=Walker->GetActorLocation()-Office->GetActorLocation();
+    return bAtGarage44 && GarageSpace44 && Walker->bGarage44 && Sim.Cash()==598 &&
+        P.X>1480. && P.X<1560. && FMath::Abs(P.Y-Vectra::FGarageRoute49::CenterY)<20. && PlayerOwner->GetViewTarget()==Walker.Get();
+});
+Key(76.92f,EKeys::S,2.95f);
+Key(80.21f,EKeys::D,5.06f);
+ReadbackDelay+=2.82f;
+Key(82.83f,EKeys::S,3.6f);
+ReadbackDelay+=8.75f;
+Check39(78.18f,TEXT("return_to_front_door"),[this,&Sim](){
+    const FVector P=Walker->GetActorLocation()-Office->GetActorLocation();
+    return !bAtGarage44 && !Walker->bGarage44 && GarageSpace44 && Sim.Cash()==598 &&
+           P.X>120. && P.X<245. && P.Y>590. && P.Y<646. && FMath::Abs(PlayerOwner->GetControlRotation().Yaw)<1.;
+});
+if(Listen49) At(78.29f,[this](){
+    UAudioMixerBlueprintLibrary::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("Listen49"),FString());
 });
 #include "ReturnsPlayback45.inl"

@@ -8,6 +8,7 @@
 #include "AfterHoursPanel.inl"
 #include "WorldClock.h"
 #include "LocalNews.h"
+#include "StudioRecordings.h"
 #include "CherryQuizState.h"
 #include "CompanySimulation.h"
 #include "Kitchen.h"
@@ -28,6 +29,18 @@
 
 namespace Vectra
 {
+    static LocalNews::FBulletin NewsItem(const FInWorldTime& Time,const LocalNews::FNewsFacts47& Facts={})
+    {
+        static const bool HasSpots=StudioMaster(TEXT("Report75"))!=nullptr;
+        static const unsigned DeskMask=[](){
+            unsigned Mask=0;
+            for(int I=0;I<8;++I)
+                if(StudioMaster(*FString::Printf(TEXT("Report%d"),83+I))) Mask|=1u<<I;
+            return Mask;
+        }();
+        return LocalNews::Current(Time,HasSpots,Facts,DeskMask);
+    }
+
     namespace Interior
     {
         using FBatch = UInstancedStaticMeshComponent;
@@ -185,6 +198,7 @@ namespace Vectra
         using FBatch=Interior::FBatch;
         using FDye=Interior::FDye;
         Interior::FCircuit Circuits[5];
+        bool Outage48=false;
         bool BenchPresent=true;
         FDye *Shade=nullptr,*Walls=nullptr,*Spare=nullptr,*Pile=nullptr,*Binding=nullptr;
         FBatch* RugLayers[3]{};
@@ -196,7 +210,10 @@ namespace Vectra
         UPrimitiveComponent* Leads[3]{};
         FBatch *Accent=nullptr,*Wet=nullptr,*Sleeve=nullptr;
         USceneComponent* Roller=nullptr;
-        static constexpr double LeftEdge=-78., StripWidth=26.8, BaseZ=10., TopZ=277., WallY=699.67;
+        // Inside the sill return (-75.5), patio trim (56) and crown.
+        // Aim, projection, wet strokes and dry paint use one rectangle.
+        static constexpr double LeftEdge=-74., RightEdge=55., BaseZ=10., TopZ=272., WallY=699.67;
+        static constexpr double StripWidth=(RightEdge-LeftEdge)/Lanes;
         UProceduralMeshComponent* FoliageMesh[2]{};
         UProceduralMeshComponent* DeskFoliageMesh[2]{};
         int DryStage[2]={INDEX_NONE,INDEX_NONE};
@@ -356,7 +373,7 @@ namespace Vectra
         {
             using namespace Interior;
             Accent=B.Finish(Bedroom[0]);
-            Put(Accent,{-11.,699.88,143.5},{134.,.20,267.});
+            Put(Accent,{(LeftEdge+RightEdge)*.5,699.88,(BaseZ+TopZ)*.5},{RightEdge-LeftEdge,.20,TopZ-BaseZ});
             Wet=B.Finish(Bedroom[1]);
             for(int I=0;I<Lanes;++I) Put(Wet,{0,0,0},{.01,.01,.01});
             Roller=NewObject<USceneComponent>(B.Owner);
@@ -420,13 +437,15 @@ namespace Vectra
         UTextRenderComponent *ShopName=nullptr,*ShopProduct=nullptr,*ShopSpec=nullptr;
         FBatch* ShopBand=nullptr;
         double ReportTime=-1.;
+        LocalNews::FNewsFacts47 NewsFacts47{};
+        int LastBeat47=INDEX_NONE,LastVoice47=0;
         FString ReportLines[3][2];
         FString MilestoneLine1,MilestoneLine2;
         int32 ReportJob=INDEX_NONE, ReportPairs=0;
         FString CaptionAt(const FInWorldTime& Time) const
         {
             const int32 Story=LocalNews::Airing(Time.Seconds,ReportTime);
-            if(Story==INDEX_NONE) return LocalNews::Caption(Time);
+            if(Story==INDEX_NONE) return LocalNews::Caption(Time,NewsItem(Time,NewsFacts47));
             return ReportLines[Story][FMath::Fmod(Time.Seconds,LocalNews::StorySeconds)>=LocalNews::StorySeconds*.5 ? 1 : 0];
         }
         void UpdateShop(const FCompanySimulation& Sim,bool InCompany)
@@ -437,8 +456,12 @@ namespace Vectra
             ReportJob=Job;
             ReportPairs=Pairs;
             ReportTime=-1.;
+            NewsFacts47={};
+            LastMinute=INDEX_NONE;
             if(Job<0) return;
             const auto Card=Sim.LatestApproval();
+            NewsFacts47.Jules=Sim.JulesApprovedAt47();
+            if(Job>0) NewsFacts47.Shop=Card.ApprovedAt;
             if(Card.ApprovedAt<0.) return;
             ReportTime=Pairs ? Sim.Pairs().LastPaidAt : Card.ApprovedAt;
             auto SetLine=[](UTextRenderComponent* Line,const FString& Words)
@@ -912,7 +935,9 @@ namespace Vectra
 
         void Bulletin()
         {
-            const auto Item=LocalNews::Current(Now);
+            const auto Item=NewsItem(Now,NewsFacts47);
+            LastVoice47=Item.Voice;
+            LastBeat47=LocalNews::CaptionBeat47(Now.Seconds,LastVoice47);
             const int32 Segment=Item.Slot;
             const int32 Story=Channel==2 ? 3 : Item.Shot;
             // If the player is elsewhere, the next look picks up the
@@ -1061,8 +1086,8 @@ namespace Vectra
             Tint(BedroomCeiling,Top==0 ? Bedroom[0] : Ceilings[Top]);
             Tint(Cupboards,Fronts[Finish]);
             Tint(Cabinets,Finish==0 ? FLinearColor(.53f,.48f,.39f) : Fronts[Finish]);
-            if(Cupboards) Cupboards->SetScalarParameterValue(TEXT("Grain"),Finish==2 ? .06f : .67f);
-            if(Cabinets) Cabinets->SetScalarParameterValue(TEXT("Grain"),Finish==1 ? .67f : 0.f);
+            if(Cupboards) Cupboards->SetScalarParameterValue(TEXT("Grain"),Finish==2 ? .04f : .23f);
+            if(Cabinets) Cabinets->SetScalarParameterValue(TEXT("Grain"),Finish==1 ? .23f : 0.f);
 
             PlaceBooks(Bits);
         }
@@ -1329,9 +1354,27 @@ namespace Vectra
     {
         return Scene ? LocalNews::Guide(Seconds,Scene->ReportTime) : FString();
     }
+    int32 FHomeControls::NewsVoice(const FInWorldTime& Time) const
+    {
+        const int32 Story=Scene ? LocalNews::Airing(Time.Seconds,Scene->ReportTime) : INDEX_NONE;
+        if(Story==INDEX_NONE) return NewsItem(Time,Scene ? Scene->NewsFacts47 : LocalNews::FNewsFacts47{}).Voice;
+        // The screen carries the player's own company, score and buyer. No
+        // saved name or other player data ever leaves the game for narration.
+        if(Story==2 && !Scene->MilestoneLine1.IsEmpty())
+        {
+            const FString& Head=Scene->MilestoneLine1;
+            if(Head.StartsWith(TEXT("Tabby"))) return 47;
+            if(Head.Contains(TEXT("tuning bonus"))) return 48;
+            if(Head.StartsWith(TEXT("Whisper-quiet"))) return 49;
+            return 50;
+        }
+        if(Scene->ReportPairs) return 44+Story;
+        if(!Story) return Scene->ReportJob ? 41 : 40;
+        return 41+Story;
+    }
     FString FHomeControls::NewsCaption(const FInWorldTime& Time) const
     {
-        return Scene ? Scene->CaptionAt(Time) : LocalNews::Caption(Time);
+        return Scene ? Scene->CaptionAt(Time) : LocalNews::Caption(Time,NewsItem(Time));
     }
 #if !UE_BUILD_SHIPPING
     bool FHomeControls::BroadcastingSale() const
@@ -1367,6 +1410,8 @@ namespace Vectra
         Scene->ReportJob=INDEX_NONE;
         Scene->ReportPairs=0;
         Scene->ReportTime=-1.;
+        Scene->NewsFacts47={};
+        Scene->LastMinute=INDEX_NONE;
     }
     void FHomeControls::UpdateSupplies(const FCompanySimulation& Sim,bool InCompany)
     {
@@ -1534,6 +1579,18 @@ namespace Vectra
     int32 FHomeControls::QuizScore() const {return Scene ? Scene->Quiz.Score() : 0;}
     int32 FHomeControls::TVChannel() const { return Scene ? Scene->Channel : 0; }
 
+    int32 FHomeControls::FeatureVoice(double& ShotAge) const
+    {
+        ShotAge=0.;
+        if(TVChannel()!=3 || Scene->LastChapter<0) return 0;
+        // Match the on-screen chapter, including manual skips and reduced motion.
+        const int32 Chapter=Scene->LastChapter;
+        ShotAge=FMath::Fmod(FMath::Max(0.,Scene->Now.Seconds-Scene->FeatureStart),Scene->FramesPerShot/24.);
+        if(Chapter>=9 && Chapter<12 && Scene->Print001 && Scene->Print001->IsVisible() &&
+           !Scene->LastModel.IsEmpty()) return 72+(Chapter-9);
+        return 54+Chapter;
+    }
+
     bool FHomeControls::Restore(uint32 Bits)
     {
         if(!Valid(Bits)) return false;
@@ -1567,13 +1624,15 @@ namespace Vectra
     {
         if(Eye.Y<558. || Eye.Y>696. || Eye.X>7. || Direction.Y<.35) return false;
         const auto Hit=Eye+Direction*((FHomeScene::WallY-Eye.Y)/Direction.Y);
-        return Hit.X>=-78. && Hit.X<56. && Hit.Z>=10. && Hit.Z<=277.;
+        return Hit.X>=FHomeScene::LeftEdge && Hit.X<FHomeScene::RightEdge &&
+            Hit.Z>=FHomeScene::BaseZ && Hit.Z<=FHomeScene::TopZ;
     }
 
     FVector FHomeControls::PaintEdge(bool UpperRight)
     {
         // Facing +Y, so screen right is -X.
-        return UpperRight ? FVector(-78.,FHomeScene::WallY,277.) : FVector(56.,FHomeScene::WallY,10.);
+        return UpperRight ? FVector(FHomeScene::LeftEdge,FHomeScene::WallY,FHomeScene::TopZ) :
+            FVector(FHomeScene::RightEdge,FHomeScene::WallY,FHomeScene::BaseZ);
     }
 
     int FHomeControls::FirstUnpainted() const
@@ -1606,11 +1665,12 @@ namespace Vectra
     void FHomeControls::Roll(int Strip,float Seconds)
     {
         if(!Painting() || Strip<0 || Strip>=Lanes) return;
-        const double X=56.-FHomeScene::StripWidth*(Strip+.5);
+        const double X=FHomeScene::RightEdge-FHomeScene::StripWidth*(Strip+.5);
         float& Level=Coverage[Strip];
         Level=FMath::Min(1.f,Level+FMath::Clamp(Seconds,0.f,.1f)/.94f);
-        const double Height=267.*Level;
-        Scene->Roller->SetRelativeLocation(FVector(X,FHomeScene::WallY-3.5,273.5-260.*Level));
+        const double Height=(FHomeScene::TopZ-FHomeScene::BaseZ)*Level;
+        const double RollerZ=FMath::Lerp(FHomeScene::TopZ-3.5,FHomeScene::BaseZ+3.5,double(Level));
+        Scene->Roller->SetRelativeLocation(FVector(X,FHomeScene::WallY-3.5,RollerZ));
         // Tilt the handle toward the painter near the skirting board.
         Scene->Roller->SetRelativeRotation(FRotator(0.,0.,-78.*FMath::Clamp((Level-.76f)/.2f,0.f,1.f)));
         Scene->Roller->SetVisibility(true,true);
@@ -1618,7 +1678,7 @@ namespace Vectra
         {
             const FVector Size(FHomeScene::StripWidth,.13,Height);
             Scene->Wet->UpdateInstanceTransform(Strip,FTransform(FQuat::Identity,
-                FVector(X,FHomeScene::WallY,277.-Height*.5),Size/100.),false,true,true);
+                FVector(X,FHomeScene::WallY,FHomeScene::TopZ-Height*.5),Size/100.),false,true,true);
             Scene->Wet->SetVisibility(true);
         }
         if(FirstUnpainted()==INDEX_NONE)
@@ -2644,6 +2704,17 @@ namespace Vectra
         Facing.Pitch=FMath::RadiansToDegrees(FMath::Atan2(Sight.Z,Horizontal));
     }
 
+    void FHomeControls::Power48(bool Lost)
+    {
+        if(!Scene || (!Lost && !Scene->Outage48)) return;
+        Scene->Outage48=Lost;
+        if(Lost)
+        {
+            for(auto& Circuit:Scene->Circuits) Circuit.Set(false);
+        }
+        else Scene->Apply(Choices);
+    }
+
     void FHomeControls::Update(const FInWorldTime& Time,bool ReducedMotion)
     {
         if(!Scene) return;
@@ -2666,6 +2737,9 @@ namespace Vectra
                 Scene->LastWeatherDay!=Time.Day || Scene->LastWeatherHour!=FMath::FloorToInt(Time.Hour))) Scene->Bulletin();
         }
         const int32 Minutes=FMath::FloorToInt(Time.Hour*60.+1.e-8);
+        if(Scene->Channel==1 && Scene->LastVoice47>=83 && Scene->LastVoice47<=90 &&
+           Minutes==Scene->LastMinute && Scene->LastBeat47!=LocalNews::CaptionBeat47(Time.Seconds,Scene->LastVoice47))
+            Scene->Bulletin();
         if(Minutes!=Scene->LastMinute)
         {
             Scene->LastMinute=Minutes;

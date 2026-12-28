@@ -17,11 +17,13 @@
 #include "Neighborhood.h"
 #include "RealismGraphics.h"
 #include "EnvironmentalAudio.h"
+#include "GarageAudio49.h"
 #include "MoveInProps.h"
 #include "ApartmentKeys.h"
 #include "FounderProfile.h"
 #include "ArrivalLedger.h"
 #include "Entry36.h"
+#include "Apartment48.h"
 #include "Phone3D.h"
 #include "CarryHands.h"
 #include "CoopBot.h"
@@ -219,6 +221,9 @@ private:
     bool bAtGarage44=false;
     uint8 GarageStyle45=0;
     int32 GaragePreview45=INDEX_NONE;
+    Vectra::FGarageAudio49 GarageAudio49;
+    double GarageTalkUntil48=-1.;
+    FString GarageReply48;
     UPROPERTY() TObjectPtr<UAudioComponent> FloorMotor45;
     int GarageLastStage45=INDEX_NONE, GarageLastContact45=INDEX_NONE;
     void UpdateFloorMix45();
@@ -234,6 +239,12 @@ private:
     FVector HomeAnchor44=FVector::ZeroVector;
     FRotator HomeLook44=FRotator::ZeroRotator;
     void ToggleGarage44();
+    void UpdateGarageRoute49();
+    bool QuickMenu49();
+    enum class EQuick49 : uint8 { None, Jobs, Phone, Decor, Camera, Album, Guide, Peek, Round, Ball, Practice, Bot, Look, Mode, Wave, Chat };
+    EQuick49 QuickAction49=EQuick49::None, PendingQuick49=EQuick49::None;
+    bool QuickOpen49=false, QuickJobs49=false;
+    int QuickRow49=0;
     void ReturnHome44();
     void WalkGarage44();
     int32 ServiceJob41=0, ServiceChoice41=0;
@@ -383,6 +394,7 @@ private:
     char CatNameDraft[21]{};
     FString BrandError;
     bool bDesktop = true;
+    bool bAllApps50 = false;
     bool bMarketTab = false;
     int32 MarketRange = 0;
     bool bCashStatement = false;
@@ -407,6 +419,12 @@ private:
     int32 PhoneHomeCursor=0, PhonePizzaRow=0, PhoneGearRow=0, PhoneShopRow=0, PhoneGoalsPage=0;
     Vectra::FFounderProfile FounderProfile{}, FounderDraft{};
     Vectra::FApartmentKeys ArrivalKeys;
+    Vectra::FApartment48 Block48;
+    Vectra::FLiving48 Living48;
+    void ResetLiving48();
+    void UpdateLiving48();
+    bool LocalBoard48();
+    void CloseBoard48();
     Vectra::FEntry36 Entry36;
     bool bEntry36=false, bGuided36=true;
     uint8 EliReply36=0;
@@ -486,7 +504,7 @@ private:
     int32 SlidingRail=0, RailPreview=0;
     double LastRailAim=0., CupAngle=0.;
     int32 RailReadout=INDEX_NONE;
-    TWeakObjectPtr<USceneComponent> RailParts[5];
+    TWeakObjectPtr<USceneComponent> RailParts[6];
     void UpdateInstruments();
     bool HandleInstruments(bool Allowed);
     bool bWindowOpen = false;

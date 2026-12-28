@@ -199,6 +199,48 @@ if (Page==0)
     }
 
     const FKey Shortcuts[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven};
+    // Keep all apps and shortcuts available even on the first evening.
+    // The first grid is a view filter, never an unlock or a save field.
+    const bool Intro50=Sim.Starter() && Sim.ApprovedCount()==0;
+    if (Intro50)
+    {
+        const float Strip50=bAllApps50 ? 858.f : 116.f;
+        const bool More50=Over(Strip50,596,326,56);
+        Round(Strip50,596,326,56,6,More50 ? Raised : Graphite.CopyWithNewOpacity(.92f));
+        for(int32 Dot50=0;Dot50<4;++Dot50)
+            Round(Strip50+22+(Dot50%2)*12,614+(Dot50/2)*12,8,8,2,Signal);
+        Text(bAllApps50 ? TEXT("First order apps") : TEXT("All apps"),Strip50+63,612,22,White,0,true,211);
+        Text(TEXT(">"),Strip50+297,612,22,Signal,.5f,true);
+        if(More50 && Click) { bAllApps50=!bAllApps50; Cue(Vectra::UiOpen); AllowClickAt=Clock+.16; return; }
+    }
+    const bool Direct50=DeskPress46(EKeys::F)||DeskPress46(EKeys::R)||DeskPress46(EKeys::Y)||
+        DeskPress46(EKeys::S)||DeskPress46(EKeys::P)||DeskPress46(EKeys::I)||
+        DeskPress46(EKeys::Four)||DeskPress46(EKeys::Five)||DeskPress46(EKeys::Six)||DeskPress46(EKeys::Seven);
+    if(Intro50 && !bAllApps50 && !Direct50)
+    {
+        constexpr int32 FirstApps50[]={1,2,3,8,11,9};
+        const TCHAR* Names50[]={TEXT("Mail"),TEXT("Browser"),TEXT("Orders"),TEXT("Workshop"),TEXT("Cecil Pantry"),TEXT("After Hours")};
+        const FKey Keys50[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::W,EKeys::G,EKeys::A};
+        for(int32 Item50=0;Item50<6;++Item50)
+        {
+            const float X=193.f+172.f*(Item50/3), Y=165.f+161.f*(Item50%3);
+            const bool Hot=Over(X-77,Y-64,154,136);
+            Round(X-77,Y-64,154,136,6,Graphite.CopyWithNewOpacity(Hot?.68f:.3f));
+            Icon(FirstApps50[Item50],X-36,Y-50,72);
+            Text(Names50[Item50],X,Y+35,22,White,.5f,true,150);
+            if((Item50==0 && Unread)||(Item50==4 && Sim.GroceriesAtDoor())||
+               (Item50==3 && WaitingEquipment.Count())) Round(X+27,Y-54,16,16,8,WarnAmber);
+            if((Hot && Click)||DeskPress46(Keys50[Item50]))
+            {
+                if(Item50==4) { OpenPage(2); bHouseholdShop=true; }
+                else if(Item50==5) { OpenPage(6); Entertainment.Console.Open(); }
+                else OpenPage(FirstApps50[Item50]);
+                return;
+            }
+        }
+    }
+    else
+    {
     for(int32 I=1;I<=7;++I)
     {
         const float X=I<=4 ? 193.f : 365.f;
@@ -304,8 +346,8 @@ if (Page==0)
             Node<=Approvals ? Signal : Swatch(0x829ABB),2.5f);
         Round(Px-5,Py-5,10,10,5,Node<Approvals ? Signal : Node==Approvals ? White : Swatch(0x829ABB));
     }
-    Text(TEXT("Company Path"),539.2f,684.5f,20,Graphite.CopyWithNewOpacity(.88f),.5f,true,151);
-    Text(TEXT("Company Path"),538,683,20,White,.5f,true,151);
+    Text(TEXT("Roadmap"),539.2f,684.5f,20,Graphite.CopyWithNewOpacity(.88f),.5f,true,151);
+    Text(TEXT("Roadmap"),538,683,20,White,.5f,true,151);
     if((Click && JourneyHot) || DeskPress46(EKeys::P))
     {
         OpenPage(4);
@@ -355,6 +397,7 @@ if (Page==0)
         bBrandSelect=true; bBrandView=true; bCalendar=false;
         AllowClickAt=Clock+.16; Cue(Vectra::UiOpen); return;
     }
+    }
     if (bGuided36 || Setup46 || Invite46 || !OrderNotice.IsEmpty())
     {
         // Stay below the window-close target and above all checkout actions.
@@ -363,8 +406,8 @@ if (Page==0)
         Round(1034,108,450,100,8,Hot?Raised:Graphite.CopyWithNewOpacity(.96f));
         Round(1041,122,3,72,1.5f,CanBook ? Amber : Signal);
         Icon(GoalPage46,1055,136,44);
-        Text(bGuided36 ? Goal46 : FString(AppNames[GoalPage46]),1119,127,22,CanBook ? Amber : White,0,true,316);
-        Text(!bGuided36 && Setup46 ? Name46 : Detail46,1119,161,20,BodyText,0,false,316);
+        Text(bGuided36 || Invite46 ? Goal46 : FString(AppNames[GoalPage46]),1119,127,22,CanBook ? Amber : White,0,true,316);
+        Text(!bGuided36 && Setup46 && !Invite46 ? Name46 : Detail46,1119,161,20,BodyText,0,false,316);
         Stroke(1450,151,1457,158,Hot?White:MutedUI);
         Stroke(1457,158,1450,165,Hot?White:MutedUI);
         if (Hot && Click) { OpenGoal46(); return; }

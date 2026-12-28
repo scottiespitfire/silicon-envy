@@ -32,25 +32,36 @@ namespace
 void AVectraLab::UpdateInstruments()
 {
     if(!Office || !Mode) return;
-    if(!RailParts[0].IsValid() || RailParts[0]->GetOwner()!=Office.Get())
+    bool BindRail=!RailParts[0].IsValid() || RailParts[0]->GetOwner()!=Office.Get();
+    for(const auto& Part:RailParts) BindRail|=!Part.IsValid();
+    if(BindRail)
     {
         static const FName InstrumentTags[]={TEXT("BalconyOptics"),TEXT("WeatherMast"),TEXT("WeatherRotor"),
-            TEXT("WeatherIndoor"),TEXT("WeatherOutdoor")};
-        for(int I=0;I<5;++I) RailParts[I]=Office->FindComponentByTag<USceneComponent>(InstrumentTags[I]);
+            TEXT("WeatherIndoor"),TEXT("WeatherOutdoor"),TEXT("WeatherSill")};
+        static_assert(UE_ARRAY_COUNT(InstrumentTags)==UE_ARRAY_COUNT(RailParts));
+        for(int I=0;I<int(UE_ARRAY_COUNT(InstrumentTags));++I)
+            RailParts[I]=Office->FindComponentByTag<USceneComponent>(InstrumentTags[I]);
         RailReadout=INDEX_NONE;
+        for(const auto& Part:RailParts) if(!Part.IsValid()) return;
     }
-    for(const auto& Part:RailParts) if(!Part.IsValid()) return;
-    RailParts[0]->SetVisibility(InstrumentSetup.HasScope(),true);
-    for(int I=1;I<=4;++I) RailParts[I]->SetVisibility(InstrumentSetup.HasStation(),true);
-    if (auto* Sill=Office->FindComponentByTag<USceneComponent>(TEXT("WeatherSill")))
-        Sill->SetVisibility(InstrumentSetup.HasStation(),true);
+    const bool ScopeOwned=InstrumentSetup.HasScope(), StationOwned=InstrumentSetup.HasStation();
+    // Propagate from the mast and sill before checking the cups and LCDs.
+    for(int I:{0,1,5,2,3,4})
+    {
+        auto* Part=RailParts[I].Get();
+        const bool Show=I==0 ? ScopeOwned : StationOwned;
+        if((BindRail && (I==0 || I==1 || I==5)) || Part->IsVisible()!=Show)
+            Part->SetVisibility(Show,true);
+    }
     const bool OtherOwned=SlidingRail==1 ? InstrumentSetup.HasStation() : InstrumentSetup.HasScope();
     const int Other=OtherOwned ? (SlidingRail==1 ? InstrumentSetup.Station : InstrumentSetup.Scope) : -2000;
     const bool Preview=SlidingRail && !Vectra::FRailSetup::Obstruction(RailPreview,Other);
     const int ScopeY=Preview && SlidingRail==1 ? RailPreview : InstrumentSetup.Scope;
     const int SensorY=Preview && SlidingRail==2 ? RailPreview : InstrumentSetup.Station;
-    RailParts[0]->SetRelativeLocation({0.,double(ScopeY-488),0.});
-    RailParts[1]->SetRelativeLocation({317.,double(SensorY),98.});
+    const FVector ScopeAt(0.,double(ScopeY-488),0.), SensorAt(317.,double(SensorY),98.);
+    if(RailParts[0]->GetRelativeLocation()!=ScopeAt) RailParts[0]->SetRelativeLocation(ScopeAt);
+    if(RailParts[1]->GetRelativeLocation()!=SensorAt) RailParts[1]->SetRelativeLocation(SensorAt);
+    if(!StationOwned) return;
     const auto T=Vectra::WorldTime(Mode->Simulation.ElapsedSeconds());
     const int Wind=RailWind(T);
     if(!bReducedMotion && !bTitle)

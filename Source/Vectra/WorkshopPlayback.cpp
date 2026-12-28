@@ -101,6 +101,11 @@ void AVectraLab::TestWalk()
         return FMath::Abs(Eye.X - X) <= XTolerance && FMath::Abs(Eye.Y - Y) <= YTolerance &&
             FMath::Abs(Eye.Z - 165.) <= 1.;
     };
+    if(bAutomated && ActiveSlot==INDEX_NONE && FParse::Param(FCommandLine::Get(),TEXT("VectraLocalBoardTest")))
+    {
+#include "ExchangePlayback48.inl"
+        return;
+    }
     if (bOutdoor)
     {
         // Choose a repeatable spring downpour before capture. The normal
@@ -494,11 +499,18 @@ void AVectraLab::TestWalk()
     Face(36.10f, -62.f, -46.f);
     Shot(36.42f, TEXT("Delivery.png"));
     Key(36.89f, EKeys::E);
-    Check(37.21f, TEXT("open carton"), [this](){
-        return View == EView::Walk && Mode->Simulation.Kit() == Vectra::EKit::Delivered &&
-            bCartonOpen && Mode->Simulation.UnpackedCount() == 0 && OpenCarton && !OpenCarton->IsHidden();
+    // Verify both phases. Allow the 285 ms pull, the input frame and the
+    // next presentation tick before checking the open flaps.
+    Check(37.07f, TEXT("single carton crosses sill"), [this](){
+        return bCartonOpen && Mode->Simulation.UnpackedCount()==0 && Parcel && OpenCarton &&
+            (Parcel->IsHidden()!=OpenCarton->IsHidden());
     });
-    Shot(37.33f, TEXT("OpenBox.png"));
+    Check(37.53f, TEXT("open carton"), [this](){
+        return View == EView::Walk && Mode->Simulation.Kit() == Vectra::EKit::Delivered &&
+            bCartonOpen && Mode->Simulation.UnpackedCount() == 0 && OpenCarton && !OpenCarton->IsHidden() &&
+            Parcel && Parcel->IsHidden() && BoxContents && !BoxContents->IsHidden();
+    });
+    Shot(37.69f, TEXT("OpenBox.png"));
     // Each press moves one package. The third package is a tray holding
     // four chips. The final two transfers are the heatsink and fans.
     static_assert(Vectra::FDeliveryPieces::Packages == 5);
@@ -705,16 +717,22 @@ void AVectraLab::TestWalk()
             Sim.GetOrder().ShippedBoard().MemoryGB == 16 && !Sim.GetOrder().HasReference() && ReadMail == 3;
     };
 
-    // Escape exits a station but opens settings while walking. The old
-    // Tab shortcut must leave the player in place without opening the PC.
+    // Esc backs out one layer. Tab opens quick actions in place. Leaving
+    // the menu must restore walking before Esc can open settings.
     auto AtDesk = [OnFoot](){ return OnFoot(-158., -32., 39., 35.); };
     Key(94.43f, EKeys::Escape); // Close Orders before standing.
     Key(94.70f, EKeys::Escape);
     Check(95.32f, TEXT("stand at office desk"), [this, AtDesk](){
         return AtDesk() && !bWalkHints && !bSettings;
     });
-    Key(95.45f, EKeys::Tab);
-    Check(95.77f, TEXT("block Tab to PC"), [this, AtDesk](){ return AtDesk() && !bSettings; });
+    Key(95.36f, EKeys::Tab);
+    Check(95.54f, TEXT("Tab opens quick actions on foot"), [this, AtDesk](){
+        return AtDesk() && QuickOpen49 && !bSettings && PlayerOwner->bShowMouseCursor;
+    });
+    Key(95.61f, EKeys::Escape);
+    Check(95.81f, TEXT("escape closes only quick actions"), [this, AtDesk](){
+        return AtDesk() && !QuickOpen49 && !bSettings && !PlayerOwner->bShowMouseCursor;
+    });
     Key(95.90f, EKeys::Escape);
     Check(96.20f, TEXT("escape opens walk settings"), [this, AtDesk](){ return AtDesk() && bSettings; });
     Key(96.35f, EKeys::Escape);

@@ -3,12 +3,18 @@
 #include "Containers/Array.h"
 
 class UWorld;
+class UAudioComponent;
 
 namespace Vectra
 {
     // Game thread only. 48 kHz, mono, floating point with headroom.
+    // Optional private bank. Immutable until module unload, opened on the game thread.
+    const TArray<int16>* StudioMaster(const TCHAR* Name);
+    // Read-only interleaved stereo. Lifetime matches the studio bank.
+    TConstArrayView<int16> StudioProgram(const TCHAR* Name);
     bool CopyRecording(const TCHAR* Name, TArray<float>& Mono);
-    void PlayFixture(UWorld* World,const TCHAR* Name,FVector Location,float Gain=.25f,float Speed=1.f);
+    // A moving fixture can fade its previous take when travel reverses.
+    UAudioComponent* PlayFixture(UWorld* World,const TCHAR* Name,FVector Location,float Gain=.25f,float Speed=1.f);
     void ReadStudioMix(UWorld* World);
     float FxGain(UWorld* World);
     float AmbienceGain(UWorld* World);

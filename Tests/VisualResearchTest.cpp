@@ -17,7 +17,9 @@ struct FDelivery
 };
 
 static constexpr FDelivery GamerRoute[] = {
-    {4, 794, 1}, {8, 858, 2}, {16, 1006, 2}, {24, 1190, 2}, {32, 1360, 3}
+    // Legacy workshop owns the tools. $750 plus cumulative invoice margins
+    // $84, $114, $148, $184 and $170. Cross-check with FirstWorkshopTest.
+    {4, 834, 1}, {8, 948, 2}, {16, 1096, 2}, {24, 1280, 2}, {32, 1450, 3}
 };
 static constexpr FDelivery RetailRoute[] = {
     {16, 898, 1}, {24, 1082, 2}, {32, 1252, 3}

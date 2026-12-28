@@ -94,6 +94,7 @@ namespace Vectra
         void SetMoveIn(uint8 Bits);
         uint8 MoveInMask() const { return MoveInBits; }
         bool MoveInReady(int32 Bit) const { return (MoveInBits & (1u << Bit)) != 0; }
+        void Power48(bool Lost);
         void Update(const FInWorldTime& Time,bool ReducedMotion=false);
         // Office-local eye and unit camera direction. The same command path as
         // the PC calendar settles pending tests and couriers before waking up.
@@ -121,10 +122,12 @@ namespace Vectra
         bool FirstSaleVisible() const;
         FString NewsGuide(double Seconds) const;
         FString NewsCaption(const FInWorldTime& Time) const;
+        int32 NewsVoice(const FInWorldTime& Time) const;
 #if !UE_BUILD_SHIPPING
         bool BroadcastingSale() const;
 #endif
         int32 TVChannel() const;
+        int32 FeatureVoice(double& ShotAge) const;
         const TCHAR* TVTitle() const;
         int32 RadarHour() const;
         void StepProgram(int32 Step);

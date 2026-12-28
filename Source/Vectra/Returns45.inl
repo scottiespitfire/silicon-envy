@@ -1,4 +1,5 @@
 #include "GPUHardware.h"
+#include "Components/PointLightComponent.h"
 
 // Service claims live in FCompanySimulation. The physical card is a local
 // presentation of one claim, never the player's in-progress shipping sample.
@@ -162,6 +163,21 @@ bool AVectraLab::DrawReturn45(bool AtMat,bool EmptyHands)
             PlayerOwner->SetInputMode(Input);
             ReturnRev45=Company.Revision();
             bReturnWork45=true;
+            // A short-reach inspection lamp travels with this returned card.
+            // The ordinary ceiling light is behind the raised board here.
+            auto* Inspect50=NewObject<UPointLightComponent>(ReturnCard45.Get());
+            Inspect50->SetupAttachment(ReturnCard45->GetRootComponent());
+            Inspect50->SetMobility(EComponentMobility::Movable);
+            Inspect50->SetRelativeLocation({11.,-8.,23.});
+            Inspect50->SetCastShadows(false);
+            Inspect50->bUseInverseSquaredFalloff=false;
+            Inspect50->SetLightFalloffExponent(2.f);
+            Inspect50->SetIndirectLightingIntensity(0.f);
+            Inspect50->SetSourceRadius(6.f);
+            Inspect50->SetAttenuationRadius(48.f);
+            Inspect50->SetLightColor({.91f,.96f,1.f});
+            Inspect50->SetIntensity(5.8f);
+            Inspect50->RegisterComponent();
             AllowClickAt=Now+.22;
             if(auto* Shell=ReturnCard45->FindComponentByTag<USceneComponent>(CoverTag))
                 Shell->SetVisibility(false,true);

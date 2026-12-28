@@ -152,13 +152,15 @@ namespace HomeInterior
             }
         }
 
-        void Mount(AActor* Owner,USceneComponent* Root,UMaterialInterface* Paint,bool Fixed,FName Group=NAME_None)
+        void Mount(AActor* Owner,USceneComponent* Root,UMaterialInterface* Paint,FName Group=NAME_None)
         {
             auto Bind=[&](FDetail& Surface,FLinearColor Tint,float Rough,float Detail,bool Shadows=false)
             {
                 Surface.Mount(Owner,Root,Paint,Tint,Rough,Detail,false,Shadows,0.f,Group);
             };
-            Bind(Paper,{.79f,.71f,.54f},.86f,.68f,Fixed);
+            // The page blocks in the movable stack also cast a contact
+            // shadow on their current support. Keep the binding details cheap.
+            Bind(Paper,{.79f,.71f,.54f},.86f,.68f,true);
             Bind(Linen,{.83f,.78f,.66f},.72f,.42f);
             Bind(Indigo,{.032f,.068f,.108f},.56f,.52f);
             Bind(Ochre,{.56f,.22f,.06f},.62f,.36f);
@@ -182,7 +184,7 @@ namespace HomeInterior
             const double W=Widths[I];
             // Only the final book leans inward. Fit all ten between the stops
             // at -101.04 and -63.90 and rest the lower corner on the shelf.
-            const double Lean=I==9 ? 1.4 : 0.;
+            const double Lean=I==9 ? 1.77 : 0.;
             const double Push=.65*FMath::Sin(2.7*I);
             const double Lift=.5*W*FMath::Sin(FMath::DegreesToRadians(Lean));
             ConsoleBooks.Volume(I,{X+W*.5,-191.5+Push,34.+Lift},{float(Lean),0.,0.},
@@ -191,7 +193,7 @@ namespace HomeInterior
         }
         // Vertices use the same apartment coordinates as the cabinet. Keep
         // each root-relative transform at identity for the shared pivot.
-        ConsoleBooks.Mount(Owner,Owner->GetRootComponent(),Paint,true,TEXT("HomeConsole"));
+        ConsoleBooks.Mount(Owner,Owner->GetRootComponent(),Paint,TEXT("HomeConsole"));
 
         // Fixed bedroom rail, clear of the loose stack at its near end.
         FReading Books;
@@ -199,14 +201,16 @@ namespace HomeInterior
         for(int32 I=0;I<10;++I)
         {
             const double W=Widths[9-I]*.83;
-            const double Lean=I==9 ? 8.5 : 0.;
+            // Local +X points toward -Y on this rail. Lean the last volume
+            // back into its neighbour, resting on the inside bottom corner.
+            const double Lean=I==9 ? -3.39 : 0.;
             const double Pull=.6*FMath::Sin(1.9*I);
-            const double Lift=.5*W*FMath::Sin(FMath::DegreesToRadians(Lean));
+            const double Lift=.5*W*FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Lean)));
             Books.Volume(I+3,{-411.93+Pull,Y+W*.5,152.+Lift},{float(Lean),-90.,0.},
                 W,12.7+I%3,16.+(I*7)%8,Owner,Owner->GetRootComponent(),RailTitles[I]);
             Y+=W+(I==4 ? .42 : (I==8 ? .95 : .11));
         }
-        Books.Mount(Owner,Owner->GetRootComponent(),Paint,true);
+        Books.Mount(Owner,Owner->GetRootComponent(),Paint);
 
         FReading Paperbacks;
         double Z=0.;
@@ -218,7 +222,7 @@ namespace HomeInterior
             Paperbacks.Volume(I+2,Center-Pose.RotateVector({0.,-6.8,10.3}),Pose,W,13.6,20.6);
             Z+=W;
         }
-        Paperbacks.Mount(Owner,Stack,Paint,false);
+        Paperbacks.Mount(Owner,Stack,Paint);
     }
 
     inline USceneComponent* RailRoot(AActor* Owner,USceneComponent* Parent,const TCHAR* Name,FVector P)

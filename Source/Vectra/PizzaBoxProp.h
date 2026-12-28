@@ -441,33 +441,38 @@ namespace Vectra
                 if (!Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
                 return;
             }
-            if (Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
+            const bool Revealed = Actor->IsHidden();
+            if (Revealed) Actor->SetActorHiddenInGame(false);
 
-            if (PizzaState == 3 && Eyes)
+            const bool Carried = PizzaState == 3 && Eyes;
+            if (Carried)
             {
-                if (Actor->GetRootComponent()->GetAttachParent() != Eyes)
+                if (Root->GetAttachParent() != Eyes)
                     Actor->AttachToComponent(Eyes, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-                Actor->SetActorRelativeLocation(FVector(34., 0., -15.));
-                Actor->SetActorRelativeRotation(FRotator(-6.f, 0.f, 0.f));
             }
-            else
-            {
-                if (Actor->GetRootComponent()->GetAttachParent() != OfficeRef->GetRootComponent())
-                    Actor->AttachToActor(OfficeRef, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-                Actor->SetActorRelativeLocation(PlacedPos);
-                Actor->SetActorRelativeRotation(FRotator(0.f, PlacedYaw, 0.f));
-            }
+            else if (Root->GetAttachParent() != OfficeRef->GetRootComponent())
+                Actor->AttachToActor(OfficeRef, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+            const FVector Position = Carried ? FVector(34., 0., -15.) : PlacedPos;
+            const FRotator Rotation = Carried ? FRotator(-6., 0., 0.) : FRotator(0., PlacedYaw, 0.);
+            if (Root->GetRelativeLocation()!=Position || !Root->GetRelativeRotation().Equals(Rotation,1.e-5))
+                Root->SetRelativeLocationAndRotation(Position,Rotation);
 
             const float TargetLid = (PizzaState == 4 || PizzaState == 5) ? 102.f : 0.f;
             LidOpen = bReducedMotion ? TargetLid : FMath::FInterpConstantTo(LidOpen, TargetLid, FMath::Max(Delta, 0.f), 260.f);
-            if (Lid) Lid->SetRelativeRotation(FRotator(LidOpen, 0.f, 0.f));
+            const FRotator Hinge(LidOpen, 0.f, 0.f);
+            if (Lid && !Lid->GetRelativeRotation().Equals(Hinge,1.e-5)) Lid->SetRelativeRotation(Hinge);
 
             for (int32 I = 0; I < 6; ++I)
             {
                 const bool Show = I < PizzaSlices;
-                if (Slices[I]) Slices[I]->SetVisibility(Show, true);
-                if (PepLayer[I]) PepLayer[I]->SetVisibility(Show && PizzaKind == 1, false);
-                if (VegLayer[I]) VegLayer[I]->SetVisibility(Show && PizzaKind == 2, false);
+                if (Slices[I] && (Revealed || Slices[I]->IsVisible()!=Show))
+                    Slices[I]->SetVisibility(Show, true);
+                // Revealing a slice also reveals both toppings. Check them
+                // afterwards, including a recipe change at the same count.
+                const bool Pepperoni = Show && PizzaKind == 1;
+                const bool Vegetable = Show && PizzaKind == 2;
+                if (PepLayer[I] && PepLayer[I]->IsVisible()!=Pepperoni) PepLayer[I]->SetVisibility(Pepperoni);
+                if (VegLayer[I] && VegLayer[I]->IsVisible()!=Vegetable) VegLayer[I]->SetVisibility(Vegetable);
             }
         }
 

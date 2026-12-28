@@ -3,6 +3,8 @@
 #include "WorldClock.h"
 #include "YardWeather.h"
 #include "YardWildlife.h"
+#include "StreetLife48.h"
+#include "StreetWeather48.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -23,6 +25,8 @@ namespace Vectra
         Yard::FWeather Weather;
         FYardWind Wind;
         Yard::FWildlife Wildlife;
+        Yard::FStreetLife48 Street;
+        Yard::FStreetWeather48 Surfaces;
         UDirectionalLightComponent* Sun = nullptr;
         USkyAtmosphereComponent* Sky = nullptr;
         UVolumetricCloudComponent* CloudLayer=nullptr;
@@ -32,6 +36,9 @@ namespace Vectra
         UPointLightComponent *SkyFill=nullptr, *Bounce=nullptr, *Window=nullptr, *Sash=nullptr, *Porch=nullptr;
         struct FFinish { UMaterialInstanceDynamic* Material; FLinearColor Color; float Roughness; };
         TArray<FFinish> Leaves, Paving, GroundCover, Windows, Hills;
+        FFinish Rooms[8]{};
+        bool LastReduced=false;
+        float LastFlash=0.f;
         double LastLight = -2.;
         FVector Trunk = {-125.,1370.,-15.};
 
@@ -94,6 +101,10 @@ namespace Vectra
             Home->GetComponents(YardBatches);
             for(auto* Mesh:YardBatches)
             {
+                for(int I=0;I<8;++I)
+                    if(Mesh->ComponentHasTag(FName(TEXT("HomeGlass48"),I+1)))
+                        if(auto* M=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0)))
+                            Rooms[I]={M,M->K2_GetVectorParameterValue(TEXT("Color")),.36f};
                 if(Mesh->ComponentHasTag(TEXT("GardenBark")))
                 {
                     // Find the foot of the rightmost full-width sapling by the bench.
@@ -119,7 +130,7 @@ namespace Vectra
             }
         }
 
-        void Light(const FInWorldTime& Time)
+        void Light(const FInWorldTime& Time,bool Reduced)
         {
             const double Season=FMath::Sin(Time.Season*UE_DOUBLE_PI*.5);
             const double Arc=(Time.Hour-12.5)*UE_DOUBLE_PI/12.;
@@ -135,7 +146,19 @@ namespace Vectra
             // The unshadowed sky follows the camera frame rate. Only move the
             // shadow light four times a second to preserve the VSM cache.
             Weather.NightSky(MoonYaw,MoonHeight,Night);
-            if(FMath::Abs(Time.Seconds-LastLight)<.25) return;
+            // A single cloud flash lights the same two apertures that pass
+            // daylight, never the workbench channel or the gameplay HUD.
+            const float Flash=Reduced ? 0.f : Yard::Lightning(Time);
+            const float Wash=.32f+.92f*Day*(1.f-.37f*Cloud);
+            if(LastFlash!=Flash || Reduced!=LastReduced || FMath::Abs(Time.Seconds-LastLight)>=.25)
+            {
+                if(SkyFill) SkyFill->SetIntensity(.39f+Day*(.96f+.34f*Cloud)+2.85f*Flash);
+                if(Window) Window->SetIntensity(Wash+1.42f*Flash);
+                if(Sash) Sash->SetIntensity(Wash+1.24f*Flash);
+                LastFlash=Flash;
+            }
+            if(FMath::Abs(Time.Seconds-LastLight)<.25 && Reduced==LastReduced) return;
+            LastReduced=Reduced;
             LastLight=Time.Seconds;
             if (Air)
             {
@@ -168,7 +191,6 @@ namespace Vectra
             {
                 const FLinearColor Clear(.53f+.06f*Day+.2f*Dusk,.716f+.055f*Day,1.f);
                 SkyFill->SetLightColor(FMath::Lerp(Clear,FLinearColor(.65f,.756f,.843f),Cloud));
-                SkyFill->SetIntensity(.39f+Day*(.96f+.34f*Cloud));
             }
             if(Bounce)
             {
@@ -178,18 +200,15 @@ namespace Vectra
             if(Porch) Porch->SetIntensity((1.f-Day)*3.6f);
             // Channel 1 window washes follow the sky. Leave the PC, work light
             // and all product illumination constant for the full shift.
-            const float Wash=.32f+.92f*Day*(1.f-.37f*Cloud);
             const auto Tint=FMath::Lerp(FLinearColor(.81f,.90f,1.f),FLinearColor(1.f,.61f,.36f),Dusk);
             if(Window)
             {
                 Window->SetLightColor(FMath::Lerp(Tint,FLinearColor(.49f,.66f,1.f),Night));
-                Window->SetIntensity(Wash);
             }
             if(Sash)
             {
                 const auto Cool=FMath::Lerp(FLinearColor(.71f,.84f,1.f),Tint,Dusk);
                 Sash->SetLightColor(FMath::Lerp(Cool,FLinearColor(.48f,.62f,1.f),Night));
-                Sash->SetIntensity(Wash);
             }
             // The far slopes sit outside both point lights. A small haze term
             // prevents their shaded sides disappearing into black at low sun.
@@ -202,6 +221,18 @@ namespace Vectra
                 Finish.Material->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(Finish.Color,FLinearColor(.39f,.203f,.083f),1.f-Day));
                 Finish.Material->SetScalarParameterValue(TEXT("Emission"),.82f*(1.f-Day));
             }
+            for(int I=0;I<8;++I)
+            {
+                const auto& Room=Rooms[I];
+                if(!Room.Material) continue;
+                const float On=(1.f-.87f*Day)*float(Yard::Street::Occupied(I,Time.Hour));
+                const bool TV=(I==3 || I==6) && Time.Hour>=18.;
+                const float Film=TV && !Reduced ? float(.13*FMath::Sin(Time.Seconds*1.86)+.066*FMath::Sin(Time.Seconds*.71)) : 0.f;
+                const FLinearColor Color=TV ? FLinearColor(.115f,.248f,.464f+Film) :
+                    FLinearColor(.48f,.21f+.019f*(I%4),.08f+.026f*(I%3));
+                Room.Material->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(Room.Color,Color,On));
+                Room.Material->SetScalarParameterValue(TEXT("Emission"),On*(.91f+Film));
+            }
             Weather.WetSpots(Wet,Time.Rain,DetailLevel);
             for(const auto& Finish:Paving)
             {
@@ -209,11 +240,13 @@ namespace Vectra
                 Finish.Material->SetScalarParameterValue(TEXT("Roughness"),FMath::Lerp(Finish.Roughness,DetailLevel>=3 ? .39f : .67f,Wet));
                 Finish.Material->SetScalarParameterValue(TEXT("Moisture"),DetailLevel>=3 ? Wet : Wet*.21f);
             }
+            const float Snow=Yard::SettledSnow(Time);
             for(const auto& Finish:GroundCover)
             {
                 // Soaked earth darkens without turning the flower bed into
                 // the glossy pavement or masking silhouettes at the roots.
-                Finish.Material->SetVectorParameterValue(TEXT("Color"),Finish.Color*(1.f-.33f*Wet));
+                Finish.Material->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(Finish.Color*(1.f-.33f*Wet),
+                    FLinearColor(.635f,.707f,.764f),Snow));
                 Finish.Material->SetScalarParameterValue(TEXT("Moisture"),.41f*Wet);
             }
             const float Transition=float(FMath::SmoothStep(0.,1.,double(Time.SeasonDay()-1)+Time.Hour/24.));
@@ -240,6 +273,13 @@ namespace Vectra
         Scene->Wind.Bind(Office);
         Scene->Weather.Build({Office,Cube,Cylinder,Sphere,Paint});
         Scene->Wildlife.Build({Office,Cube,Cylinder,Sphere,Paint});
+        Scene->Street.Build({Office,Cube,Cylinder,Sphere,Paint});
+        Scene->Surfaces.Build({Office,Cube,Cylinder,Sphere,Paint});
+    }
+
+    void FYardLife::Footfall(FVector Foot,FVector Forward,int32 StepIndex,const FInWorldTime& Time)
+    {
+        if(Scene) Scene->Surfaces.Footfall(Foot,Forward,StepIndex,Time);
     }
 
     void FYardLife::SetFidelity(int Stage,int Atmosphere,int Shadows)
@@ -271,11 +311,14 @@ namespace Vectra
     void FYardLife::Update(const FInWorldTime& Time,bool ReducedMotion)
     {
         if(!Scene) return;
-        Scene->Light(Time);
+        Scene->Light(Time,ReducedMotion);
+        const bool Full=Scene->DetailLevel>0 && Scene->AirQuality>0;
+        Scene->Street.Update(Time,ReducedMotion,Full);
+        Scene->Surfaces.Update(Time,ReducedMotion,Full);
         Scene->Weather.ShootingStars(Time,ReducedMotion);
         Scene->Weather.Shower(Time,ReducedMotion,Scene->AirQuality>0);
         Scene->Weather.Snowfall(Time,ReducedMotion,Scene->AirQuality>0);
         Scene->Wind.Update(Time,ReducedMotion);
-        Scene->Wildlife.Animate(Time,Scene->Trunk,ReducedMotion);
+        Scene->Wildlife.Animate(Time,Scene->Trunk,ReducedMotion,Yard::SettledSnow(Time));
     }
 }

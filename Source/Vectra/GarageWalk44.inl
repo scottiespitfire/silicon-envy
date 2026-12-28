@@ -1,69 +1,200 @@
-// A separate property uses the normal walking pawn, bindings and station input.
-// No apartment camera pans through the landscape during the trip.
-void AVectraLab::ReturnHome44()
+// The yard and garage occupy the same world. Only session teardown unloads
+// the building. Crossing a sill never repositions the player or camera.
+#include "GarageRoute49.h"
+
+void Vectra::FGarageAudio49::Reset()
 {
-    GaragePreview45=INDEX_NONE;
-    if(!bAtGarage44) return;
-    bAtGarage44=false;
-    // Returning through the door can be a Walk -> Walk transition. Flush
-    // the old velocity before restoring the exact apartment position.
-    Walker->SetWalking(false);
-    Walker->bGarage44=false;
-    Walker->SetActorLocation(HomeAnchor44);
-    Walker->SetLook(HomeLook44.Yaw,HomeLook44.Pitch);
-    LastWalkPosition=Walker->EyeLocation();
-    StepDistance=0.;
-    if(IsValid(GarageSpace44.Get()))
+    if(auto* Voice=Rail.Get()) Voice->FadeOut(.02f,0.f);
+    *this=FGarageAudio49{};
+}
+
+void Vectra::FGarageAudio49::Door(UWorld* World,FVector Origin,float OldSlide,float Slide,bool Muted)
+{
+    if(OldSlide==Slide) return;
+    const bool Forward=Slide>OldSlide;
+    const bool Begin=OldSlide==0.f || OldSlide==1.f || Opening!=Forward;
+    const bool End=Slide==0.f || Slide==1.f;
+    Opening=Forward;
+    if(Begin || End || Muted)
     {
-        GarageSpace44->Destroy();
-        GarageSpace44=nullptr;
+        if(auto* Voice=Rail.Get()) Voice->FadeOut(.024f,0.f);
+        Rail.Reset();
+    }
+    if(Muted) return;
+    // The overhead track is fixed to the exterior. Only the travelling
+    // leaf can hit a stop. Instant movement gets that stop alone.
+    if(End)
+    {
+        const TCHAR* Stop=Forward ? TEXT("GateStop0") : TEXT("GateStop1");
+        PlayFixture(World,StudioMaster(Stop) ? Stop : TEXT("Switch"),
+            Origin+FVector(-507.,Forward ? 175. : -56.,209.),Forward ? .125f : .14f,Forward ? .91f : .84f);
+    }
+    else if(Begin)
+    {
+        const TCHAR* Take=StudioMaster(TEXT("GateRail")) ? TEXT("GateRail") :
+            Forward ? TEXT("Slide") : TEXT("SlideClose");
+        Rail=PlayFixture(World,Take,Origin+FVector(-507.,60.,206.),.205f,Forward ? 1.31f : 1.08f);
     }
 }
+
+void Vectra::FGarageAudio49::Technician(UWorld* World,FVector Origin,const FGaragePose48& Pose,
+    double Now,bool Audible)
+{
+    using ETask=FGaragePose48::ETask;
+    using ELoad=FGaragePose48::ELoad;
+    // Observe actual contacts only. A skipped phase, first frame in the
+    // room or restored save must not replay the movement leading up to it.
+    if(Audible && SampledAt>=0. && Now>SampledAt && Now-SampledAt<=.20)
+    {
+        // The animated heel hits concrete when the leg lift crosses zero.
+        // Skip the short reset between two path segments.
+        if(((Previous.Lift>0. && Pose.Lift<=0.) || (Previous.Lift<0. && Pose.Lift>=0.)) &&
+           FMath::Abs(Pose.Stride)>.35 && Now-LastShoe>.25)
+        {
+            static const TCHAR* const Feet[]={TEXT("HardHD1"),TEXT("HardHD6"),TEXT("HardHD3"),TEXT("HardHD4"),
+                TEXT("HardHD7"),TEXT("HardHD2"),TEXT("HardHD5"),TEXT("HardHD0")};
+            const TCHAR* Take=Feet[Shoe++%UE_ARRAY_COUNT(Feet)];
+            const double Side=Previous.Lift>0. ? 9. : -9.;
+            const FVector Heel(Pose.X-Pose.AlongY*Side,Pose.Y+Pose.AlongX*Side,3.);
+            PlayFixture(World,Take,Origin+Heel,.34f,.94f);
+            LastShoe=Now;
+        }
+        if(Pose.Task==ETask::Pick && Pose.Load==ELoad::Kit && Previous.Load==ELoad::Empty)
+            PlayFixture(World,TEXT("Bag"),Origin+FVector(66.,-273.,93.),.079f,1.06f);
+        if(Pose.Task==ETask::Assemble && Previous.Load==ELoad::Kit)
+            PlayFixture(World,TEXT("BoxThud1"),Origin+FVector(145.,-306.,96.),.099f,1.14f);
+        if(Pose.Task==ETask::Stand && Previous.Task==ETask::Stage && Previous.Reach>.6)
+            PlayFixture(World,TEXT("BoxThud1"),Origin+FVector(2.,268.,92.),.123f,.94f);
+        if(Pose.Task==ETask::Coffee && Previous.Task==ETask::Coffee && !Pose.Yielding && !Previous.Yielding &&
+           Previous.Reach>.085 && Pose.Reach<=.085)
+            PlayFixture(World,TEXT("Dish"),Origin+FVector(-232.,-272.,76.),.052f,1.14f);
+    }
+    else if(!Audible || Now<SampledAt) LastShoe=-1.;
+    Previous=Pose;
+    SampledAt=Audible ? Now : -1.;
+}
+
+
+void AVectraLab::ReturnHome44()
+{
+    GarageAudio49.Reset();
+    GaragePreview45=INDEX_NONE;
+    GarageTalkUntil48=-1.;
+    GarageReply48.Reset();
+    bAtGarage44=false;
+    if(Walker)
+    {
+        Walker->bGarage44=Walker->bGarageOpen49=false;
+        Walker->GarageSlide49=0.f;
+    }
+    if(IsValid(GarageSpace44.Get())) GarageSpace44->Destroy();
+    GarageSpace44=nullptr;
+}
+
 void AVectraLab::ToggleGarage44()
 {
-    if(!Walker || !PlayerOwner || !Mode || bTitle || bSettings) return;
-    auto& Sim=Mode->Simulation;
-    if(!bAtGarage44)
+    Note44=bAtGarage44 ? TEXT("Walk out under EXIT. Turn left at the court for the patio gate.") :
+        TEXT("Take the patio gate. Turn left before the hoop. Follow the arrows past the apartments.");
+}
+
+void AVectraLab::UpdateGarageRoute49()
+{
+    if(!Walker || !Mode || !Surface || !Office || bTitle || bSettings) return;
+    const auto& Sim=Mode->Simulation;
+    const bool Leased=Sim.InGarage43();
+    const bool Spawn=!IsValid(GarageSpace44.Get());
+    if(Spawn)
     {
-        if(View!=EView::Desk || CompanyPage42!=2 || bSaveFailed) return;
-        if(Kitchen.Carrying() || Neighborhood.Carrying() || Court.Held() || WaitingEquipment.Held || SpinPlace==1 || PizzaState==3 ||
-           Sim.Kit()==Vectra::EKit::Carried || Sim.Dispatch()==Vectra::EDispatch::Carrying ||
-           Sim.Dispatch()==Vectra::EDispatch::LabelInHand || Sim.Dispatch()==Vectra::EDispatch::Labelled ||
-           BreakStarted>=0. || CompanyVisit)
-        {
-            Note44=TEXT("Set down what you are carrying before the trip.");
-            return;
-        }
-        if(ActiveSlot>=0 && !SaveProgress(true)) {Note44=TEXT("Save failed. Stay here until progress is saved.");return;}
         AActor* Space=GetWorld()->SpawnActor<AActor>();
-        if(!Space) {Note44=TEXT("Could not open the garage.");return;}
-        auto* Root44=NewObject<USceneComponent>(Space);
-        Space->SetRootComponent(Root44);
-        Root44->RegisterComponent();
+        if(!Space) return;
+        auto* Root49=NewObject<USceneComponent>(Space);
+        Space->SetRootComponent(Root49);
+        Root49->RegisterComponent();
         Space->SetActorLocation(AWorkshopPawn::GarageOrigin44());
         GarageSpace44=Space;
+        GarageAudio49.Reset();
+        Walker->GarageSlide49=0.f;
+        Walker->bGarageOpen49=false;
         Vectra::BuildGarageShell44(Space,Surface);
-        Vectra::BuildGarageFittings44(Space,Surface,Sim.InGarage43()?int(Sim.Expansion43().Mask):0,Sim.Team44().Hired!=0);
-        HomeAnchor44=Walker->GetActorLocation();
-        HomeLook44=PlayerOwner->GetControlRotation();
-        GaragePreview45=INDEX_NONE;
-        Walker->GarageCart45=uint8((GarageStyle45>>4)&3);
-        Vectra::SetGarageFinish45(GarageSpace44,GarageStyle45);
-        Walker->bGarage44=bAtGarage44=true;
-        Walker->SetActorLocation(AWorkshopPawn::GarageOrigin44()+FVector(-365.,0.,84.));
-        Walker->SetLook(0.f,-4.f);
     }
-    else ReturnHome44();
-    Confirm44=Quote43=Action45=INDEX_NONE;
-    Note44.Reset(); AssetNote43.Reset(); LineNote45.Reset();
-    Order45=0; Quantity45=1;
-    StudyAt42=-1.; StudyNote42.Reset();
-    bDesktop=true;
-    bCalendar=bMailOpen=bHouseholdShop=false;
-    SetView(EView::Walk);
-    PlayerOwner->SetViewTarget(Walker);
-    StationReadyAt=GetWorld()->GetTimeSeconds()+.24;
-    Cue(Vectra::UiOpen);
+    Walker->GarageCart45=uint8((GarageStyle45>>4)&3);
+    const auto Local=Walker->GetActorLocation()-Office->GetActorLocation();
+    const auto Room=Walker->GetActorLocation()-AWorkshopPawn::GarageOrigin44();
+    using FRoute49=Vectra::FGarageRoute49;
+    const bool InRoom=Leased && FRoute49::Inside(Local.X) && !Walker->bVisitControlled;
+    Walker->bGarage44=InRoom;
+    if(bAtGarage44!=InRoom)
+    {
+        bAtGarage44=InRoom;
+        GarageTalkUntil48=-1.;
+        GarageReply48.Reset();
+        GaragePreview45=Confirm44=Quote43=Action45=INDEX_NONE;
+        Note44.Reset(); AssetNote43.Reset(); LineNote45.Reset();
+        Order45=0; Quantity45=1;
+        StudyAt42=-1.; StudyNote42.Reset();
+        // The sill is continuous. Retain the current stride while walking
+        // through it, but discard a QA relocation or a restored position.
+        if(FVector::Dist2D(LastWalkPosition,Walker->EyeLocation())>120.)
+        {
+            LastWalkPosition=Walker->EyeLocation();
+            StepDistance=0.;
+        }
+        StationReadyAt=GetWorld()->GetTimeSeconds()+.18;
+    }
+    // Refresh the frontage on company changes. The normal apartment walk
+    // needs no component scans, material work or technician sampling.
+    if(Spawn || (!InRoom && Walker->GarageRevision49!=Sim.Revision()))
+    {
+        Walker->GarageRevision49=Sim.Revision();
+        Vectra::BuildGarageFittings44(GarageSpace44,Surface,Sim);
+        Vectra::SetGarageFinish45(GarageSpace44,GarageStyle45);
+    }
+    if(Leased && !InRoom && Local.X>800.)
+    {
+        const bool Staff=Sim.Team44().Hired!=0;
+        const auto Pose49=Staff ? Vectra::FGarageLife48::Sample(Sim.Line45(),Sim.ElapsedSeconds(),bReducedMotion)
+            : Vectra::FGarageLife48::Mat;
+        Vectra::UpdateGarageArt45(GarageSpace44,Surface,Sim.Line45(),Sim.ElapsedSeconds(),Staff,bReducedMotion,Pose49);
+    }
+    if(Local.X<800. && Walker->GarageSlide49==0.f)
+    {
+        GarageAudio49.Denied=false;
+        return;
+    }
+    const bool Free=!Kitchen.Carrying() && !Neighborhood.Carrying() && !Court.Held() && !WaitingEquipment.Held &&
+        SpinPlace!=1 && PizzaState!=3 && Sim.Kit()!=Vectra::EKit::Carried &&
+        Sim.Dispatch()!=Vectra::EDispatch::Carrying && Sim.Dispatch()!=Vectra::EDispatch::LabelInHand &&
+        Sim.Dispatch()!=Vectra::EDispatch::Labelled && BreakStarted<0. && !CompanyVisit && !Walker->bVisitControlled;
+    const bool InDoor=Local.X>FRoute49::Outer && Local.X<FRoute49::Inner && FMath::Abs(Room.Y)<30.;
+    const bool Approach=FMath::Abs(Local.X-FRoute49::Door)<249. && FMath::Abs(Room.Y)<144.;
+    const bool Open=InDoor || (Leased && Approach && (InRoom || (Free && !bSaveFailed)));
+    const float Goal=Open ? 1.f : 0.f;
+    const float OldSlide=Walker->GarageSlide49;
+    const float Slide=bReducedMotion ? Goal :
+        FMath::FInterpConstantTo(OldSlide,Goal,GetWorld()->GetDeltaSeconds(),2.85f);
+    const bool Hear49=!bMuted && (!bAutomated || bRouteAudio);
+    if(Slide!=OldSlide)
+    {
+        GarageAudio49.Door(GetWorld(),AWorkshopPawn::GarageOrigin44(),OldSlide,Slide,!Hear49);
+        Walker->GarageSlide49=Slide;
+        for(USceneComponent* Child:GarageSpace44->GetRootComponent()->GetAttachChildren())
+            if(IsValid(Child) && Child->ComponentHasTag(TEXT("SlidingGarage49")))
+                Child->SetRelativeLocation({0.,123.*Slide,0.});
+    }
+    Walker->bGarageOpen49=Open && Slide>=.97f;
+    if(!Approach || Open) GarageAudio49.Denied=false;
+    if(Approach && !Open && View==EView::Walk && Local.X>1200. && FMath::Abs(Room.Y)<89. &&
+       GetWorld()->GetTimeSeconds()>=StationReadyAt)
+    {
+        if(!GarageAudio49.Denied && Hear49)
+            Vectra::PlayFixture(GetWorld(),TEXT("Switch"),AWorkshopPawn::GarageOrigin44()+FVector(-507.,-85.,133.),.16f,.82f);
+        GarageAudio49.Denied=true;
+        ShowToast(!Leased ? TEXT("Garage locked. Open Company on your PC, then Garage.") :
+            bSaveFailed ? TEXT("Save pending. Wait for progress to save.") :
+            CompanyVisit ? TEXT("Finish the visit before entering the garage.") :
+            TEXT("Put down what you're carrying to enter the garage."));
+        StationReadyAt=GetWorld()->GetTimeSeconds()+3.;
+    }
 }
 
 void AVectraLab::WalkGarage44()
@@ -71,7 +202,7 @@ void AVectraLab::WalkGarage44()
     using namespace VectraUI;
     using FRun44=Vectra::FLine45;
     if(!bAtGarage44 || !Walker || !PlayerOwner || !Mode || bTitle || bSettings || View!=EView::Walk) return;
-    if(!IsValid(GarageSpace44.Get())) {ToggleGarage44();return;}
+    if(!IsValid(GarageSpace44.Get())) return;
     const auto& Sim=Mode->Simulation;
     const bool Leased44=Sim.InGarage43(), Hired44=Sim.Team44().Hired!=0;
     const auto& Lot44=Sim.Line45();
@@ -79,17 +210,35 @@ void AVectraLab::WalkGarage44()
     const int Stage44=Lot44.Stage(Now44);
     // Fittings cache their layout on the root. A purchase or hire is
     // visible on the next walk frame, even after a long pause or hitch.
-    Vectra::BuildGarageFittings44(GarageSpace44,Surface,Leased44?int(Sim.Expansion43().Mask):0,Hired44);
-    Vectra::UpdateGarageArt45(GarageSpace44,Surface,Lot44,Now44,Hired44,bReducedMotion);
+    Vectra::BuildGarageFittings44(GarageSpace44,Surface,Sim);
     const FVector Eye=Walker->EyeLocation();
     const FVector Here=Eye-AWorkshopPawn::GarageOrigin44();
-    const bool Quick=PlayerOwner->IsInputKeyDown(Walker->Bindings.Key(EKeys::LeftShift));
-    StepDistance+=FVector::Dist2D(Eye,LastWalkPosition);
-    LastWalkPosition=Eye;
-    if(StepDistance>(Quick?112.:91.))
+    using FShift48=Vectra::FGarageLife48;
+    const double RoomTime48=GetWorld()->GetTimeSeconds();
+    auto Sam48=Hired44 ? FShift48::GiveWay(FShift48::Sample(Lot44,Now44,bReducedMotion),
+        Here.X,Here.Y,Walker->GarageCart45) : FShift48::Mat;
+    const double Speaking48=GarageTalkUntil48-RoomTime48;
+    if(Hired44 && Speaking48>0. && !bReducedMotion && Sam48.Task==FShift48::ETask::Stand &&
+       Sam48.AlongX==0. && Sam48.AlongY==0.)
     {
-        if(!bMuted) Vectra::PlayStep(GetWorld(),Vectra::EFooting::Patio,Quick,StepIndex,0.f);
-        ++StepIndex; StepDistance=0.;
+        const double Angle48=FMath::RadiansToDegrees(FMath::Atan2(Here.Y-Sam48.Y,Here.X-Sam48.X));
+        const double Turn48=std::remainder(Angle48-Sam48.Yaw,360.);
+        const double Blend48=FShift48::Clamp(FMath::Min(Speaking48,5.5-Speaking48)*3.);
+        Sam48.Glance=FMath::Clamp(Turn48< -150. ? Turn48+360. : Turn48,-46.,39.)*Blend48;
+    }
+    Vectra::UpdateGarageArt45(GarageSpace44,Surface,Lot44,Now44,Hired44,bReducedMotion,Sam48);
+    const bool Quick=PlayerOwner->IsInputKeyDown(Walker->Bindings.Key(EKeys::LeftShift));
+    const bool Hear49=!bMuted && (!bAutomated || bRouteAudio);
+    GarageAudio49.Technician(GetWorld(),AWorkshopPawn::GarageOrigin44(),Sam48,Now44,Hear49 && Hired44);
+    const double Stride44=(Quick ? 112. : 93.)+((StepIndex&1) ? 3. : -2.);
+    const double Moved44=FVector::Dist2D(Eye,LastWalkPosition);
+    StepDistance+=Moved44;
+    LastWalkPosition=Eye;
+    if(StepDistance>=Stride44 && Moved44>0.)
+    {
+        if(Hear49) Vectra::PlayStep(GetWorld(),Vectra::EFooting::Concrete,Quick,StepIndex,0.f);
+        ++StepIndex;
+        StepDistance=FMath::Fmod(StepDistance,Stride44);
     }
     const auto View44=PlayerOwner->GetControlRotation();
     int Zone44=Vectra::FGaragePlan44::Station(Here.X,Here.Y,View44.Yaw,Walker->GarageCart45);
@@ -113,7 +262,7 @@ void AVectraLab::WalkGarage44()
     Panel44.Type(Money(Sim.Cash()),425,81,21,StudioWhite,600,1,103);
     const auto Press44=[&](const FKey& Key44){return PlayerOwner->WasInputKeyJustPressed(Key44);};
     const FKey& Build44=Walker->Bindings.Key(EKeys::B);
-    const bool Setup44=Press44(Build44);
+    const bool Setup44=Press44(EKeys::Tab) || Press44(Build44);
     const bool Open44=GaragePreview45==INDEX_NONE && Setup44 && Leased44 && !bSaveFailed &&
         GetWorld()->GetTimeSeconds()>=StationReadyAt;
     if(Open44)
@@ -142,11 +291,11 @@ void AVectraLab::WalkGarage44()
         // Inside the preview a rebound Build key must not swallow one
         // of the colour controls, or turn the apply key into a cancel.
         static const FKey Keys44[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
-        bool CloseWithBuild44=Setup44 && !Open44 && Build44!=EKeys::Enter;
+        bool CloseWithBuild44=Press44(Build44) && !Open44 && Build44!=EKeys::Enter;
         for(const FKey& Option44:Keys44) if(Option44==Build44) CloseWithBuild44=false;
         const bool Settings44=Press44(EKeys::F10);
         const bool Cancel44=Settings44 || !Leased44 || bSaveFailed || Press44(EKeys::Escape) ||
-            CloseWithBuild44 || (Click44 && Hit44(69,424,186,46));
+            CloseWithBuild44 || (!Open44 && Press44(EKeys::Tab)) || (Click44 && Hit44(69,424,186,46));
         const bool Apply44=!Open44 && (Press44(EKeys::Enter) || (Click44 && Hit44(265,424,239,46)));
         const TCHAR* Labels44[][3]={{TEXT("Concrete"),TEXT("Iron gray"),TEXT("Sand")},
             {TEXT("Teal"),TEXT("Cobalt"),TEXT("Oxide red")},{TEXT("Dispatch"),TEXT("East wall"),TEXT("PC side")}};
@@ -228,7 +377,7 @@ void AVectraLab::WalkGarage44()
     if(Leased44 && !bSaveFailed)
     {
         Panel44.Chip(49,120,230,36,StudioInk.CopyWithNewOpacity(.87f),5);
-        Panel44.Type(Walker->Bindings.Label(EKeys::B)+TEXT("   Garage setup"),71,138,16,StudioBody,600,0,196);
+        Panel44.Type(TEXT("Tab   Garage setup"),71,138,16,StudioBody,600,0,196);
     }
     if(Leased44 && Lot44.Active>=0)
     {
@@ -265,15 +414,113 @@ void AVectraLab::WalkGarage44()
         Panel44.Type(StageLabel44,1530,74,19,StudioLime,600,1,186);
         Panel44.Type(Next44,1045,109,17,StudioBody,500,0,484);
     }
-    if(Zone44<0)
+    // Aim at the technician's shoulder or head to talk. The bench, jig and
+    // controls below the hands still use the same primary interaction.
+    const FVector Toward48(Sam48.X-Here.X,Sam48.Y-Here.Y,130.-Here.Z);
+    const double Reach48=Toward48|View44.Vector();
+    const bool NearSam48=Hired44 && Reach48>0. && Reach48<=175. &&
+        (Toward48-Reach48*View44.Vector()).SizeSquared()<27.*27.;
+    if(NearSam48 && RoomTime48>=StationReadyAt && Press44(Walker->Bindings.Key(EKeys::E)))
     {
-        if(Here.X< -300. && FMath::Abs(Here.Y)<110.) Panel44.Type(TEXT("Use the personnel door to return home"),800,835,18,StudioWhite,500,.5f,681);
+        FString Answer48,Extra48;
+        if(Sam48.Task==FShift48::ETask::Coffee)
+        {
+            Answer48=TEXT("I left you the last clean mug. Yours is the one without solder on the handle.");
+            Extra48=TEXT("A few sips of coffee and I can hear which fan needs oil again.");
+        }
+        else if(Lot44.Active>=0)
+        {
+            const FString Customer48=UTF8_TO_TCHAR(FRun44::Buyer(Lot44.Active));
+            switch(Stage44)
+            {
+                case FRun44::Ready:
+                    Answer48=Customer48+TEXT(" is on the board. Want me to take this one?");
+                    Extra48=FString::Printf(TEXT("Assembly and test come to $%d. You still sign off on shipping."),
+                        FRun44::Qty(Lot44.Active)*FRun44::Wage);
+                    break;
+                case FRun44::Assembling:
+                case FRun44::Built:
+                    Answer48=Lot44.Auto ? TEXT("The little sleeves keep the contacts clean on the walk to the rig.") :
+                        TEXT("Leave the clamps loose until the board sits flat. Learned that one the hard way.");
+                    Extra48=Customer48+TEXT(" gets a full load test before we box anything up.");
+                    break;
+                case FRun44::Testing:
+                    Answer48=TEXT("The first few seconds are easy. I want to see how it behaves once the heat builds.");
+                    Extra48=TEXT("I'll take a steady reading over a flashy peak every time.");
+                    break;
+                case FRun44::Tested:
+                    Answer48=Customer48+TEXT(" passed. The parcel is on the scale for your signature.");
+                    Extra48=TEXT("Shipping is yours. I'll keep the aisle clear.");
+                    break;
+                case FRun44::Shipping:
+                    Answer48=TEXT("It's on the road. We can collect at dispatch when the buyer has it.");
+                    Extra48=TEXT("That gap on the scale always makes me want to start another batch.");
+                    break;
+                default:
+                    Answer48=Customer48+TEXT(" has the order. Their payment is waiting at dispatch.");
+                    Extra48=TEXT("Save the first receipt. You'll want to see it when this place fills up.");
+                    break;
+            }
+        }
+        else
+        {
+            Answer48=Lot44.Stock ? TEXT("Kits are on the trolley. Pick a buyer and I'll pull the sleeves.") :
+                TEXT("We're out of kits. Check the trolley before you promise anyone a delivery.");
+            Extra48=Lot44.Units()>1 ? FString::Printf(TEXT("%d cards out of this room already. Remember when it was just one bench?"),
+                Lot44.Units()) : TEXT("I still look at the first cards by the door when I come in.");
+        }
+        // The history already survives a save and reload. Sam can remember
+        // the actual customer, first approved model or a paid shift.
+        int Helped49=0,Regular49=-1;
+        for(int I=0;I<FRun44::BuyerCount;++I)
+        {
+            Helped49+=Lot44.Assisted[I]*FRun44::Qty(I);
+            if(Lot44.Assisted[I] && (Regular49<0 || Lot44.Assisted[I]>Lot44.Assisted[Regular49])) Regular49=I;
+        }
+        const auto First49=Sim.ApprovalFor47(0);
+        FString Memory49;
+        if(Lot44.Active>=0 && Lot44.Assisted[Lot44.Active])
+            Memory49=FString::Printf(TEXT("I've built for %s before. Their name always makes me double-check the pins."),
+                UTF8_TO_TCHAR(FRun44::Buyer(Lot44.Active)));
+        else if(Helped49>=15)
+            Memory49=FString::Printf(TEXT("%d cards through my gloves. I'm keeping the old driver when we replace it."),Helped49);
+        else if(Regular49>=0)
+            Memory49=FString::Printf(TEXT("That %s run is in our books. I still have the test notes by the lamp."),
+                UTF8_TO_TCHAR(FRun44::Buyer(Regular49)));
+        else if(First49.ApprovedAt>=0. && First49.Model[0])
+            Memory49=FString::Printf(TEXT("The %s by the door is my favourite. Your first approval deserves a frame."),
+                UTF8_TO_TCHAR(First49.Model));
+        if(Stage44==FRun44::Idle && Regular49>=0 && Sam48.Task!=FShift48::ETask::Coffee)
+            Swap(Answer48,Memory49);
+        GarageReply48=GarageReply48==Answer48 ? Extra48 :
+            GarageReply48==Extra48 && !Memory49.IsEmpty() ? Memory49 : Answer48;
+        GarageTalkUntil48=RoomTime48+5.5;
+        StationReadyAt=RoomTime48+.24;
+        Cue(Vectra::UiOpen);
+    }
+    if(RoomTime48<GarageTalkUntil48)
+    {
+        Panel44.Chip(340,652,920,76,StudioInk.CopyWithNewOpacity(.94f));
+        Panel44.Type(TEXT("SAM"),363,674,16,StudioLime,700);
+        if(NearSam48)
+            Panel44.Type(Walker->Bindings.Label(EKeys::E)+TEXT("   Ask again"),1237,674,16,StudioBody,500,1,260);
+        Panel44.Type(GarageReply48,363,704,19,StudioWhite,500,0,874);
+    }
+    else if(NearSam48)
+    {
+        Panel44.Chip(630,680,340,50,StudioInk.CopyWithNewOpacity(.91f));
+        Panel44.Type(Walker->Bindings.Label(EKeys::E)+TEXT("    Talk to Sam"),800,705,19,StudioWhite,600,.5f,313);
+    }
+    if(NearSam48) return;
+    if(Zone44<=0)
+    {
+        if(Here.X< -300. && FMath::Abs(Here.Y)<110.) Panel44.Type(TEXT("Walk out to the court. Turn left for the patio."),800,835,18,StudioWhite,500,.5f,681);
         return;
     }
     const bool Production44=Leased44 && (Zone44>=3 || (Zone44==2 && Hired44));
     const bool Preview44=!Leased44 && (Zone44==3 || Zone44==4);
     const TCHAR* Names44[]={TEXT("Return to apartment"),TEXT("Garage & team"),
-        Hired44 ? TEXT("Sam   /   Production") : TEXT("Review technician hire"),
+        Hired44 ? TEXT("Sam's station   /   Production") : TEXT("Review technician hire"),
         !Leased44 ? TEXT("Review assembly equipment") : Stage44==FRun44::Ready ? TEXT("Review assembly") : TEXT("Assembly   /   Production"),
         !Leased44 ? TEXT("Review qualification rig") : Stage44==FRun44::Built ? TEXT("Review lot for testing") : TEXT("Qualification   /   Production"),
         !Leased44 ? TEXT("Review garage lease") : Stage44==FRun44::Delivered ? TEXT("Review payment") :
@@ -288,7 +535,6 @@ void AVectraLab::WalkGarage44()
     }
     Panel44.Type(Walker->Bindings.Label(EKeys::E)+TEXT("    ")+Names44[Zone44],800,780,22,StudioWhite,600,.5f,455);
     if(GetWorld()->GetTimeSeconds()<StationReadyAt || !PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::E))) return;
-    if(Zone44==0) {ToggleGarage44();return;}
     SetView(EView::Desk);
     bDesktop=false; bBrandView=false; bCalendar=false;
     CompanyPage42=Production44 ? 3 : Preview44 ? 1 : 2;

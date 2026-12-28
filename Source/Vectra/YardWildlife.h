@@ -30,10 +30,12 @@ namespace Vectra::Yard
             Pose.Add(FTransform(R,P,Size*.01)*Joint);
         }
 
-        void Taper(const FTransform& Joint,FVector A,FVector B,double Width,double Height)
+        void Taper(const FTransform& Joint,FVector A,FVector B,double Width,double Height,double Roll=0.)
         {
             const FVector Along=B-A;
-            Piece(Joint,(A+B)*.5,{Along.Size()+Width*.4,Width,Height},Along.Rotation());
+            FRotator Turn=Along.Rotation();
+            Turn.Roll=Roll;
+            Piece(Joint,(A+B)*.5,{Along.Size()+Width*.4,Width,Height},Turn);
         }
 
         void Finish(bool Velocity=false,bool Continuous=false)
@@ -106,12 +108,15 @@ namespace Vectra::Yard
             for(auto* Layer:{&Coat,&Light,&Dark,&Mark}) Layer->Finish(Velocity,Continuous);
         }
 
-        void Robin(double T,bool Reduced)
+        void Robin(double T,bool Reduced,int Route,float Snow)
         {
             // The lower fork is at the end of a branch on the courtyard tree.
             // Two short hops along the rail separate the two flights.
             const FVector Bough(432,-120,146);
-            const FVector Rail(322,306,98);
+            // All three arrivals clear the rail instruments and rolling gate.
+            const FVector Rail(322,Route==0 ? 306. : Route==1 ? 344. : 290.,98.+Snow*2.8);
+            const FVector Bow=Route==0 ? FVector(44.,0,104.) :
+                Route==1 ? FVector(83.,0,82.) : FVector(25.,0,136.);
             const double U=FMath::SmoothStep(4.8,6.8,T)-FMath::SmoothStep(18.3,20.3,T);
             constexpr double HopTime=.27;
             const double First=FMath::Clamp((T-9.)/HopTime,0.,1.);
@@ -131,7 +136,7 @@ namespace Vectra::Yard
             const double Flight=4.*U*(1.-U);
             const double Open=FMath::SmoothStep(.003,.23,Flight);
             FVector Foot=FMath::Lerp(Bough,Rail,U);
-            Foot+=FVector(44.*Flight,12.*Hop,104.*Flight+490.5*HopTime*HopTime*Hop*(1.-Hop));
+            Foot+=Bow*Flight+FVector(0.,12.*Hop,490.5*HopTime*HopTime*Hop*(1.-Hop));
             // The rail runs along Y. Face each hop and walk the feet around
             // between them, finishing before the second launch crouch.
             const double Steps=FMath::Clamp((T-13.35)/.14,0.,8.);
@@ -140,7 +145,7 @@ namespace Vectra::Yard
             // Follow the tangent of the flight arc in both directions. Blend
             // into a level landing as the feet unfold over the perch.
             const double Direction=T<18.3 ? 1. : -1.;
-            const FVector Tangent=Rail-Bough+FVector(44.,0.,104.)*(4.-8.*U);
+            const FVector Tangent=Rail-Bough+Bow*(4.-8.*U);
             const double Heading=FMath::RadiansToDegrees(FMath::Atan2(Tangent.Y,Tangent.X));
             const double Yaw=FMath::Lerp(PerchedYaw,Heading+(Direction<0. ? 180. : 0.),Open);
             const double Pitch=Open*Direction*Tangent.Z*.039;
@@ -200,7 +205,8 @@ namespace Vectra::Yard
                     const FVector Root(-3.19,Side*(.22+.73*D),4.93-.22*D);
                     const FVector Tip(-13.67+D*(.87+1.15*Fan),Side*(.53+D*(1.25+4.43*Fan)),
                         7.16-.73*D+Flick*.17+1.6*Bend-1.19*Fan);
-                    (I==1 ? Coat : Dark).Taper(Body,Root,Tip,1.35+1.45*Fan,.26);
+                    (I==1 ? Coat : Dark).Taper(Body,Root,Tip,1.35+1.45*Fan,.26,
+                        Side*(3.+D*(9.-7.*Fan)));
                 }
                 const FTransform Wing=FTransform(FRotator(0.,0.,Side*Beat),{0,Side*2.69,6.98})*Body;
                 const double Spread=Side*(.23+Extension*4.42);
@@ -212,10 +218,20 @@ namespace Vectra::Yard
                 {
                     const double F=I*.2;
                     const FVector Wrist(-3.8+F*3.6,Side*(.49+Extension*5.8),.23-F*.42);
+                    const double Camber=4.*F*(1.-F);
                     const FVector Tip(-9.38-F*.75+Extension*(2.4+F*6.65),
                         Side*(.22+F*.64+Extension*(9.65+5.13*F)),
-                        (-.16-F*1.29)*(1.-Open)-Lag*(.07+F*.11));
-                    (I==1 || I==4 ? Coat : Dark).Taper(Wing,Wrist,Tip,.96+Open*1.12,.24);
+                        (-.16-F*1.29)*(1.-Open)-Lag*(.07+F*.11)+Camber*.23);
+                    // Overlap like shingles when folded and roll away from
+                    // the airflow on recovery. Two exposed shafts pick up light.
+                    const double Twist=Side*((1.-Open)*(58.-18.*F)+Open*(Lag*.48+12.*F));
+                    (I==1 || I==4 ? Coat : Dark).Taper(Wing,Wrist,Tip,.96+Open*1.12,.24,Twist);
+                    if(I==2 || I==5)
+                    {
+                        const FVector Ridge(0.,Side*.09*(1.-Open),.071+.049*Open);
+                        Coat.Taper(Wing,FMath::Lerp(Wrist,Tip,.21)+Ridge,
+                            FMath::Lerp(Wrist,Tip,.91)+Ridge,.108,.086,Twist);
+                    }
                 }
                 // Shorter coverts overlap the flight-feather roots. The pale
                 // edge becomes a narrow wing bar in the folded pose.
@@ -224,7 +240,7 @@ namespace Vectra::Yard
                     const double D=I*.5;
                     Coat.Taper(Wing,{-1.4+2.2*D,Spread,1.04-.48*Open},
                         {-6.79+2.55*D+2.6*Extension,Spread+Side*(1.02+Extension*4.6),
-                         .37-1.42*D+Open*(1.42*D+.32)},1.23+Open,.65);
+                         .37-1.42*D+Open*(1.42*D+.32)},1.23+Open,.65,Side*(34.-28.*Open));
                 }
                 Light.Taper(Wing,{-3.93,Spread+Side*1.16,.99},
                     {-1.61,Spread+Side*(1.29+Open*3.14),-.42+Open*1.3},.34,.38);
@@ -239,6 +255,7 @@ namespace Vectra::Yard
                 Mark.Taper(Head,{2.25,Side*2.06,-.89},{-.63,Side*2.42,-2.13},1.14,.86);
                 // Lay the nape and bib feathers over the head/chest seam.
                 Coat.Taper(Head,{-1.05,Side*1.58,1.91},{-4.71,Side*1.46,-.67},1.24,.91);
+                Coat.Taper(Head,{-.57,Side*2.43,1.04},{-3.27,Side*2.21,-1.32},.96,.62,Side*23.);
                 Mark.Taper(Body,{5.22,Side*1.77,6.43},{2.74,Side*2.42,3.43},1.21,.88);
                 const FTransform Eye=FTransform(FRotator(10.,Side*57.,0.),{1.72,Side*2.52,.53})*Head;
                 Light.Piece(Eye,{-.04,0,-.06*EyeOpen},{.33,1.16,1.07*EyeOpen});
@@ -247,7 +264,7 @@ namespace Vectra::Yard
             }
         }
 
-        void Squirrel(double T,FVector Root,bool Reduced)
+        void Squirrel(double T,FVector Root,bool Reduced,int Route,float Snow)
         {
             // Descend headfirst, bound past the right end of the bench, hop
             // onto the front slat, pause to eat, then retrace the route.
@@ -262,15 +279,20 @@ namespace Vectra::Yard
             const double Sit=FMath::SmoothStep(6.,6.5,T)-FMath::SmoothStep(20.4,21.,T);
             const FVector Base=Root+FVector(0,-9.,0);
             const FVector Edge(-121,1084,-15);
-            const FVector Seat(-251,1086,32.5);
+            const FVector Seat(Route==0 ? -251. : Route==1 ? -213. : -277.,1086,32.5+Snow*3.);
             // Leave enough height to clear the near end of the slat on both
             // journeys. Ease the horizontal reach separately from gravity.
             FVector Ground=FMath::Lerp(FMath::Lerp(Base,Edge,Run),Seat,FMath::SmoothStep(0.,1.,Jump));
+            // A different detour between the roots each visit. The squared
+            // sine leaves both tangents unchanged at takeoff and at the trunk.
+            const double Offset=Route==0 ? 0. : Route==1 ? 28. : 13.;
+            Ground.X+=Offset*FMath::Square(FMath::Sin(Run*UE_DOUBLE_PI));
             Ground.Z=FMath::Lerp(Base.Z,Seat.Z,Jump)+490.5*LeapTime*LeapTime*Jump*(1.-Jump);
             Ground+=FVector(4.*Climb,3.*Climb,156.*Climb+8.*Stride);
             const double OnWall=FMath::SmoothStep(.0,.15,Climb);
             const double Towards=FMath::SmoothStep(4.7,5.25,Path);
-            const double Yaw=-90.-90.*Towards+61.*Sit+180.*FMath::SmoothStep(20.55,21.1,T);
+            const double Turn=Offset*.62*FMath::Sin(2.*Run*UE_DOUBLE_PI);
+            const double Yaw=-90.+Turn-90.*Towards+61.*Sit+180.*FMath::SmoothStep(20.55,21.1,T);
             const double Pitch=(Returning ? 1. : -1.)*(90.*OnWall-15.*Midair);
             // Stay on the bark between visits. Follow the lean from the lower
             // fork to the crown of sapling 2, then turn in the tangent plane
@@ -384,7 +406,7 @@ namespace Vectra::Yard
             Bird.Build(Art,{.092f,.076f,.049f},{.498f,.099f,.028f},10.f);
             Red.Build(Art,{.33f,.105f,.034f},{.166f,.048f,.017f},9.f);
         }
-        void Animate(const FInWorldTime& Time,FVector Tree,bool Reduced)
+        void Animate(const FInWorldTime& Time,FVector Tree,bool Reduced,float Snow=0.f)
         {
             // Sample the simulation clock once per distinct frame. A time gate
             // dropped every other pose at 60 Hz and three in four at 120 Hz.
@@ -405,12 +427,12 @@ namespace Vectra::Yard
             // cached poses during the long pauses without uploading joints.
             if(!ShowBird || !Continuous || !Bird.Coat.bShowing || !BirdAtRest)
             {
-                if(ShowBird) Bird.Robin(T,Reduced);
+                if(ShowBird) Bird.Robin(T,Reduced,int(FMath::Fmod(Time.Seconds,102.)/34.),Snow);
                 Bird.Finish(true,Continuous);
             }
             if(!ShowRed || !Continuous || !Red.Coat.bShowing || !RedAtRest)
             {
-                if(ShowRed) Red.Squirrel(S,Tree,Reduced);
+                if(ShowRed) Red.Squirrel(S,Tree,Reduced,int(FMath::Fmod(Time.Seconds,123.)/41.),Snow);
                 Red.Finish(true,Continuous);
             }
         }

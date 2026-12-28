@@ -335,6 +335,17 @@ def verify_fan_mix(profile):
     print(f"Fan idle {idle:.1f}, load {load:.1f}, distant {far:.1f}, off {off:.1f} dBFS")
     if not (idle > -76 and load > idle+2 and -84 < far < load-3 and off < -76):
         raise ValueError("Fan failed the speed, distance or shutdown check")
+    if (ROOT / "Content/WorkshopAudio/Airwaves01.pcm").is_file():
+        with wave.open(str(path.with_name("FaultMix47.wav")), "rb") as wav:
+            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (2, 2, 48000):
+                raise ValueError("Invalid diagnostic mix format")
+            data = array("h", wav.readframes(wav.getnframes()))
+        if not 11.8 <= len(data)/96000 <= 12.2 or max(map(abs, data)) >= 32767:
+            raise ValueError("Truncated or clipping fault mix")
+        levels = [level(.5 + i*1.8, 1.85 + i*1.8) for i in range(6)]
+        print("Clean, bearing, heat, buzz, pulse, cleared dBFS", [round(x, 1) for x in levels])
+        if min(levels) < -76 or abs(levels[0]-levels[-1]) > 2.5 or level(11.6,11.8) > -76:
+            raise ValueError("Missing bench diagnostic or failed recovery")
 
 
 def verify_garden_mix(profile):
@@ -410,9 +421,42 @@ def verify_radio_mix(profile):
         raise ValueError("Wall did not filter and attenuate the same passage")
     if not levels["Closed"]+6 < levels["Open"] < levels["Center"]-6:
         raise ValueError("Radio patio attenuation or sliding door response missing")
+    news = path.with_name("NewsMix.wav")
+    if not news.exists():
+        if (ROOT / "Content/WorkshopAudio/Airwaves.pcm").is_file():
+            raise ValueError("Private audio installed but newscast capture missing")
+        return  # Public builds may have only the instrumental fallback.
+    with wave.open(str(news), "rb") as wav:
+        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000,2,2):
+            raise ValueError("Expected stereo 48 kHz PCM16 newscast")
+        clips = array("h", wav.readframes(wav.getnframes()))
+    with_late = 38.8 <= len(clips)/96000 <= 39.4
+    if (ROOT / "Content/WorkshopAudio/Airwaves01.pcm").is_file() and not with_late:
+        raise ValueError("Night Drive installed but expansion mixer capture missing")
+    with_sponsor = with_late or 28.3 <= len(clips)/96000 <= 28.9
+    if (not with_sponsor and not 24.8 <= len(clips)/96000 <= 25.4) or max(map(abs, clips)) >= 32767:
+        raise ValueError("Short or clipped newscast")
+    reports = []
+    sections = ["TV", "Simulcast", "Cecil", "Weather", "Night Drive", "Chip Lab", "News theme"]
+    if with_sponsor:
+        sections.append("Sponsor")
+    if with_late:
+        sections.extend(["Jules on air", "Phone only", "Industry desk"])
+    for i, name in enumerate(sections):
+        t = .25+3.5*i
+        level = power(clips[round((t+.27)*96000):round((t+2.55)*96000)])
+        gap = power(clips[round((t+3.04)*96000):round((t+3.39)*96000)])
+        print(f"{name} {level:.1f} dBFS, mute {gap:.1f} dBFS")
+        if level < -65 or gap > -78:
+            raise ValueError(f"Missing program or stuck voice on {name}")
+        reports.append(level)
+    if abs(reports[0]-reports[1]) > 1.5:
+        raise ValueError("Two devices should share a single story")
+    if reports[6] > reports[0]-6:
+        raise ValueError("News theme obscures the anchor")
 
 
-def verify_acoustics_mix(profile):
+def verify_acoustics_mix(profile, has_draw=False):
     """Check the actual master bus, independent of component creation and log markers."""
     path = profile / "Saved/BouncedWavFiles/Acoustics.wav"
     with wave.open(str(path), "rb") as wav:
@@ -457,12 +501,16 @@ def verify_acoustics_mix(profile):
             and min(shut, closed, resumed) > -73 and abs(resumed-closed) < 9):
         raise ValueError("Missing storm, window gain, closure or resumed weather")
     for a, b in ((.10, .35), (6.45, 6.88), (15.35, 15.85), (17.35, 17.85),
-                 (20.30, 20.85), (26.35, 26.85), (27.18, 28.28), (30.55, 30.88), (31.93, 32.85)):
+                 (20.30, 20.85), (26.35, 26.85), (28.47, 28.54), (30.55, 30.88), (31.93, 32.85)):
         if max(db(a, b, i) for i in (0, 1)) > -78:
             raise ValueError(f"Unexpected audio during isolation or suspension at {a:.2f}s")
 
     cues = {"FillTank": (18.25, 19.60), "Simmer": (21.35, 25.85),
             "Release": (28.76, 29.68), "Pad liner": (31.00, 31.27)}
+    if has_draw:
+        cues.update({"Draw": (27.18, 28.28), "Interrupted draw": (29.94, 30.15)})
+    elif max(db(27.18, 28.28, side) for side in (0, 1)) > -78:
+        raise ValueError("Unexpected sound during a silent fallback draw")
     levels = {name: round(db(*span), 1) for name, span in cues.items()}
     print("Isolated cues dBFS", levels)
     if min(levels.values()) < -68:
@@ -528,7 +576,7 @@ def outdoor_settings_match(report, preset, scale, quality_ssr=False):
     return True
 
 
-def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=None, quality_ssr=False, rain=False, no_reflex=False, material_review=False, bench_keys=False, turned_bench=False, chili=False, bowl=False, seats=False, court=False, desk=False, drop=False, rooms=False, plants=False, after_hours=False, breakfast=False, second_spin=False, court_tour=False, brunch=False, chip_lab=False, radar=False, sky=False, rail=False, record_stages=False, resume_stage=None, stage_run=None):
+def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=None, quality_ssr=False, rain=False, no_reflex=False, material_review=False, bench_keys=False, turned_bench=False, chili=False, bowl=False, seats=False, court=False, desk=False, drop=False, rooms=False, plants=False, after_hours=False, breakfast=False, second_spin=False, court_tour=False, brunch=False, chip_lab=False, radar=False, sky=False, rail=False, night_drive=False, record_stages=False, resume_stage=None, stage_run=None):
     if mode=="graphics" and save_profile is None:
         # Use two fresh editor processes and an isolated game configuration.
         root=ROOT / "Saved/GraphicsTests"
@@ -663,6 +711,7 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         elif mode == "fan":
             command += ["-VectraFanAudio"]
             (profile / "Saved/BouncedWavFiles/FanMix.wav").unlink(missing_ok=True)
+            (profile / "Saved/BouncedWavFiles/FaultMix47.wav").unlink(missing_ok=True)
         elif mode == "garden":
             command += ["-VectraGardenAudio"]
             (profile / "Saved/BouncedWavFiles/GardenMix.wav").unlink(missing_ok=True)
@@ -674,6 +723,7 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         elif mode == "radio":
             command += ["-VectraRadioMix"]
             (profile / "Saved/BouncedWavFiles/RadioMix.wav").unlink(missing_ok=True)
+            (profile / "Saved/BouncedWavFiles/NewsMix.wav").unlink(missing_ok=True)
         else:
             (profile / "Saved/BouncedWavFiles/WorkshopMix.wav").unlink(missing_ok=True)
             (profile / "Saved/BouncedWavFiles/Footsteps40.wav").unlink(missing_ok=True)
@@ -769,6 +819,10 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         if drop:
             command += ["-VectraDrop"]
             views = ["CombinedDrop"]
+        if night_drive:
+            command.remove("-nosound")
+            command += ["-VectraNightDrive47", "-NonRealtimeAudio", "-forcelogflush"]
+            views = ["JulesCall47", "JulesMail47", "JulesAir47"]
     elif mode == "founder":
         command += ["-VectraFounderTest"]
         views = ["Creator","StudioNext","Referrals","PairRun","PairPaid","PairAdvance","BrandedCard","BrandedTest"]
@@ -899,7 +953,8 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             "VECTRA_CONSOLE_SAVE_PASS", "VECTRA_PLACEMENT_SAVE_PASS", "VECTRA_SETUP_SAVE_PASS", "VECTRA_PAD_SAVE_PASS")):
         print(f"Placement, arcade, assembly or migration check missing from {log}")
         return 1
-    if mode == "kitchen" and "Court recording ready (24000 Hz)" not in report:
+    if mode == "kitchen" and ("Court recording ready (48000 Hz)" if
+            (ROOT / "Content/WorkshopAudio/Airwaves.pcm").exists() else "Court recording ready (24000 Hz)") not in report:
         print("Court recording was not loaded")
         return 1
     if mode=="acoustics" and any(key not in report for key in ("VECTRA_CONTACT_PAUSE_PASS", "VECTRA_PRINTER_PAUSE_PASS", "VECTRA_BITE_PAUSE_PASS", "VECTRA_FILL_PAUSE_PASS")):
@@ -939,10 +994,13 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
     if breakfast and "VECTRA_BREAKFAST_PASS" not in report:
         print(f"Missing breakfast check in {log}")
         return 1
-    if mode=="starter" and not (rooms or turned_bench or drop) and "VECTRA_LOCAL_MAKER_PASS" not in report:
+    if night_drive and "VECTRA_NIGHT_DRIVE_PASS" not in report:
+        print(f"Missing Jules route in {log}")
+        return 1
+    if mode=="starter" and not (rooms or turned_bench or drop or night_drive) and "VECTRA_LOCAL_MAKER_PASS" not in report:
         print(f"Missing local maker broadcast in {log}")
         return 1
-    if mode=="starter" and not drop and "VECTRA_FIRST_REFERRAL_PASS" not in report:
+    if mode=="starter" and not (drop or night_drive) and "VECTRA_FIRST_REFERRAL_PASS" not in report:
         print(f"Missing first referral check in {log}")
         return 1
     if court_tour and "VECTRA_COURT_TOUR_PASS" not in report:
@@ -1068,8 +1126,10 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             recorded = {name for name, n in re.findall(r"ENV_AUDIO source=(\w+) samples=(\d+)", report) if int(n)}
             if recorded != {"Room", "Wind", "Rain", "DeskFan"}:
                 raise ValueError(f"Unconfirmed environment recordings: {sorted(recorded)}")
-        {"audio": verify_mix, "kitchen": verify_apartment_mix, "garden": verify_garden_mix,
-         "fan": verify_fan_mix, "acoustics": verify_acoustics_mix, "radio": verify_radio_mix}[mode](profile)
+            verify_acoustics_mix(profile, has_draw="VECTRA_BREAK_DRAW_LOADED" in report)
+        else:
+            {"audio": verify_mix, "kitchen": verify_apartment_mix, "garden": verify_garden_mix,
+             "fan": verify_fan_mix, "radio": verify_radio_mix}[mode](profile)
     if mode=="outdoorprofile" and not outdoor_settings_match(report,preset,scale,quality_ssr):
         print(f"Could not verify active preset or uncapped capture. See {log}")
         return 1
@@ -1198,6 +1258,7 @@ def main():
     parser.add_argument("--brunch",action="store_true",help="Check skillet selection, timed cooking and returning to a plate")
     parser.add_argument("--breakfast",action="store_true",help="Check coffee dials, breakfast, and burn recovery")
     parser.add_argument("--bowl",action="store_true",help="Carry and interrupt a sofa meal in Life")
+    parser.add_argument("--night-drive",action="store_true",help="Check the private Jules call, letter, quiet delivery and radio")
     parser.add_argument("--drop",action="store_true",help="Check simultaneous deliveries and reloads")
     parser.add_argument("--plants",action="store_true",help="Check movable plants, saved layouts and watering")
     parser.add_argument("--second-spin", action="store_true", help="Check a used lamp and simultaneous parts delivery")
@@ -1239,6 +1300,8 @@ def main():
         parser.error("--bowl requires life")
     if args.rooms and (args.mode!="starter" or args.turned_bench or args.drop):
         parser.error("--rooms is a separate starter route")
+    if args.night_drive and (args.mode!="starter" or args.turned_bench or args.bench_keys or args.drop or args.rooms):
+        parser.error("--night-drive is a separate starter route")
     if args.drop and (args.mode!="starter" or args.turned_bench or args.bench_keys):
         parser.error("--drop is a separate starter route")
     if (args.plants or args.after_hours or args.second_spin) and (args.mode!="home" or sum((args.desk,args.seats,args.plants,args.after_hours,args.second_spin))!=1):
@@ -1290,7 +1353,7 @@ def main():
         if args.workspace:
             workspace_environment()
         return test_lab(base, args.mode, args.uhd,record_stages=args.record_stages,resume_stage=args.resume_stage,stage_run=args.stage_run,preset=PRESETS[args.preset],scale=args.scale,
-                        res=args.res,quality_ssr=args.quality_ssr,rain=args.rain,no_reflex=args.no_reflex,material_review=args.material_review,bench_keys=args.bench_keys,turned_bench=args.turned_bench,chili=args.chili,bowl=args.bowl,seats=args.seats,court=args.court,desk=args.desk,drop=args.drop,rooms=args.rooms,plants=args.plants,after_hours=args.after_hours,breakfast=args.breakfast,second_spin=args.second_spin,court_tour=args.court_tour,brunch=args.brunch,chip_lab=args.chip_lab,radar=args.radar,sky=args.sky,rail=args.rail)
+                        res=args.res,quality_ssr=args.quality_ssr,rain=args.rain,no_reflex=args.no_reflex,material_review=args.material_review,bench_keys=args.bench_keys,turned_bench=args.turned_bench,chili=args.chili,bowl=args.bowl,seats=args.seats,court=args.court,desk=args.desk,drop=args.drop,rooms=args.rooms,plants=args.plants,after_hours=args.after_hours,breakfast=args.breakfast,second_spin=args.second_spin,court_tour=args.court_tour,brunch=args.brunch,chip_lab=args.chip_lab,radar=args.radar,sky=args.sky,rail=args.rail,night_drive=args.night_drive)
     launch = [base / "Binaries/Win64/UnrealEditor.exe", PROJECT]
     if args.mode in ("play", "lab"):
         launch += SOLO_OPTIONS

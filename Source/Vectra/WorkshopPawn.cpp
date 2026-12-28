@@ -1,5 +1,5 @@
 #include "WorkshopPawn.h"
-#include "GaragePlan44.h"
+#include "GarageRoute49.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
@@ -129,16 +129,19 @@ void AWorkshopPawn::Tick(float DeltaSeconds)
 void AWorkshopPawn::MoveInOffice(FVector2D Delta)
 {
     if (Delta.IsNearlyZero()) return;
-    if(bGarage44)
-    {
-        FVector Inside=GetActorLocation()-GarageOrigin44();
-        Vectra::FGaragePlan44::Move(Inside.X,Inside.Y,Delta.X,Delta.Y,GarageCart45);
-        SetActorLocation(GarageOrigin44()+Inside);
-        return;
-    }
     const FVector Local=GetActorLocation()-OfficeOrigin;
     WorkshopMovement::FTravel Travel{Local.X,Local.Y};
-    Travel.Move(Delta.X,Delta.Y,bBalconyAccess,bCourtAccess,bHoldingBall,ChairState,bHasBench,BenchShift.X,BenchShift.Y,DeskX,BenchYaw,&Seats,MoveInBits);
+    const auto Yard=[&](double& X,double& Y,double DX,double DY){
+        WorkshopMovement::FTravel Step{X,Y};
+        Step.Move(DX,DY,bBalconyAccess,bCourtAccess,bHoldingBall,ChairState,bHasBench,BenchShift.X,BenchShift.Y,DeskX,BenchYaw,&Seats,MoveInBits);
+        X=Step.X; Y=Step.Y;
+        Travel.BlockedX|=Step.BlockedX;
+        Travel.BlockedY|=Step.BlockedY;
+    };
+    if(Local.X>=Vectra::FGarageRoute49::Yard || Local.X+Delta.X>=Vectra::FGarageRoute49::Yard)
+        Vectra::FGarageRoute49::Move(Travel.X,Travel.Y,Delta.X,Delta.Y,bGarageOpen49,GarageCart45,Yard);
+    else Yard(Travel.X,Travel.Y,Delta.X,Delta.Y);
+    bGarage44=Vectra::FGarageRoute49::Inside(Travel.X);
     if (Travel.BlockedX) WalkVelocity.X=0.;
     if (Travel.BlockedY) WalkVelocity.Y=0.;
     SetActorLocation(OfficeOrigin+FVector(Travel.X,Travel.Y,90.-Travel.Drop()));

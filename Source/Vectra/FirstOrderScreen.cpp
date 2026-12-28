@@ -1,6 +1,7 @@
 #include "VectraLab.h"
 #include "BenchHeatAudio.h"
 #include "BenchFeel39.h"
+#include "StreetClock48.h"
 #include "AfterHoursPhoto.h"
 #include "CustomerPrint39.inl"
 #include "YardWeather.h"
@@ -22,6 +23,7 @@
 #include "WorkshopAudio.h"
 #include "KitchenAudio.h"
 #include "StudioRecordings.h"
+#include "LateShift47.h"
 #include "BenchFanAudio.h"
 #include "WorkshopRadioAudio.h"
 #include "WorkshopRadioProp.h"
@@ -207,6 +209,8 @@ void AVectraLab::EndPlay(const EEndPlayReason::Type Reason)
     if (bSettings) SavePreferences();
     Graphics.StopReflex();
     if(!bAutomated) UE_LOG(LogTemp,Display,TEXT("VECTRA_PLAY_ENDED reason=%d"),int32(Reason));
+    Block48.Reset();
+    QuickOpen49=QuickJobs49=false; PendingQuick49=QuickAction49=EQuick49::None;
     SpinProp.Reset();
     Super::EndPlay(Reason);
 }
@@ -296,14 +300,31 @@ void AVectraLab::MixRadio()
     if ((bAutomated && !bRouteAudio) || !Office || !PlayerOwner || !PlayerOwner->PlayerCameraManager) return;
     const float Level=(bMuted ? 0.f : MusicLevel*.1f*(bTitle ? 1.f : RadioVolume*.1f))*
         (bTitle ? 1.f : Vectra::NoticeDuck(GetWorld(),true));
-    if (bAtGarage44 || bMuted || !RadioStation || (!bTitle && !(MoveInBits&2)))
+    const int32 TV=bTitle ? 0 : Home.TVChannel();
+    const float TVLevel=(TV>=1 && TV<=3) ? Vectra::AmbienceGain(GetWorld())*Vectra::NoticeDuck(GetWorld(),true) : 0.f;
+    FListenerEvents47 Events;
+    if(Phone3D.CallPlaying)
+    {
+        Events.CallAge=GetWorld()->GetTimeSeconds()-Phone3D.CallStarted;
+        if(!bPhoneOpen || PhoneTab!=1 || !Phone3D.Calls || bTitle || bSettings || bMuted ||
+            !IsValid(Mode.Get()) || Mode->bCompanyPaused || UGameplayStatics::IsGamePaused(GetWorld()) ||
+            Events.CallAge<0. || Events.CallAge>=Phone3D.CallLength)
+            Phone3D.CallPlaying=0;
+        else
+        {
+            Events.Call=Phone3D.CallPlaying;
+            Events.CallLevel=Vectra::NoticeGain(GetWorld());
+        }
+    }
+    const bool RoomOff=bAtGarage44 || (!bTitle && !(MoveInBits&2));
+    if (bMuted || (!Events.Call && (RoomOff || (!RadioStation && TVLevel<=0.f))))
     {
         if (IsValid(RadioChannel.Get())) RadioChannel->Stop();
         return;
     }
     if (!IsValid(RadioChannel.Get()) || RadioChannel->GetPlayState()==EAudioComponentPlayState::Stopped)
     {
-        if (Level<=0.f || !IsValid(Mode.Get()) || (!bTitle && Mode->bCompanyPaused) ||
+        if ((!Events.Call && Level<=0.f && TVLevel<=0.f) || !IsValid(Mode.Get()) || (!bTitle && Mode->bCompanyPaused) ||
             !IsValid(GetWorld()) || UGameplayStatics::IsGamePaused(GetWorld())) return;
         RadioChannel=Vectra::StartRadio(GetWorld(),RadioStation);
         if (!IsValid(RadioChannel.Get())) return;
@@ -312,8 +333,25 @@ void AVectraLab::MixRadio()
     const FTransform Room=Office->GetActorTransform();
     const FVector Ear=Room.InverseTransformPosition(PlayerOwner->PlayerCameraManager->GetCameraLocation());
     const FRotator Facing=Room.InverseTransformRotation(PlayerOwner->PlayerCameraManager->GetCameraRotation().Quaternion()).Rotator();
-    Vectra::UpdateRoomRadio(RadioChannel,RadioStation,Level,Ear,Facing,DoorOpen,
-        Mode->Simulation.ElapsedSeconds(),Home.ConsoleDelta(Home.Seats));
+    const double Seconds=Mode->Simulation.ElapsedSeconds();
+    const bool Listening=!Mode->bCompanyPaused && !UGameplayStatics::IsGamePaused(GetWorld());
+    const int32 Report=Listening && (RadioStation==4 || TV==1) ? Home.NewsVoice(Vectra::WorldTime(Seconds)) : 0;
+    double ShotAge=0.;
+    const int32 Feature=Listening && TV==3 ? Home.FeatureVoice(ShotAge) : 0;
+    if(Listening && !RoomOff && RadioStation>=1 && RadioStation<=3 && Level>0.f)
+    {
+        const auto& Company=Mode->Simulation;
+        const double Approved=Company.LatestApproval().ApprovedAt;
+        Events.RecentSale=Approved>=0. && Seconds>=Approved && Seconds-Approved<180.;
+        if(RadioStation==2)
+        {
+            const double Air=Vectra::LateShift47::FirstAir(Company.JulesApprovedAt47(),Vectra::StartMinute,Vectra::SecondsPerMinute);
+            Events.JulesAge=Vectra::LateShift47::LiveAge(Seconds,Air,Vectra::SecondsPerMinute);
+        }
+    }
+    Vectra::UpdateRoomRadio(RadioChannel,RoomOff ? 0 : RadioStation,RoomOff ? 0.f : Level,Ear,Facing,DoorOpen,
+        Seconds,Home.ConsoleDelta(Home.Seats),Report,!RoomOff && Listening && TVLevel>0.f ? TV : 0,
+        TVLevel>0.f ? Home.TVLocation() : FVector::ZeroVector,TVLevel,Feature,ShotAge,Events);
 }
 
 void AVectraLab::PauseInteractions(bool Paused,bool Muted)
@@ -449,6 +487,7 @@ void AVectraLab::SetView(EView Next)
     if (Next==EView::Desk)
     {
         // Live players keep their open desktop app/tab seamlessly when stepping away and back.
+        if (!bDeskVisited) bAllApps50=false;
         if (bAutomated || !bDeskVisited)
         {
             Entertainment.Site=0;
@@ -812,7 +851,24 @@ void AVectraLab::SyncWorkshop()
         case EDispatch::Staged: Vectra::PlayUnpack(GetWorld(),4,true); break;
         case EDispatch::Collected:
             // Sleep can span pickup and acceptance. Only the later event rings.
-            if (!Company.AtDestination()) Cue(Company.CertifiedPremium()>0 ? Vectra::CraftPaid : Payout);
+            if(!Company.AtDestination())
+            {
+                const auto Reward49=Company.CertifiedPremium()>0 ? Vectra::CraftPaid : Payout;
+                const double Elapsed49=Company.ElapsedSeconds()-Block48.Previous;
+                if(Block48.Init && !Block48.Collected && Elapsed49>=0. && Elapsed49<1.5 &&
+                   !bTitle && !bSettings && !bEntry36 && !CompanyVisit && Vectra::NoticeGain(GetWorld())>0.f)
+                {
+                    // Leave breathing room after the scanner contact before paying out.
+                    // Only audio is deferred. A save or skip cannot pay again.
+                    FTimerHandle Confirm49;
+                    GetWorld()->GetTimerManager().SetTimer(Confirm49,
+                        FTimerDelegate::CreateWeakLambda(this,[this,Reward49](){
+                            if(!bTitle && !bSettings && Mode && Mode->Simulation.Dispatch()==Vectra::EDispatch::Collected &&
+                               !Mode->Simulation.AtDestination()) Cue(Reward49);
+                        }),.29f,false);
+                }
+                else Cue(Reward49);
+            }
             break;
         default: break;
         }
@@ -859,7 +915,8 @@ void AVectraLab::SyncWorkshop()
     Vectra::UpdateShipping(Shipping,Dispatch,ReferenceRig,
         Walker ? Walker->FindComponentByClass<UCameraComponent>() : nullptr, View==EView::Walk && !bRemoteHands,PrintProgress(),OfficeDesk,
         bMovePrinter ? PrinterPreview : FVector(Home.Seating().PrinterX,Home.Seating().PrinterY,83.),
-        !bTitle && (!Company.Starter() || (Kit!=EKit::Empty && Kit!=EKit::Ordered)));
+        !bTitle && (!Company.Starter() || (Kit!=EKit::Empty && Kit!=EKit::Ordered)),
+        !bTitle && Block48.Outbound && Block48.Courier.Visible && Dispatch==Vectra::EDispatch::Collected);
     const double Age=(bSettings && SettingsStart>=0. ? SettingsStart : GetWorld()->GetTimeSeconds())-UnpackAt;
     const float Progress=bReducedMotion ? 1.f : FMath::Clamp(float(Age/.55),0.f,1.f);
     const int32 Unpacked=Company.UnpackedCount();
@@ -871,7 +928,18 @@ void AVectraLab::SyncWorkshop()
     const bool FinalPiece=Kit==EKit::Stored && Progress<1.f;
     if (Kit!=EKit::Delivered && !FinalPiece) bCartonOpen=false;
     Show(Stock,Kit==EKit::Stored && !FinalPiece);
-    Show(Parcel,Kit==EKit::Delivered && !bCartonOpen);
+    // Pull the carton over the brass sill before revealing the open flaps.
+    // Loading an open carton goes directly to the stable indoor pose.
+    const double Slide48=Company.ElapsedSeconds()-Block48.PullAt;
+    const bool Pull48=bCartonOpen && Unpacked==0 && !bReducedMotion && Slide48>=0. && Slide48<.285;
+    const bool Unbox48=bCartonOpen && !Pull48;
+    Show(Parcel,Kit==EKit::Delivered && !Unbox48);
+    if(Pull48 && Parcel)
+    {
+        const double T48=FMath::SmoothStep(0.,.285,Slide48);
+        const FVector Travel48=FMath::Lerp(FVector(-234.,-273.,17.28),FVector(-220.,-190.,16.2),T48);
+        Parcel->SetActorLocation(Office->GetActorLocation()+Travel48+FVector(0.,0.,11.*FMath::Sin(UE_DOUBLE_PI*T48)));
+    }
     const int Arrived=WaitingEquipment.Ready(Company.ElapsedSeconds());
     const int PrinterBit=1<<Vectra::EquipPrinter;
     const bool BigBox=(Arrived&~PrinterBit)!=0;
@@ -895,7 +963,7 @@ void AVectraLab::SyncWorkshop()
             const auto Size=Large ? FVector(1.14,1.15,1.18) : FVector(.86,.93,.78);
             const double Z=(Stacked ? 38.2 : .15)+16.15*Size.Z;
             Carton->SetActorTransform(FTransform(Office->GetActorQuat(),
-                Office->GetActorTransform().TransformPosition({-164.,-189.,Z}),Size));
+                Office->GetActorTransform().TransformPosition({-180.,-273.,Z+1.1}),Size));
         }
     };
     UpdateCarton(GearBox.Get(),PrinterBit-1,true);
@@ -928,14 +996,11 @@ void AVectraLab::SyncWorkshop()
 #if !UE_BUILD_SHIPPING
         ++DeliveryVisits;
 #endif
-        if (!bMuted)
-        {
-            AActor* Source=NewGear ? ((NewGear&~PrinterBit) ? GearBox.Get() : PrinterBox.Get()) : Parcel.Get();
-            Vectra::PlayDelivery(GetWorld(),Source);
-        }
+        // Pizza, side work and cartons share the same fixed chime above 3B.
+        if (!bMuted) Vectra::PlayDelivery(GetWorld(),Office.Get());
     }
-    Show(OpenCarton,bCartonOpen);
-    Show(BoxContents,bCartonOpen);
+    Show(OpenCarton,Unbox48);
+    Show(BoxContents,Unbox48);
     const int32 PurchasedChips=Company.Required(2);
     Vectra::UpdateDeliveryCoolers(DeliveryPieces,Stock.Get(),Carry.Get(),BenchKit.Get(),Company.Foundry().Fans(Company.JobIndex()));
     if (DisplayedMemory!=PurchasedChips)
@@ -945,11 +1010,11 @@ void AVectraLab::SyncWorkshop()
         for (auto* Tray : {Stock.Get(), Carry.Get(), DeliveryPieces.Items[2].Get()})
             Vectra::UpdateBenchKit(Tray,0,0,PurchasedChips);
     }
-    if (DisplayedPieces!=Unpacked || bPiecesOpen!=bCartonOpen || Progress<1.f)
+    if (DisplayedPieces!=Unpacked || bPiecesOpen!=Unbox48 || Progress<1.f)
     {
-        Vectra::UpdateDeliveryPieces(DeliveryPieces,bCartonOpen,Unpacked,Progress,PurchasedChips);
+        Vectra::UpdateDeliveryPieces(DeliveryPieces,Unbox48,Unpacked,Progress,PurchasedChips);
         DisplayedPieces=Progress<1.f ? -1 : Unpacked;
-        bPiecesOpen=bCartonOpen;
+        bPiecesOpen=Unbox48;
     }
     Show(Carry,!bRemoteHands && View==EView::Walk && Kit==EKit::Carried);
     if(CompanyVisit) ShowPartnerCargo();
@@ -979,45 +1044,46 @@ void AVectraLab::UpdateApartment()
         PizzaBox.AtDoor();
         PizzaState=2;
         PizzaDue=0.;
-        if (!bMuted) Vectra::PlayDelivery(GetWorld(),Office);
+        if (!bMuted) Vectra::PlayDelivery(GetWorld(),Office.Get());
         ShowToast(TEXT("Hot pizza arrived at your front door!"),3.6f);
         SaveProgress(true);
     }
     if(PizzaState>=4)
         PizzaBox.PlacedPos=PizzaBox.LocationOn(Home.DeskPose(),Home.ConsoleDelta(Home.Seating()),PizzaBox.PlacedYaw);
     PizzaBox.Update(Walker->FindComponentByClass<UCameraComponent>(),PizzaState,PizzaKind,PizzaSlices,Delta,bReducedMotion);
-    // Dev Co-op Friend Bot & AI Workflow controller (F8 spawn, F9 mode, F7 look, J wave, G talk).
+    // Companion actions live in the walk menu. F7 and F8 belong to the album and camera.
     // Strictly gated to free-walk so keys never clash with Settings (F10), Sofa After Hours (G),
     // Decor rug grid (G), TV Quiz (1-3), Phone (Q), or Bench/PC views.
     bBotChatEscConsumed=false;
     const bool BotAllowed=!bTitle && !bSettings && !CompanyVisit && PlayerOwner && Office &&
         View==EView::Walk && !bPhoneOpen && !bOnSofa && !Home.Decorating() &&
-        !Entertainment.Console.IsOpen() && !Entertainment.CameraActive && !SlidingRail && !bSaveFailed;
+        !Entertainment.Console.IsOpen() && !Entertainment.CameraActive && !SlidingRail && !bSaveFailed &&
+        !QuickOpen49 && !bAtGarage44 && Block48.Page<0 && !Block48.Peek;
     if (BotAllowed)
     {
         const double NowSec=GetWorld()->GetTimeSeconds();
         const FVector PlayerLocal=Office->GetActorTransform().InverseTransformPosition(Walker->GetActorLocation());
-        if (PlayerOwner->WasInputKeyJustPressed(EKeys::F8))
+        if (QuickAction49==EQuick49::Bot)
         {
             const bool On=CoopBot.Toggle(GetWorld(),Surface.Get(),PlayerLocal,NowSec);
             if (!bMuted) Vectra::PlayStudioCue(GetWorld(),On ? Vectra::UiReady : Vectra::UiBack);
-            ShowToast(On ? FString::Printf(TEXT("AI Co-op Friend (%s) joined! F9 Mode • F7 Look • J Wave • G Talk"),Vectra::FCoopBot::CastName(CoopBot.StyleId))
+            ShowToast(On ? FString::Printf(TEXT("%s joined. Open Tab for companion actions."),Vectra::FCoopBot::CastName(CoopBot.StyleId))
                          : FString(TEXT("AI Co-op Friend dismissed.")),3.4f);
         }
         if (CoopBot.bActive)
         {
-            if (PlayerOwner->WasInputKeyJustPressed(EKeys::F9))
+            if (QuickAction49==EQuick49::Mode)
             {
                 CoopBot.CycleMode(NowSec);
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
                 ShowToast(FString::Printf(TEXT("%s AI mode: %s"),Vectra::FCoopBot::CastName(CoopBot.StyleId),Vectra::FCoopBot::ModeName(CoopBot.Mode)),2.4f);
             }
-            if (PlayerOwner->WasInputKeyJustPressed(EKeys::F7))
+            if (QuickAction49==EQuick49::Look)
             {
                 CoopBot.CycleLook(GetWorld(),Surface.Get(),NowSec);
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiAdjust);
             }
-            if (PlayerOwner->WasInputKeyJustPressed(EKeys::J))
+            if (QuickAction49==EQuick49::Wave)
             {
                 CoopBot.TriggerWave(NowSec,false);
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiConfirm);
@@ -1073,7 +1139,7 @@ void AVectraLab::UpdateApartment()
             CoopBot.bPrevDoorDelivery=DoorPkg;
             CoopBot.bPrevCatInBox=CatInBox;
 
-            if (PlayerOwner->WasInputKeyJustPressed(EKeys::G))
+            if (QuickAction49==EQuick49::Chat)
             {
                 CoopBot.Dialogue.bChatOpen=!CoopBot.Dialogue.bChatOpen;
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),CoopBot.Dialogue.bChatOpen ? Vectra::UiPhoneOpen : Vectra::UiPhoneClose);
@@ -1125,6 +1191,85 @@ void AVectraLab::UpdateApartment()
         const bool NearBench = (CoopBot.LocalFeet - BotBenchGoal).Size2D() < 110.;
         Mode->bBotBenchAssist = CoopBot.bActive && CoopBot.Mode == Vectra::EBotWorkflow::BenchHelper && NearBench;
     }
+    const bool WaitingReply=bWaitForReply && Sim.Dispatch()==Vectra::EDispatch::Collected && !Sim.AtDestination();
+    bWaitForReply=false;
+    const bool Skipping=bAdvanceHour || bAdvanceDay || bWaitForDusk || WaitingReply;
+    if (Skipping)
+    {
+        const double Hour=Vectra::WorldTime(Sim.ElapsedSeconds()).Hour;
+        const double Hours=bWaitForDusk ? FMath::Max(0.,21.-Hour) : bAdvanceDay ? 32.-Hour : 1.;
+        float Skip=WaitingReply ? float(FMath::Max(0.,Sim.EffectiveTransitDuration()-Sim.TransitSeconds())) :
+            float(Hours*60.*Vectra::SecondsPerMinute);
+        bAdvanceHour=bAdvanceDay=bWaitForDusk=false;
+        // Settle an outstanding courier at the actual pickup time before advancing
+        // the clock further. Otherwise collection would be dated tomorrow morning.
+        if (Sim.Dispatch()==Vectra::EDispatch::Scheduled && Sim.PickupSecondsLeft()<=Skip)
+        {
+            const float Remaining=float(Sim.PickupSecondsLeft());
+            Sim.Advance(Remaining);
+            Skip-=Remaining;
+        }
+        Sim.Advance(Skip);
+    }
+    const auto Time=Vectra::WorldTime(Sim.ElapsedSeconds());
+    // Record transitions without a per-frame trace or anything identifying a player.
+    const FVector LocalEye=Walker->EyeLocation()-Office->GetActorLocation();
+    // Match the movement sweep, including the two narrow threshold regions.
+    const int32 Zone=int32(WorkshopMovement::Area(LocalEye.X));
+    if (Zone!=LastZone)
+    {
+        LastZone=Zone;
+        static const TCHAR* const Areas[]={TEXT("apartment"),TEXT("slider"),TEXT("patio"),TEXT("gate"),TEXT("yard")};
+        UE_LOG(LogTemp,Display,TEXT("VECTRA_AREA %s local=%s slider=%d gate=%d ball=%d preset=%d scale=%d"),
+            Areas[Zone],*LocalEye.ToCompactString(),int32(bPatioOpen),int32(Court.GateOpen()),
+            int32(Court.Held()),Graphics.Preset,Graphics.Percent());
+    }
+    YardLife.Update(Time,bReducedMotion);
+    if (HarborRotor && (bHarborOn || HarborSpeed>0.f))
+    {
+        const float Target=bHarborOn ? (bReducedMotion ? 52.f : 980.f) : 0.f;
+        HarborSpeed=FMath::FInterpConstantTo(HarborSpeed,Target,Delta,bHarborOn ? 820.f : 570.f);
+        HarborAngle=FMath::Fmod(HarborAngle+Delta*HarborSpeed,360.f);
+        HarborRotor->SetRelativeRotation(FRotator(0.,0.,HarborAngle));
+    }
+    Home.UpdateSupplies(Sim,!bTitle);
+    Home.Update(Time,bReducedMotion);
+    Kitchen.UpdateStock(Sim);
+    Neighborhood.FoodAvailable(Sim.Stock(Vectra::GoodCatFood)>0);
+    const bool FreeToGreet=!bAtGarage44 && ReturnJob45==INDEX_NONE && !Entertainment.CameraActive && View==EView::Walk && !Home.Decorating() && !bTitle && !bOnSofa &&
+        !Kitchen.Carrying() && !Court.Held() && !WaitingEquipment.Held && BreakStarted<0. &&
+        !bCartonOpen && Sim.Kit()!=Vectra::EKit::Carried && Sim.Dispatch()!=Vectra::EDispatch::Carrying &&
+        Sim.Dispatch()!=Vectra::EDispatch::Labelled && Sim.Dispatch()!=Vectra::EDispatch::LabelInHand;
+    // The crossing follows the centre of the slider aisle. Use the same
+    // rotated worktop bounds as placement, including while moving the bench.
+    const FVector Worktop=Home.BayPose();
+    const bool CatLandingClear=!Home.bHasBench || !WorkshopMovement::FTurned(
+        Worktop.X,Worktop.Y,Worktop.Z).Hits(12.,615.,48.,20.);
+    Neighborhood.SetCatRoom(Worktop,Home.bHasBench,Home.DeskPose(),Home.Decorating(),
+        Home.Seats.CustomChair,FVector(Home.Seats.ChairX,Home.Seats.ChairY,Home.Seats.ChairYaw));
+    Neighborhood.SetEmptyPizzaBox(PizzaState==5 && PizzaBox.PlacedPos.Z<12.,PizzaBox.PlacedPos);
+    Neighborhood.SetCatAccess(Court.GateOpen(),bPatioOpen && DoorOpen>=.96f,CatLandingClear);
+    Neighborhood.Tick(Delta,Time,Walker->EyeLocation()-Office->GetActorLocation(),
+        PlayerOwner->GetControlRotation(),bReducedMotion,bMuted,FreeToGreet);
+    Home.SetIndoorCat(Neighborhood.CatInside(),Neighborhood.CatFoot());
+    // Rotate Cecil News slot 2 with memorable player milestones when earned.
+    if (Neighborhood.CatInPizzaBox())
+        Home.SetNewsMilestone(TEXT("Tabby claims empty pizza box"),TEXT("Cherry Hill Slice wins second review"));
+    else if (BonusEarnedUSD>0)
+        Home.SetNewsMilestone(TEXT("Local workshop earns tuning bonus"),FString::Printf(TEXT("+$%d awarded for custom engineering"),BonusEarnedUSD));
+    else if (PersonalRecords.QuietestDBA>0.f && PersonalRecords.QuietestDBA<=35.f)
+        Home.SetNewsMilestone(TEXT("Whisper-quiet GPU sets local record"),FString::Printf(TEXT("Just %.1f dBA under peak city load"),PersonalRecords.QuietestDBA));
+    else if (const auto Trend=Vectra::CurrentMarketTrend(Sim.ElapsedSeconds()); Trend!=Vectra::EMarketTrend::Baseline && Sim.JobIndex()>=1)
+        Home.SetNewsMilestone(Vectra::TrendHeadline(Trend),Vectra::TrendBadge(Trend));
+    else
+        Home.SetNewsMilestone(FString(),FString());
+    if (Skipping) Kitchen.SkipTime();
+    // The mug moves with the actual camera, including the blend to the sofa.
+    APlayerCameraManager* CameraPOV=PlayerOwner->PlayerCameraManager;
+    const bool FollowSeat=CameraPOV && (Kitchen.HoldingMug() || Kitchen.HoldingBowl()) && View==EView::Walk;
+    Kitchen.Tick(Delta,FollowSeat ? CameraPOV->GetCameraLocation()-Office->GetActorLocation() : LocalEye,
+        FollowSeat ? CameraPOV->GetCameraRotation().Vector() : PlayerOwner->GetControlRotation().Vector(),
+        bMuted,bReducedMotion);
     // First-person anatomical hands for every carried, held, pouring, or painting prop.
     if (auto* Eyes=Walker->FindComponentByClass<UCameraComponent>())
     {
@@ -1214,31 +1359,8 @@ void AVectraLab::UpdateApartment()
                 Hands.ItemLocalToEyes=FTransform(FVector(38.,6.,-17.));
                 Hands.ItemHalf={11.,13.,7.};
             }
-            else if (Kitchen.HoldingBowl())
-            {
-                Hands.Grip=Vectra::EHandGrip::FlatTray;
-                Hands.bUseItemAnchor=true;
-                Hands.ItemLocalToEyes=FTransform(FVector(36.,-2.,-15.));
-                Hands.ItemHalf={9.5,10.5,3.5};
-            }
-            else if (Kitchen.CarryingCan())
-            {
-                if (!Kitchen.Watering())
-                {
-                    Hands.Grip=Vectra::EHandGrip::HandleRight;
-                    Hands.bUseItemAnchor=true;
-                    Hands.ItemLocalToEyes=FTransform(FVector(36.,13.,-15.));
-                    Hands.ItemHalf={6.,6.,7.};
-                }
-            }
-            else if (Kitchen.HoldingMug())
-            {
-                Hands.Grip=Vectra::EHandGrip::HandleRight;
-                Hands.bUseItemAnchor=true;
-                Hands.ItemLocalToEyes=FTransform(FVector(31.,10.,-12.));
-                Hands.ItemHalf={4.5,4.8,5.};
-            }
-            else if ((Kitchen.Carrying() && !Kitchen.Watering()) || Neighborhood.Carrying())
+            else if (Kitchen.PoseHands(Hands,CameraPOV)) { /* Live kitchen grip. */ }
+            else if (Neighborhood.Carrying())
             {
                 Hands.Grip=Vectra::EHandGrip::HandleRight;
                 Hands.bUseItemAnchor=true;
@@ -1255,85 +1377,6 @@ void AVectraLab::UpdateApartment()
         }
         if(!bEntry36) CarryHands.Update(Eyes,GetWorld()->GetTimeSeconds(),Delta,Hands);
     }
-    const bool WaitingReply=bWaitForReply && Sim.Dispatch()==Vectra::EDispatch::Collected && !Sim.AtDestination();
-    bWaitForReply=false;
-    const bool Skipping=bAdvanceHour || bAdvanceDay || bWaitForDusk || WaitingReply;
-    if (Skipping)
-    {
-        const double Hour=Vectra::WorldTime(Sim.ElapsedSeconds()).Hour;
-        const double Hours=bWaitForDusk ? FMath::Max(0.,21.-Hour) : bAdvanceDay ? 32.-Hour : 1.;
-        float Skip=WaitingReply ? float(FMath::Max(0.,Sim.EffectiveTransitDuration()-Sim.TransitSeconds())) :
-            float(Hours*60.*Vectra::SecondsPerMinute);
-        bAdvanceHour=bAdvanceDay=bWaitForDusk=false;
-        // Settle an outstanding courier at the actual pickup time before advancing
-        // the clock further. Otherwise collection would be dated tomorrow morning.
-        if (Sim.Dispatch()==Vectra::EDispatch::Scheduled && Sim.PickupSecondsLeft()<=Skip)
-        {
-            const float Remaining=float(Sim.PickupSecondsLeft());
-            Sim.Advance(Remaining);
-            Skip-=Remaining;
-        }
-        Sim.Advance(Skip);
-    }
-    const auto Time=Vectra::WorldTime(Sim.ElapsedSeconds());
-    // Record transitions without a per-frame trace or anything identifying a player.
-    const FVector LocalEye=Walker->EyeLocation()-Office->GetActorLocation();
-    // Match the movement sweep, including the two narrow threshold regions.
-    const int32 Zone=int32(WorkshopMovement::Area(LocalEye.X));
-    if (Zone!=LastZone)
-    {
-        LastZone=Zone;
-        static const TCHAR* const Areas[]={TEXT("apartment"),TEXT("slider"),TEXT("patio"),TEXT("gate"),TEXT("yard")};
-        UE_LOG(LogTemp,Display,TEXT("VECTRA_AREA %s local=%s slider=%d gate=%d ball=%d preset=%d scale=%d"),
-            Areas[Zone],*LocalEye.ToCompactString(),int32(bPatioOpen),int32(Court.GateOpen()),
-            int32(Court.Held()),Graphics.Preset,Graphics.Percent());
-    }
-    YardLife.Update(Time,bReducedMotion);
-    if (HarborRotor && (bHarborOn || HarborSpeed>0.f))
-    {
-        const float Target=bHarborOn ? (bReducedMotion ? 52.f : 980.f) : 0.f;
-        HarborSpeed=FMath::FInterpConstantTo(HarborSpeed,Target,Delta,bHarborOn ? 820.f : 570.f);
-        HarborAngle=FMath::Fmod(HarborAngle+Delta*HarborSpeed,360.f);
-        HarborRotor->SetRelativeRotation(FRotator(0.,0.,HarborAngle));
-    }
-    Home.UpdateSupplies(Sim,!bTitle);
-    Home.Update(Time,bReducedMotion);
-    Kitchen.UpdateStock(Sim);
-    Neighborhood.FoodAvailable(Sim.Stock(Vectra::GoodCatFood)>0);
-    const bool FreeToGreet=!bAtGarage44 && ReturnJob45==INDEX_NONE && !Entertainment.CameraActive && View==EView::Walk && !Home.Decorating() && !bTitle && !bOnSofa &&
-        !Kitchen.Carrying() && !Court.Held() && !WaitingEquipment.Held && BreakStarted<0. &&
-        !bCartonOpen && Sim.Kit()!=Vectra::EKit::Carried && Sim.Dispatch()!=Vectra::EDispatch::Carrying &&
-        Sim.Dispatch()!=Vectra::EDispatch::Labelled && Sim.Dispatch()!=Vectra::EDispatch::LabelInHand;
-    // The crossing follows the centre of the slider aisle. Use the same
-    // rotated worktop bounds as placement, including while moving the bench.
-    const FVector Worktop=Home.BayPose();
-    const bool CatLandingClear=!Home.bHasBench || !WorkshopMovement::FTurned(
-        Worktop.X,Worktop.Y,Worktop.Z).Hits(12.,615.,48.,20.);
-    Neighborhood.SetCatRoom(Worktop,Home.bHasBench,Home.DeskPose(),Home.Decorating(),
-        Home.Seats.CustomChair,FVector(Home.Seats.ChairX,Home.Seats.ChairY,Home.Seats.ChairYaw));
-    Neighborhood.SetEmptyPizzaBox(PizzaState==5 && PizzaBox.PlacedPos.Z<12.,PizzaBox.PlacedPos);
-    Neighborhood.SetCatAccess(Court.GateOpen(),bPatioOpen && DoorOpen>=.96f,CatLandingClear);
-    Neighborhood.Tick(Delta,Time,Walker->EyeLocation()-Office->GetActorLocation(),
-        PlayerOwner->GetControlRotation(),bReducedMotion,bMuted,FreeToGreet);
-    Home.SetIndoorCat(Neighborhood.CatInside(),Neighborhood.CatFoot());
-    // Rotate Cecil News slot 2 with memorable player milestones when earned.
-    if (Neighborhood.CatInPizzaBox())
-        Home.SetNewsMilestone(TEXT("Tabby claims empty pizza box"),TEXT("Cherry Hill Slice wins second review"));
-    else if (BonusEarnedUSD>0)
-        Home.SetNewsMilestone(TEXT("Local workshop earns tuning bonus"),FString::Printf(TEXT("+$%d awarded for custom engineering"),BonusEarnedUSD));
-    else if (PersonalRecords.QuietestDBA>0.f && PersonalRecords.QuietestDBA<=35.f)
-        Home.SetNewsMilestone(TEXT("Whisper-quiet GPU sets local record"),FString::Printf(TEXT("Just %.1f dBA under peak city load"),PersonalRecords.QuietestDBA));
-    else if (const auto Trend=Vectra::CurrentMarketTrend(Sim.ElapsedSeconds()); Trend!=Vectra::EMarketTrend::Baseline && Sim.JobIndex()>=1)
-        Home.SetNewsMilestone(Vectra::TrendHeadline(Trend),Vectra::TrendBadge(Trend));
-    else
-        Home.SetNewsMilestone(FString(),FString());
-    if (Skipping) Kitchen.SkipTime();
-    // The mug moves with the actual camera, including the blend to the sofa.
-    APlayerCameraManager* CameraPOV=PlayerOwner->PlayerCameraManager;
-    const bool FollowSeat=CameraPOV && (Kitchen.HoldingMug() || Kitchen.HoldingBowl()) && View==EView::Walk;
-    Kitchen.Tick(Delta,FollowSeat ? CameraPOV->GetCameraLocation()-Office->GetActorLocation() : LocalEye,
-        FollowSeat ? CameraPOV->GetCameraRotation().Vector() : PlayerOwner->GetControlRotation().Vector(),
-        bMuted,bReducedMotion);
     // A skip can finish a visit. Persist bowl and pantry together after it settles.
     if ((Neighborhood.ConsumeBondChange() || Skipping) && ActiveSlot>=0) SaveProgress(true);
     Court.Tick(Delta,Walker,bReducedMotion,bMuted,Time.Hour>=19. || Time.Hour<6.);
@@ -1345,6 +1388,7 @@ void AVectraLab::UpdateApartment()
     };
     Slide(DoorOpen,bPatioOpen ? 1.f : 0.f,Vectra::SetPatioDoor);
     Slide(WindowOpen,InstrumentSetup.Travel(bWindowOpen),Vectra::SetLabWindow);
+    Kitchen.Breeze(WindowOpen,DoorOpen,Time.Seconds,bReducedMotion);
     UpdateInstruments();
     // The garage owns its room mix. Rebuilding and stopping apartment
     // loops every frame here would also make the two soundscapes overlap.
@@ -1358,7 +1402,7 @@ void AVectraLab::UpdateApartment()
         const float Speed=HarborRotor ? (bReducedMotion ? float(bHarborOn) : HarborSpeed/980.f) : 0.f;
         Environment.Audible46=uint8(Environment.All46 & ~(bRoomTone46 ? 0 : Environment.RoomTone46));
         Environment.Update(GetWorld(),Origin,Ear,Motor,Time,DoorOpen,WindowOpen,Speed,
-            bMuted,Mode->bCompanyPaused,RadioStation>=1 && RadioStation<=4 && MusicLevel>0 && RadioVolume>0 && IsValid(RadioChannel.Get()));
+            bMuted,Mode->bCompanyPaused,RadioStation>=1 && RadioStation<=4 && MusicLevel>0 && RadioVolume>0 && IsValid(RadioChannel.Get()),true);
     }
     Walker->bBalconyAccess=bPatioOpen && DoorOpen>=.96f;
     if (BreakStarted>=0.)
@@ -1414,7 +1458,7 @@ void AVectraLab::DrawWalk()
         const auto& Key=WalkKeys.Key(Action);
         return PlayerOwner->WasInputKeyJustPressed(Key) && !(bOnSofa && Home.TVChannel()==4 && QuizChord(*PlayerOwner,Key));
     };
-    if (!bPhoneOpen && ApartmentPressed(EKeys::H)) bWalkHints = !bWalkHints;
+    if (!bPhoneOpen && (ApartmentPressed(EKeys::H) || QuickAction49==EQuick49::Guide)) bWalkHints = !bWalkHints;
     const FVector Eye = Walker->EyeLocation();
     const FVector Local = Eye - Office->GetActorLocation();
     const FVector Forward = Walker->GetActorForwardVector();
@@ -1425,7 +1469,8 @@ void AVectraLab::DrawWalk()
         if (!bMuted) Vectra::PlayFixture(GetWorld(),Key,Office->GetActorLocation()+Position,Level,Speed);
     };
     const auto PatioSound=[&](){
-        Fixture(bPatioOpen ? TEXT("Slide") : TEXT("SlideClose"),{65.,614.,106.},.31f);
+        if(bMuted) return;
+        Vectra::PlayPatioSlider(GetWorld(),Office->GetActorLocation()+FVector(65.,614.,106.),bPatioOpen);
     };
     // The divider stays in apartment space. Each socket, screen and packing
     // target follows its own assembly, including when the rooms are exchanged.
@@ -1464,10 +1509,15 @@ void AVectraLab::DrawWalk()
         const FVector Foot=Local + Walker->GetActorRightVector() * (StepIndex%2 ? 8. : -8.);
         const FVector RugFoot=FRotator(0.,FreeRug.Z,0.).UnrotateVector(Foot-FVector(FreeRug.X,FreeRug.Y,0.));
         const bool OnMat=(MoveInBits&4) && FMath::Abs(RugFoot.X)<=100. && FMath::Abs(RugFoot.Y)<=114.5;
-        const auto Floor=Foot.X>360. ? Vectra::EFooting::Yard :
+        const bool OnCourt=(Foot.X>=422. && Foot.Y>=290. && Foot.Y<=796.) ||
+            (Foot.X>=Vectra::FGarageRoute49::Yard && FMath::Abs(Foot.Y-Vectra::FGarageRoute49::CenterY)<=96.);
+        const auto Floor=OnCourt ? Vectra::EFooting::Concrete :
+            Vectra::Yard::Turf(Foot.X,Foot.Y) ? Vectra::EFooting::Yard :
             Foot.X>65. ? Vectra::EFooting::Patio :
             OnMat ? Vectra::EFooting::Carpet : Vectra::EFooting::Wood;
-        if (!bMuted) Vectra::PlayStep(GetWorld(), Floor, Quick, StepIndex, float(Vectra::WorldTime(Sim.ElapsedSeconds()).Rain));
+        const auto Weather48=Vectra::WorldTime(Sim.ElapsedSeconds());
+        if (!bMuted) Vectra::PlayStep(GetWorld(),Floor,Quick,StepIndex,FMath::Max(Weather48.Rain,Weather48.Damp*.68f));
+        YardLife.Footfall(Foot,Walker->GetActorForwardVector(),StepIndex,Weather48);
         ++StepIndex;
     }
 
@@ -1480,7 +1530,10 @@ void AVectraLab::DrawWalk()
     };
     const double Now = GetWorld()->GetTimeSeconds();
     const EKit Kit = Sim.Kit();
-    const bool Receiving = Kit==EKit::Delivered && CanReach(Parcel);
+    const bool LandingReach=Local.Y< -24. && (Local-FVector(-220.,-190.,16.)).Size2D()<=175. &&
+        (Forward|(FVector(-220.,-237.,16.)-Local))>0.;
+    const bool Receiving = Kit==EKit::Delivered && (bCartonOpen ? CanReach(Parcel) :
+        Block48.Accessible() && (CanReach(Parcel) || LandingReach));
     const bool PickingUp = !WaitingEquipment.Mask && Kit==EKit::Stored && !bCartonOpen && CanReach(Stock);
     // Project the gaze onto each fixture. Looking through an open doorway
     // can still target its frame, but the sash cannot close on the player.
@@ -1520,9 +1573,10 @@ void AVectraLab::DrawWalk()
         (Dispatch==EDispatch::Printed && PrintProgress()>=1.f &&
             (DeskHit(PrinterHere,12.,15.,236.) ||
              DeskHit(PrinterHere+Vectra::PrintedLabelPose(1.f).GetLocation(),11.,13.,236.)));
-    const bool Stage=Dispatch==EDispatch::Labelled && CanReach(Parcel);
-    const bool Book=Dispatch==EDispatch::Staged && Local.Y<0. && CanReach(Shipping.Parcel.Get()) &&
-        ((Local+Aim*FMath::Max(0.,(FVector(-220,-190,5)-Local)|Aim))-FVector(-220,-190,5)).Size()<58.;
+    const bool Stage=Dispatch==EDispatch::Labelled && Block48.Accessible() && CanReach(Parcel);
+    const auto MatHit48=[&](FVector P){return (Local+Aim*FMath::Max(0.,(P-Local)|Aim)-P).Size()<54.;};
+    const bool Book=Dispatch==EDispatch::Staged && Block48.Accessible() && LandingReach &&
+        (MatHit48({-220.,-274.,6.}) || MatHit48({-220.,-190.,5.}));
     const double MonitorRay=BenchAim.X>.36 ? (17.5+Home.Seats.ToolX[1]-Beside.X)/BenchAim.X : -1.;
     const FVector GlassHit=Beside+BenchAim*MonitorRay;
     const bool UseMonitor=!WaitingEquipment.Has(Vectra::EquipComputer) && Sim.Equipment().Has(Vectra::EquipComputer) && Inside && EmptyHands && !Court.Held() && AtBenchRoom && (!AtPC || NearerBench) && MonitorRay>0. && MonitorRay<262. && FMath::Abs(GlassHit.Y+69.-Home.Seats.ToolY[1])<29. && FMath::Abs(GlassHit.Z-109.)<22.;
@@ -1559,15 +1613,79 @@ void AVectraLab::DrawWalk()
     if(bPhoneOpen) {DrawStudioWalk(false);return;}
     if(OpenMovingBox!=INDEX_NONE && TargetCarton!=OpenMovingBox) FoldCarton();
     if(KeyPickupAt>=0.) {DrawStudioWalk(false);return;}
+    const bool Face3B=Local.Y< -35. && FMath::Abs(Local.X+220.)<117. && Aim.Y<-.27 &&
+        FMath::Abs(Local.X+220.+Aim.X*(-215.-Local.Y)/Aim.Y)<76.;
+    if(Face3B && CanUnpack && Block48.Accessible() && Block48.SideBox.IsValid() &&
+       (Living48.Stage==Vectra::FLiving48::Landing || Living48.Stage==Vectra::FLiving48::Return))
+    {
+        const FVector Sleeve48=Block48.SideBox->GetComponentLocation()-Eye;
+        const double Ray48=Sleeve48|Aim;
+        if(Ray48>0. && Ray48<298. && (Sleeve48-Ray48*Aim).Size()<21.)
+        {
+            const bool Collect48=Living48.Stage==Vectra::FLiving48::Landing;
+            const int Fee49=Living48.ReturnFee();
+            Prompt=Collect48 ? FString(TEXT("Take the teal service sleeve")) : FString::Printf(TEXT("Return repaired card    /    +$%d"),Fee49);
+            Status=WalkKeys.Label(EKeys::N)+TEXT("   Local jobs");
+            if(ApartmentPressed(EKeys::E) && Living48.HandleDoor())
+            {
+                // The thin repair sleeve has a paper cover, not a hardware tray.
+                if(!bMuted) Vectra::PlayFixture(GetWorld(),Collect48 ? TEXT("Cloth") : TEXT("BoxThud1"),
+                    Block48.SideBox->GetComponentLocation(),Collect48 ? .16f : .13f,Collect48 ? 1.14f : 1.16f);
+                ShowToast(Collect48 ? FString(TEXT("Open Local jobs at the bench to inspect the card.")) :
+                    FString::Printf(TEXT("Repair complete. $%d added to side work."),Fee49));
+                SaveProgress(true);
+            }
+            DrawStudioWalk(false);return;
+        }
+    }
+    // A package inside the apartment wins its own ray. The low door
+    // prompt is only for goods physically on the far side of a shut panel.
+    const bool Outside49=Kit==EKit::Delivered || (ArrivedEquipment&~WaitingEquipment.Held)!=0 ||
+        Dispatch==EDispatch::Staged || Dispatch==EDispatch::Labelled ||
+        Living48.Stage==Vectra::FLiving48::Landing || Living48.Stage==Vectra::FLiving48::Return;
+    const FVector Bag49=Home.BagCenter()-Local;
+    const bool Inside49=PizzaFocus40 || TargetCarton!=INDEX_NONE ||
+        (Home.BagVisible() && (Bag49|Aim)>0. && (Bag49|Aim)<197. && (Bag49-Aim*(Bag49|Aim)).Size()<24.);
+    if(Face3B && !Inside49 && (CanUnpack || (Dispatch==EDispatch::Labelled && !Block48.Open)) &&
+       !bInspectWeather && !bOnSofa && !bCartonOpen &&
+       (Aim.Z>-.45 || (Outside49 && !Block48.Open && LandingReach)))
+    {
+        if(ApartmentPressed(EKeys::V) || QuickAction49==EQuick49::Peek)
+        {
+            Block48.Peek=true;
+            Fixture(TEXT("Switch"),{-220.,-225.,154.},.065f,1.14f);
+            Block48.PriorFov=ViewCamera->GetCameraComponent()->FieldOfView;
+            Walker->SetWalking(false);
+            ViewCamera->SetActorLocationAndRotation(Office->GetActorLocation()+FVector(-220.,-247.,154.),FRotator(-37.,-90.,0.));
+            ViewCamera->GetCameraComponent()->SetFieldOfView(113.f);
+            PlayerOwner->SetViewTarget(ViewCamera);
+            return;
+        }
+        if(ApartmentPressed(EKeys::E))
+        {
+            Block48.Manual=true;
+            Block48.Open=!Block48.Open;
+        }
+        Prompt=Block48.Open ? TEXT("Close front door") : TEXT("Open front door");
+        Status=TEXT("Tab   Peephole & local jobs");
+        if(Sim.InGarage43()) Status+=TEXT("    /    Garage via patio gate");
+        DrawStudioWalk(false);return;
+    }
     if(TargetCarton==6 && !FounderProfile.Keys && ArrivalKeys.Root && ArrivalKeys.Root->IsVisible())
     {
         Prompt=TEXT("Pick up apartment keys");
         Status=TEXT("Cherry Hill Flats   /   3B");
-        if(ApartmentPressed(EKeys::E) && !PlayerOwner->WasInputKeyJustPressed(EKeys::Q))
+        if(ApartmentPressed(EKeys::E) && !(WalkKeys.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q)))
         {
             FounderProfile.Keys=1;
             if(!SaveProgress(true)) { FounderProfile.Keys=0; return; }
-            Fixture(TEXT("Latch"),ArrivalKeys.At(),.19f,1.23f);
+            if(!bMuted)
+            {
+                static uint32 NextKeyLift=0;
+                const TCHAR* Take=NextKeyLift++%2 ? TEXT("KeyLift1") : TEXT("KeyLift0");
+                if(Vectra::StudioMaster(Take)) Fixture(Take,ArrivalKeys.At(),.23f);
+                else Fixture(TEXT("Latch"),ArrivalKeys.At(),.19f,1.23f);
+            }
             if(bReducedMotion) ArrivalKeys.Show(false);
             else KeyPickupAt=Now;
             ShowToast(FString::Printf(TEXT("Welcome home, %s."),UTF8_TO_TCHAR(FounderProfile.Name)),2.3f);
@@ -1581,7 +1699,7 @@ void AVectraLab::DrawWalk()
         const int32 I=TargetCarton;
         const auto& Spec=Vectra::MoveInBoxSpecs[I];
         const bool CanPosition=I!=4 && I!=5;
-        const bool Use=ApartmentPressed(EKeys::E) && !PlayerOwner->WasInputKeyJustPressed(EKeys::Q);
+        const bool Use=ApartmentPressed(EKeys::E) && !(WalkKeys.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q));
         if(OpenMovingBox==INDEX_NONE && Use)
         {
             OpenMovingBox=I;
@@ -1892,7 +2010,13 @@ void AVectraLab::DrawWalk()
                     PizzaState=5;
                     ShowToast(TEXT("Finished pizza! Cat may love the empty box."),3.2f);
                 }
-                if (!bMuted) Fixture(TEXT("PizzaBite0"),PizzaBox.PlacedPos+FVector(0.,0.,6.),.34f,.95f+.025f*(6-PizzaSlices));
+                if (!bMuted)
+                {
+                    static const TCHAR* const Bites[]={TEXT("PizzaHD0"),TEXT("PizzaHD1"),TEXT("PizzaHD2"),TEXT("PizzaHD3")};
+                    const TCHAR* Take=Bites[uint32(5-PizzaSlices)%4];
+                    if(!Vectra::StudioMaster(Take)) Take=TEXT("PizzaBite0");
+                    Fixture(Take,PizzaBox.PlacedPos+FVector(0.,0.,6.),.34f,.95f+.025f*(6-PizzaSlices));
+                }
                 SaveProgress(true);
                 Prompt.Reset();
             }
@@ -1978,8 +2102,9 @@ void AVectraLab::DrawWalk()
         const int Next=WaitingEquipment.Next();
         const FVector ToBox=FVector(-164.,-189.,29.)-Local;
         const double Reach=ToBox|Aim;
+        const FVector LandingBox48=FVector(-180.,-273.,29.)-Local;
         const bool AtBox=Inside && Local.Y<0. && Reach>0. && Reach<250. &&
-            (ToBox-Aim*Reach).Size()<42.;
+            ((ToBox-Aim*Reach).Size()<42. || (LandingBox48-Aim*(LandingBox48|Aim)).Size()<32.);
         if (Next!=INDEX_NONE)
         {
             const bool Printer=Next==Vectra::EquipPrinter;
@@ -2017,7 +2142,7 @@ void AVectraLab::DrawWalk()
             DrawStudioWalk(false);
             return;
         }
-        if (AtBox && ArrivedEquipment)
+        if (AtBox && ArrivedEquipment && Block48.Accessible())
         {
             const bool KitBox=(ArrivedEquipment&((1<<Vectra::EquipPrinter)-1))!=0;
             const bool Printer=(ArrivedEquipment&(1<<Vectra::EquipPrinter)) && (!KitBox ||
@@ -2035,6 +2160,15 @@ void AVectraLab::DrawWalk()
         }
     }
     if (!Receiving || !bCartonOpen || Tune || !Held || Door || Window || Break) bRepeatUnpack=false;
+    if (Receiving && bCartonOpen && !Unpacked && !Tune && OpenCarton && OpenCarton->IsHidden())
+    {
+        // A fast follow-up tap must not pull a part through the closed lid.
+        // Keep a held input for the first visible package after the slide.
+        if (Pressed && Held) bRepeatUnpack=true;
+        Status=TEXT("Bringing the carton inside");
+        DrawStudioWalk(Now-ArrivedAt < 12.);
+        return;
+    }
     if (InFlight && !Tune && CanReach(Parcel))
     {
         // A quick second tap cannot interrupt the lift or replace its stow sound.
@@ -2219,7 +2353,12 @@ void AVectraLab::DrawWalk()
                 else if (Prompt.StartsWith(TEXT("Fill the cat bowl")) && Neighborhood.Food())
                     Vectra::PlayFridgeCue(GetWorld(),EFood::FillBowl,Office.Get());
                 else if (Prompt==TEXT("Open fridge") || Prompt==TEXT("Close fridge"))
-                    Fixture(Neighborhood.Open() ? TEXT("Hinge") : TEXT("Latch"),Local+Aim*107.,.22f);
+                {
+                    const bool Open=Neighborhood.Open();
+                    const TCHAR* Take=Open ? TEXT("Fridge0") : TEXT("Fridge1");
+                    if(!Vectra::StudioMaster(Take)) Take=Open ? TEXT("Hinge") : TEXT("Latch");
+                    Fixture(Take,Local+Aim*107.,.22f);
+                }
             }
         }
         else if (Neighborhood.Carrying())
@@ -2290,10 +2429,10 @@ void AVectraLab::DrawWalk()
         if (!Prompt.IsEmpty() || Court.Held() || Local.X>322.)
         {
             if (Pressed) Court.Use(Local,Aim);
-            else if (Court.Held() && PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::R))) Court.ToggleFreeThrows();
-            else if (Court.Held() && (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp) ||
+            else if (Court.Held() && (QuickAction49==EQuick49::Practice || PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::R)))) Court.ToggleFreeThrows();
+            else if (Court.Held() && (QuickAction49==EQuick49::Round || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp) ||
                 PlayerOwner->WasInputKeyJustPressed(EKeys::PageUp))) Court.NextRound();
-            else if (Court.Held() && (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown) ||
+            else if (Court.Held() && (QuickAction49==EQuick49::Ball || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown) ||
                 PlayerOwner->WasInputKeyJustPressed(EKeys::PageDown))) Court.NextSkin();
             else if (Court.Held() && (PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton) ||
                 PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::SpaceBar)))) Court.Shoot(Local,Aim);
@@ -2303,8 +2442,7 @@ void AVectraLab::DrawWalk()
             }
             else if (Court.Held())
             {
-                Status=FString::Printf(TEXT("LMB / %s   Shoot    /    RMB   Dribble    /    %s   Free throws"),
-                    *WalkKeys.Label(EKeys::SpaceBar),*WalkKeys.Label(EKeys::R));
+                Status=TEXT("Left click   Shoot    /    Right click   Dribble    /    Tab   Games");
             }
             else if (Court.Attempts()) Status=FString::Printf(TEXT("%sMade %d / %d shots    /    Streak %d    /    Best %d"),
                 Court.LastBasketBanked() ? TEXT("Bank shot    /    ") : TEXT(""),Court.Score(),Court.Attempts(),Court.Streak(),Court.BestStreak());
@@ -2426,6 +2564,7 @@ void AVectraLab::DrawWalk()
         {
             if (!bCartonOpen)
             {
+                Block48.PullAt=Sim.ElapsedSeconds();
                 bCartonOpen=true;
                 if (!bMuted) Vectra::PlayUnpack(GetWorld(),-1,false);
             }
@@ -2928,17 +3067,24 @@ void AVectraLab::CloseDecor(bool Apply)
 
 #include "GarageIntegration45.inl"
 #include "GarageWalk44.inl"
+#include "Neighborhood48.inl"
+#include "Exchange48.inl"
+#include "QuickMenu49.inl"
 
 void AVectraLab::DrawHUD()
 {
     Super::DrawHUD();
     if (!Mode || !Canvas || !PlayerOwner || !ViewCamera || !Office || !Pivot || !GEngine ||
         Canvas->SizeX <= 0 || Canvas->SizeY <= 0) { return; }
+    QuickAction49=PendingQuick49;
+    PendingQuick49=EQuick49::None;
+    QuickJobs49=QuickAction49==EQuick49::Jobs;
     if(CompanyVisit && TickVisit()) return;
     if (!bTitle)
     {
         UpdateApartment();
         SyncWorkshop();
+        UpdateLiving48();
         if (!bSettings && ActiveSlot>=0 && PendingCarton==INDEX_NONE) SaveProgress(false);
     }
     if(KeyPickupAt>=0. && (bSaveFailed || bSettings || Home.Decorating() || View!=EView::Walk))
@@ -2959,12 +3105,25 @@ void AVectraLab::DrawHUD()
     TickLiveBenchmarkSafety();
     UpdateFans();
     UpdateFloorMix45();
-    if(bTitle || bAtGarage44) Environment.Stop();
+    if(bTitle) Environment.Stop();
     else if(bSettings) Environment.Suspend();
+    else if(bAtGarage44 && Mode && (!bAutomated || bRouteAudio))
+    {
+        Environment.Audible46=uint8(Environment.All46 & ~(bRoomTone46 ? 0 : Environment.RoomTone46));
+        const FVector Here=Walker->EyeLocation()-AWorkshopPawn::GarageOrigin44();
+        const auto& Company=Mode->Simulation;
+        const auto Sam=Vectra::FGarageLife48::GiveWay(Vectra::FGarageLife48::Sample(
+            Company.Line45(),Company.ElapsedSeconds(),bReducedMotion),Here.X,Here.Y,Walker->GarageCart45);
+        Environment.UpdateGarage(GetWorld(),AWorkshopPawn::GarageOrigin44(),Company,bMuted,Mode->bCompanyPaused,
+                                 FVector(Sam.X,Sam.Y,109.));
+    }
     MixRadio();
     if(!bAutomated || bRouteAudio) Vectra::UpdateBreakAudio(GetWorld(),!bTitle && !bSettings && !bMuted && BreakStarted>=0.,bInhaling,bInhaling ? Breath : Puff);
     const double Clock=GetWorld()->GetTimeSeconds();
     const bool WalkEscape=PlayerOwner->WasInputKeyJustPressed(EKeys::Escape);
+    UpdateGarageRoute49();
+    if(QuickMenu49()) return;
+    if(LocalBoard48()) return;
     if(ReturnJob45!=INDEX_NONE)
     {
         if(bTitle || bSettings || bAtGarage44 || View!=EView::Walk ||
@@ -2997,7 +3156,7 @@ void AVectraLab::DrawHUD()
                 return;
             }
             if(PlayerOwner->WasInputKeyJustPressed(EKeys::F10) || PlayerOwner->WasInputKeyJustPressed(EKeys::F8) ||
-               PlayerOwner->WasInputKeyJustPressed(EKeys::Q)) FoldCarton();
+               (Walker->Bindings.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q))) FoldCarton();
         }
         if(bPhoneOpen)
         {
@@ -3020,7 +3179,8 @@ void AVectraLab::DrawHUD()
         Mode->Simulation.Dispatch()!=Vectra::EDispatch::LabelInHand;
     if(HandleInstruments(CameraAllowed && !Entertainment.CameraActive)) return;
     const int32 OldPhotoCount=Entertainment.PhotoCount;
-    const bool CameraHandled=Vectra::AfterHours::Camera(Entertainment,Canvas,PlayerOwner,CameraAllowed,Clock,Office.Get(),ActiveSlot,Vectra::WorldTime(Mode->Simulation.ElapsedSeconds()),bReducedMotion,(MoveInBits&32)!=0);
+    const bool CameraHandled=Vectra::AfterHours::Camera(Entertainment,Canvas,PlayerOwner,CameraAllowed,Clock,Office.Get(),ActiveSlot,Vectra::WorldTime(Mode->Simulation.ElapsedSeconds()),bReducedMotion,(MoveInBits&32)!=0,
+        QuickAction49==EQuick49::Camera,QuickAction49==EQuick49::Album);
     if(Entertainment.CameraRoll && Entertainment.CameraRoll->Changed)
     {
         Entertainment.CameraRoll->Changed=false;
@@ -3069,7 +3229,7 @@ void AVectraLab::DrawHUD()
         return;
     }
     const bool DecorKey=!bEntry36 && !bTitle && !bSettings && !bPhoneOpen && View==EView::Walk &&
-        PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::B));
+        (QuickAction49==EQuick49::Decor || PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::B)));
     const int32 BoxItem=WaitingEquipment.Next();
     const bool WorkItem=BoxItem>Vectra::EquipBench && BoxItem<Vectra::EquipPrinter && Walker && Walker->bHasBench;
     const bool FromBox=DecorKey && (BoxItem==Vectra::EquipBench || BoxItem==Vectra::EquipPrinter || WorkItem);

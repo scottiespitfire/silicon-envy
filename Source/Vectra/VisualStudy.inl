@@ -9,7 +9,7 @@ ResearchUI.Type(Graphics.bEvolution ? TEXT("EVOLUTION") : TEXT("FULL FIDELITY"),
 const bool PathHotkey=Over(664,121,285,52);
 bool OnPath=FMath::Abs(VisualStudy)>3;
 ResearchUI.Chip(664,121,285,52,PathHotkey || OnPath ? StudioLime : StudioPanel);
-ResearchUI.Type(OnPath ? TEXT("P   BACK TO STUDY") : TEXT("P   COMPANY PATH"),806,147,20,
+ResearchUI.Type(OnPath ? TEXT("P   BACK TO STUDY") : TEXT("P   ROADMAP"),806,147,20,
     PathHotkey || OnPath ? StudioInk : StudioWhite,600,.5f);
 if(Pressed(EKeys::P) || (Click && PathHotkey))
 {

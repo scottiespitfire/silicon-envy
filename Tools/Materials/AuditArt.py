@@ -75,6 +75,8 @@ def describe(path, sha, surfaces, banks):
     scans = ("Poly Haven and ambientCG", "CC0 1.0 scans and project processing",
              "No source credit required", "Commercial use and redistribution of scans",
              "Design/SurfaceAssets.csv | Tools/Materials/PackScans.py")
+    if key == "Content/Founders/Sam50.sev":
+        return ("Character mesh", "Sam at Garage 03", "Silicon Envy", "Project work", "Internal record", "Project use", "Tools/Blender/Sam50.py | Tools/Blender/VisitCast.py")
     if key.startswith("Content/Founders/") and path.suffix == ".sev":
         return ("Character mesh", "Remote workshop founder", "Silicon Envy", "Project work", "Internal record", "Project use", "Tools/Blender/VisitCast.py | Tools/Blender/Founders.py")
     if key.startswith("Source/"):
@@ -110,6 +112,8 @@ def describe(path, sha, surfaces, banks):
             usage = "Workbench hand tools and material sections"
         if name == "FanGeometry.inl":
             usage = "Included by WorkshopMonitor.cpp"
+        if name == "Sam50.py":
+            usage = "Blender generator for Garage 03 technician"
         if name in ("Founders.py", "FounderPortrait.py", "PrototypeCarton.py"):
             usage = "Study only"
         return ("Production file", usage, *studio)
@@ -142,7 +146,7 @@ def describe(path, sha, surfaces, banks):
         if sha != item["master_sha256"]:
             raise ValueError("Bank differs from Design/AudioAssets.csv " + key)
         return ("Audio bank", item["usage"], item["creator"], item["rights"], item["attribution"],
-                "Embedded game only" if name in ("Rooms.pcm", "Craft.pcm", "Rewards.pcm") else "Commercial use and redistribution", "Design/AudioAssets.csv " + item["id"] + " | " + item["evidence"])
+                "Embedded game only" if name.startswith("Airwaves") or name in ("Rooms.pcm", "Craft.pcm", "Rewards.pcm") else "Commercial use and redistribution", "Design/AudioAssets.csv " + item["id"] + " | " + item["evidence"])
     if key.startswith("Content/Vectra/Art/") and path.suffix == ".uasset":
         if stem == "M_Envy":
             graph = path.read_bytes().replace(b"\r\n", b"\n")

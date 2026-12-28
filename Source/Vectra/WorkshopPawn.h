@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "WorkshopMovement.h"
+#include "GarageRoute49.h"
 #include "WorkshopBindings.h"
 #include "WorkshopPawn.generated.h"
 
@@ -23,9 +24,11 @@ public:
     bool bCourtAccess = false;
     bool bHoldingBall = false;
     bool bUsingCamera=false, bInAlbum=false;
-    bool bGarage44=false;
+    bool bGarage44=false, bGarageOpen49=false;
+    float GarageSlide49=0.f;
+    uint32 GarageRevision49=0;
     uint8 GarageCart45=0;
-    static FVector GarageOrigin44() {return FVector(5000.,0.,2000.);}
+    static FVector GarageOrigin44() {return FVector(3000.+Vectra::FGarageRoute49::CenterX,Vectra::FGarageRoute49::CenterY,-14.);}
     bool bVisitControlled=false;
     FVector2D VisitIntent=FVector2D::ZeroVector;
     bool bHasBench=true;

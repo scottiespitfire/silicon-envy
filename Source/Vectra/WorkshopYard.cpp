@@ -1,6 +1,7 @@
 #include "WorkshopYard.h"
 #include "YardTree.h"
 #include "KitchenGeometry.h"
+#include "StreetSchedule48.h"
 
 #include "CoreMinimal.h"
 #include "Components/DirectionalLightComponent.h"
@@ -24,8 +25,10 @@ namespace
         FBatch *Dark, *Zinc, *Steel, *Pipe, *Stone, *Trim, *Timber, *Cedar, *Ochre, *Glass, *PaleGlass;
         FBatch *Pickets, *Stained, *Hardware;
         FBatch* Brick[4];
-        // Keep the two remaining bays and all the loading equipment together.
-        const FVector LoadingOffset{600,45,0};
+        FBatch* Rooms[8]{};
+        int NextRoom=0;
+        // Brick duplex next to the workshop. The lane stays open for the full court width.
+        const FVector HomesOffset{600,194,0};
         FVector Origin = FVector::ZeroVector;
 
         FBatch* Finish(FLinearColor Color, UStaticMesh* Shape = nullptr, bool Shadows = true,
@@ -201,6 +204,19 @@ namespace
             }
         }
 
+        FBatch* Room()
+        {
+            // Keep the panes of a room together, but stagger its daily routine
+            // relative to both neighbors. The workshop has its own circuit.
+            const int Index=(NextRoom++*3)%8;
+            if(!Rooms[Index])
+            {
+                Rooms[Index]=Finish({.049f,.095f,.125f},nullptr,false,.36f);
+                Rooms[Index]->ComponentTags.Add(FName(TEXT("HomeGlass48"),Index+1));
+            }
+            return Rooms[Index];
+        }
+
         void ServiceGate()
         {
             // Recess the gate past both fence returns. The dark backing covers
@@ -226,6 +242,36 @@ namespace
                 for(double Edge : {-1.,1.})
                     Put(Zinc,{2485,LeafY+Edge*114,84},{12,8,188});
                 Put(Dark,{2477,CenterY+Side*13.,77},{5,5,27});
+            }
+        }
+
+        void Street(FBatch* Tar,FBatch* Walk)
+        {
+            // The street is a separate strip behind the fence, entirely outside
+            // the traversable court. Both bends disappear behind the houses.
+            Put(Tar,{1190,-1610,-24},{4050,1560,18});
+            for(int I=0;I<36;++I)
+                Put(Walk,{-142.5+75.*I,-1195,-10.2},{74.5,124,10.4});
+            Put(Stone,{1170,-1134,-9.6},{2700,9,12});
+            Put(Stone,{1170,-1270,-1.},{2700,10,28});
+            auto* Verge=Finish({.071f,.102f,.045f},nullptr,false,.95f,.88f);
+            Verge->ComponentTags.Add(TEXT("YardSoil"));
+            Put(Verge,{1170,-1370,-11.},{2700,203,10.});
+            for(double Side : {-1.,1.})
+            {
+                const double X=Side<0. ? -180. : 2520.;
+                Put(Timber,{X+Side*162.,-1920.,80},{10,948,190});
+                Put(Stone,{X+Side*648.,-1610.,125},{18,1560,280});
+                Put(Timber,{X+Side*324.,-833.,80},{650,8,190});
+                Put(Dark,{X+Side*405.,-2385.,125},{490,18,280});
+                constexpr double Step=255.*UE_DOUBLE_PI/24.;
+                for(int I=0;I<12;++I)
+                {
+                    const auto P=Vectra::Yard::Street::Lane(X+Side*Step*(I+.5),true);
+                    Put(Walk,{P.X,P.Y,-10.4-I*.01},{42,124,10.4},
+                        {0.,FMath::RadiansToDegrees(P.Heading),0.});
+                }
+                Put(Walk,{X+Side*255.,-1924,-10.35},{124,948,10.4});
             }
         }
 
@@ -283,11 +329,11 @@ namespace
                 const double Top=Eave-47.;
                 const double H=French ? 176. : 125.;
                 Panel(Hardware,U,-5,Top-H*.5,{121,11,H+12.});
+                auto* Pane=Room();
                 for(double S : {-1.,1.})
-                    Panel(I>0 && S>0. ? PaleGlass : Glass,U+S*27.,-12,Top-H*.5,{50,4,H-5.});
+                    Panel(Pane,U+S*27.,-12,Top-H*.5,{50,4,H-5.});
                 Panel(Sill,U,-14,Top-H-6.,{132,28,8});
-                // Blinds stop at different heights. The exposed glass keeps
-                // the same daylight and night treatment as the workshop.
+                // Blinds stop at different heights.
                 const double Drop=French ? 9. : 14.+(I+1)*9.+(Dir>0. ? 0. : 12.);
                 Panel(Balcony ? Pickets : Sill,U,-15,Top-Drop*.5,{109,3,Drop});
                 Panel(Hardware,U,-17,Top-Drop,{111,4,4});
@@ -357,7 +403,7 @@ namespace
             // Recess the asphalt under the two concrete aprons by 1 cm.
             for(int I=0; I<7; ++I)
                 for(int J=-4; J<4; ++J)
-                    if(I<3 || (I>=5 && J>=-1))
+                    if(I<3 || (I==5 && J>=-1) || (I==6 && J>=0))
                         Put(Slab[Weather.RandRange(0,2)],{167.+I*198,J*206.+103,-15.6},{197.1,205.1,3.2});
             Put(Dark,{654,0,-13.85},{16,1640,.5});
             // The court covers the channel between Y=290 and Y=796.
@@ -386,38 +432,40 @@ namespace
             for(double S : {-1.,1.})
             {
                 const double Y = S*820.;
+                // Low cedar at the roadside, full privacy at the court.
+                const double H=S<0. ? 43. : 160.;
+                const double Z=17.+H*.5;
                 Put(Stone,{1234,Y,1},{2340,14,32});
-                Put(Timber,{1234,Y,97},{2340,5,160});
+                Put(Timber,{1234,Y,Z},{2340,5,H});
                 for(int I=0; I<167; ++I)
                 {
                     const double Depth=Weather.FRandRange(3.1f,4.1f);
-                    Lane.Board(Weather.FRand()<=.29f,{72.+14*I,Y-4*S,97.25},{0,-S,0},13.3,Depth,161.);
+                    Lane.Board(Weather.FRand()<=.29f,{72.+14*I,Y-4*S,Z+.25},{0,-S,0},13.3,Depth,H+1.);
                 }
                 for(int I=0; I<=16; ++I)
                 {
                     const double X=72.+145*I;
-                    Put(Steel,{X,Y-8*S,97},{8,8,162});
-                    Put(Hardware,{X,Y-6*S,184},{13,16,4});
+                    Put(Steel,{X,Y-8*S,Z},{8,8,H+2.});
+                    Put(Hardware,{X,Y-6*S,H+24.},{13,16,4});
                     Put(Hardware,{X,Y-8*S,20},{10,9,11});
                 }
                 // Below the cap the top and bottom boards fasten to the
                 // posts, within the existing fence line and away from play.
-                Put(Stained,{1234,Y-7.3*S,40},{2340,3.6,10});
-                Put(Stained,{1234,Y-7.3*S,151},{2340,3.6,10});
-                Put(Steel,{1234,Y,180},{2340,18,5});
+                Put(Stained,{1234,Y-7.3*S,S<0. ? 26. : 40.},{2340,3.6,10});
+                Put(Stained,{1234,Y-7.3*S,S<0. ? 50. : 151.},{2340,3.6,10});
+                Put(Steel,{1234,Y,H+20.},{2340,18,5});
             }
             Lane.Install(Owner,Paint);
             ServiceGate();
+            Street(Tar,Slab[1]);
 
-            // One service lamp at the bend and a short raised verge. The
-            // foundation sits on the asphalt and the arm reaches over the lane.
-            Put(Stone,{1830,-240,-7},{810,22,16});
-            Put(Stone,{1770,-269,1},{34,34,32});
-            Put(Pipe,{1770,-269,198},{9,9,362});
-            Put(Steel,{1770,-312,380},{8,96,8});
-            Beam(Steel,{1770,-269,347},{1770,-307,380},5,5);
-            Put(Steel,{1770,-370,377},{29,50,12});
-            Put(Trim,{1770,-370,370},{25,44,3});
+            // The sconce and lamp stay outside both the working garage and
+            // the entrance lane. Leave clearance between garage and homes.
+            Put(Stone,{1223,46,0},{41,41,30});
+            Put(Pipe,{1223,46,183},{9,9,340});
+            Beam(Steel,{1223,46,338},{1168,46,361},6,6);
+            Put(Steel,{1152,46,362},{49,27,10});
+            Put(Trim,{1152,46,355},{42,21,5});
 
             // A shallow standing-seam awning just above the office lintel.
             Beam(Zinc,{71,0,259},{156,0,247},458,5);
@@ -436,7 +484,7 @@ namespace
             for(int I=0; I<2; ++I)
             {
                 const double X = 5.+508*I;
-                const double Y = -1370.+I*104;
+                const double Y = -1715.+I*104;
                 const double Eave = 480.-74*I;
                 Put(I ? Stone : Trim,{X,Y,Eave*.5},{510,540,Eave});
                 Put(Steel,{X,Y,Eave+4},{536,587,11});
@@ -475,8 +523,9 @@ namespace
                     Put(Pickets,{X+89.,Y+177.,Eave+80.},{126,125,85});
                     Put(Hardware,{X+89.,Y+183.,Eave+126.},{140,166,10},{0.,0.,-5.});
                     Put(Hardware,{X+89.,Y+241.,Eave+88.},{82,6,64});
+                    auto* Pane=Room();
                     for(double S : {-1.,1.})
-                        Put(PaleGlass,{X+89.+S*18.,Y+245.,Eave+88.},{32,3,54});
+                        Put(Pane,{X+89.+S*18.,Y+245.,Eave+88.},{32,3,54});
                 }
                 Put(Hardware,{X,Y+271,Eave-13},{511,6,7});
                 Put(Pipe,{X+214,Y+277,(Eave+148)*.5},{9,9,Eave-176});
@@ -492,10 +541,11 @@ namespace
                     Put(I ? Stained : Pickets,{X+Offset,Y+281,Z+60.-Drop*.5},{116,3,Drop});
                     Put(Hardware,{X+Offset,Y+283,Z+59.-Drop},{118,3,4});
                     Put(Hardware,{X+Offset,Y+281,Z-12},{116,3,4});
+                    auto* Pane=Room();
                     for(double S : {-1.,1.})
                     {
-                        Put(Glass,{X+Offset+S*30,Y+278,Z-19},{54,3,78});
-                        Put(PaleGlass,{X+Offset+S*30,Y+278,Z+41},{54,3,34});
+                        Put(Pane,{X+Offset+S*30,Y+278,Z-19},{54,3,78});
+                        Put(Pane,{X+Offset+S*30,Y+278,Z+41},{54,3,34});
                     }
                     if(!I && Offset>0.)
                     {
@@ -702,196 +752,127 @@ namespace
                 Put(Zinc,{792,Y,259.+I*5.5},{6,70,2.6},{18,0,0});
         }
 
-        // A glazed roof monitor sits on the older, taller bay. Keep the
-        // much lower shutter roof plain behind the basketball backboard.
-        void RoofMonitor()
+        // Two homes on the old paired gable footprint. Each window uses one
+        // clock-driven room finish so its upper/lower panes light together.
+        void Sash(double Y,double Bottom,double W,double H,bool Cream,int Drop)
         {
-            Put(Stained,{1002,0,309},{258,135,70});
-            Put(Hardware,{1002,0,344},{277,153,9});
-            for(double S : {-1.,1.})
+            auto* Frame=Cream ? Trim : Zinc;
+            auto* Pane=Room();
+            const double Z=Bottom+H*.5;
+            Put(Dark,{795,Y,Z},{9,W+12.,H+14.});
+            Put(Pane,{789,Y,Z},{4,W,H});
+            Put(Frame,{784,Y,Bottom-4.},{21,W+22.,8});
+            Put(Frame,{787,Y,Bottom+H+4.},{14,W+16.,8});
+            for(double S:{-1.,1.})
             {
-                Beam(Hardware,{1002,0,374},{1002,S*80.,346},282,7);
-                Put(Hardware,{1002,S*66.,308},{254,9,6});
-                for(int I=0;I<4;++I)
-                    Put(I==0 ? Glass : PaleGlass,{911.+I*61,S*69.,325},{55,3,24});
+                Put(Frame,{786,Y+S*(W*.5+2.),Z},{10,6,H});
+                Put(Frame,{785,Y+S*W*.25,Z},{5,2.4,H});
             }
-            Put(Hardware,{1002,0,378},{285,11,6});
-            for(int I=0;I<3;++I)
+            Put(Frame,{784,Y,Z},{6,5,H});
+            Put(Frame,{783,Y,Z+7.},{7,W,4});
+            Put(Frame,{784,Y,Bottom+H-18.},{6,W,2});
+            if(Drop)
             {
-                Put(Stained,{1002,0,351.+I*8.},{258,124.-I*42,8});
-                Put(I==2 ? Glass : PaleGlass,{871,-41.+I*41,325},{5,36,25});
+                Put(Cream ? Pickets : Stone,{785,Y,Bottom+H-Drop*.5},{3,W-4.,double(Drop)});
+                Put(Steel,{781,Y,Bottom+H-Drop},{5,W,3});
             }
-            // Sheet-metal exhaust, two joining collars and a raised rain cap.
-            Put(Hardware,{1061,-147,279},{48,44,45});
-            Put(Hardware,{1061,-147,331},{27,27,100});
-            for(double Z : {305.,368.}) Put(Hardware,{1061,-147,Z},{30,30,5});
-            for(double S : {-1.,1.}) Put(Hardware,{1061,-147+S*12,386},{21,3,14});
-            Put(Hardware,{1061,-147,395},{46,45,6});
         }
 
-        void Windows(double Y, int Columns)
+        void Homes(UStaticMesh* Cylinder)
         {
-            const double Width = Columns*41.;
-            Put(Dark,{796,Y,141},{4,Width+12,133});
-            Put(Trim,{791,Y,211},{19,Width+28,11});
-            Put(Stone,{788,Y,71},{25,Width+21,9});
-            for(int I=0; I<Columns; ++I)
-            {
-                const double PaneY = Y-Width*.5+20.5+41*I;
-                for(int J=0; J<3; ++J)
-                {
-                    if(J==2 && I==1)
-                    {
-                        // A top-hung transom left open a few inches.
-                        Put(PaleGlass,{785,PaneY,181},{3,39.5,39.5},{-21,0,0});
-                        Put(Hardware,{778,PaneY,163},{4,41,4},{-21,0,0});
-                        for(double S : {-1.,1.})
-                            Put(Hardware,{785,PaneY+S*18.5,181},{4,3,40},{-21,0,0});
-                    }
-                    else Put(J==2 || (I%4==1 && J==1) ? PaleGlass : Glass,
-                             {793,PaneY,99.+41*J},{3,39.5,39.5});
-                }
-            }
-            for(int I=0; I<=Columns; ++I)
-                Put(Steel,{790,Y-Width*.5+41*I,140},{5,I%2 ? 2.5 : 5.,126});
-            for(int J=0; J<=3; ++J)
-                Put(Steel,{789,Y,78.5+41*J},{6,Width+5,3.6});
-        }
-
-        void Foundry()
-        {
-            Put(Stone,{1010,225,-1},{420,900,30});
-            auto* Mortar = Finish({.173f,.115f,.084f});
-            Put(Mortar,{1010,225,126},{420,900,224});
             FRandomStream Kiln(977);
-            for(int Row=0; Row<28; ++Row)
-            {
-                const double Z = 18.+Row*8;
-                for(double Y=-225.+(Row%2)*11.25; Y<=675.; Y+=22.5)
-                {
-                    // Leave the masonry out of the rough openings.
-                    if(Z<=210 && ((Z>=75 && FMath::Abs(Y+74)<105) ||
-                        FMath::Abs(Y-113)<52 || FMath::Abs(Y-450)<145)) continue;
-                    const bool Half = Y==-225. || Y==675.;
-                    const double Center = Half ? (Y<0 ? Y+5.625 : Y-5.625) : Y;
-                    Put(Brick[Kiln.RandRange(0,3)],{799,Center,Z},{3.8,Half ? 10.5 : 21.7,7.25});
-                }
-            }
-            Roof(0,65);
-            Roof(450,29);
-            RoofMonitor();
-            Windows(-74,5);
-
-            // A painted personnel door with wired glass, pull and rain hood.
-            Put(Dark,{795,113,101},{7,111,216});
-            Put(Steel,{790,113,99},{4,98,205});
-            Put(Steel,{787,113,142},{3,69,82});
-            Put(Glass,{785,113,142},{2,61,73});
-            Put(Steel,{783,113,142},{2,3,74});
-            Put(Steel,{782.5,113,150},{2,62,3});
-            Put(Zinc,{787,113,10},{3,98,22});
-            for(double Z : {76.,105.}) Put(Pipe,{783,76,Z},{2.6,2.6,12},{90,0,0});
-            Put(Pipe,{777,76,90.5},{3,3,32});
-            Put(Stone,{766,113,-9.5},{71,134,11});
-            Beam(Steel,{797,113,225},{725,113,216},157,5);
-            Put(Hardware,{725,113,214},{7,163,10});
-            for(double S : {-1.,1.})
-                Beam(Zinc,{796,113+S*66,179},{735,113+S*66,214},4,5);
-
-            // Surface-mounted service cabinet, meter and cable conduit in
-            // the narrow brick pier. The personnel door swings clear.
-            Put(Hardware,{788,191,118},{20,34,49});
-            Put(Hardware,{785,191,144},{26,38,4},{-7,0,0});
-            Put(Hardware,{776,191,118},{6,31,45});
-            Put(Pickets,{772,191,128},{2,22,9});
-            Put(Hardware,{771,191,128},{2,18,5});
-            Put(Stained,{772,201,106},{3,3,11});
-            Put(Hardware,{793,191,177},{5,5,68});
-            Put(Hardware,{793,191,53},{5,5,85});
-            for(double Z : {23.,80.,167.}) Put(Hardware,{793,191,Z},{10,11,4});
-
-            // Ribbed loading shutter with a line of high inset lights.
-            Put(Dark,{794,450,99},{9,304,228});
-            Put(Zinc,{787,450,96},{6,285,221});
-            for(int I=0; I<15; ++I)
-                Put(Steel,{783,450,-8.+I*14.5},{3,285,2});
-            for(int I=-2; I<=2; ++I)
-            {
-                Put(Dark,{781,450.+I*53,153},{4,48,26});
-                Put(PaleGlass,{778,450.+I*53,153},{3,42,20});
-            }
-            Put(Steel,{778,450,215},{32,314,19});
-            // Fixed guides with the spring catches and a weather seal.
-            for(double S : {-1.,1.})
-            {
-                const double Jamb=450.+S*146.;
-                Put(Hardware,{778,Jamb,97},{13,12,216});
-                Put(Hardware,{771,Jamb,36},{7,16,24});
-                Put(Hardware,{771,Jamb,191},{7,16,18});
-                Put(Hardware,{778,450.+S*108.,47},{8,26,4});
-                for(double End : {-11.,11.})
-                    Put(Hardware,{780,450.+S*108.+End,47},{9,4,8});
-            }
-            Put(Hardware,{781,450,-9},{9,281,9});
+            auto* Sage=Finish({.115f,.213f,.204f},nullptr,false,.72f,.73f);
+            auto* Glaze=Finish({.39f,.133f,.079f},Cylinder,false,.49f,.6f);
+            auto* Leaf=Finish({.084f,.203f,.061f},nullptr,false,.78f);
             for(int I=0;I<2;++I)
             {
-                // A pair of high, hooded vents between the shutter lintel
-                // and eaves. Neither needs an active light or ticking actor.
-                const double Y=264.+I*366.;
-                Put(Hardware,{792,Y,184},{11,32,48});
-                Put(Hardware,{786,Y,210},{18,36,5},{-12,0,0});
-                for(int J=0;J<5;++J)
-                    Put(Hardware,{784,Y,167.+J*8},{9,29,4},{-34,0,0});
-            }
-            for(double Y : {-216.,225.,666.})
-            {
-                Put(Stone,{793,Y,108},{17,25,246});
-                Put(Pipe,{779,Y,111},{9,9,252});
-                for(double Z : {19.,164.,227.}) Put(Zinc,{780,Y,Z},{14,13,4});
-                Put(Steel,{782,Y,238},{51,26,13});
-            }
-        }
-
-        void LoadingArea(UStaticMesh* Cylinder)
-        {
-            // Two guard posts and a pair of painted guide lines.
-            auto* Safety = Finish({.829f,.437f,.06f},Cylinder);
-            for(double S : {-1.,1.})
-            {
-                const double Y = 450.+S*167.;
-                Put(Ochre,{644,Y,-13.85},{196,6,.5});
-                Put(Steel,{697,Y,-13},{29,29,4});
-                Put(Safety,{697,Y,35},{14,14,92});
-                Put(Pipe,{697,Y,56},{14.5,14.5,13});
-                Put(Pipe,{697,Y,82},{15,15,3});
-            }
-
-            // Stagger the pallets against the lane verge, clear of the door.
-            for(int I=0; I<3; ++I)
-            {
-                const double X = 905.-I*2.5;
-                const double Y = -362.+I*4;
-                const double Z = -15.+I*15;
-                for(double Offset : {-45.,0.,45.})
+                const double Y=I*450.;
+                const double D=I ? -1. : 1.;
+                const double H=I ? 484. : 514.;
+                const double Entry=Y+D*126.;
+                const double Bay=Y-D*75.;
+                Put(Stone,{1010,Y,-3},{420,450,29});
+                Put(Timber,{1010,Y,H*.5},{420,450,H});
+                // Flemish bond lower floor, clapboard above a projecting cornice.
+                for(int Row=0;Row<28;++Row)
                 {
-                    Put(Cedar,{X,Y+Offset,Z+1.5},{82,15,3});
-                    for(double End : {-33.,0.,33.})
-                        Put(Timber,{X+End,Y+Offset,Z+7.5},{13,14,9});
+                    const double Z=16.+Row*8.5;
+                    for(int J=0;J<20;++J)
+                    {
+                        const double U=Y-213.75+22.5*J+(Row%2)*10.;
+                        if((Z<218. && FMath::Abs(U-Entry)<52.) ||
+                           (Z>67. && Z<210. && FMath::Abs(U-Bay)<98.)) continue;
+                        Put(Brick[Kiln.RandRange(0,3)],{799,U,Z},{4,21.8,8.});
+                    }
                 }
-                for(int J=-3; J<=3; ++J)
-                    Put(J%3 ? Cedar : Timber,{X+J*12.,Y,Z+13.5},{10,114,3});
+                Put(Trim,{793,Y,252},{18,451,13});
+                for(double Z=264.;Z<H;Z+=13.)
+                    Put(I ? Pickets : Sage,{798,Y,Z},{6,448,13.4},{-8,0,0});
+                for(double Side:{-1.,1.})
+                    Put(Trim,{792,Y+Side*219.,H*.5},{13,11,H});
+                Put(Stone,{789,Entry,-1},{53,131,25});
+                Put(Stone,{749,Entry,-8.},{31,139,13});
+                Put(Trim,{792,Entry,115},{15,108,213});
+                Put(I ? Stained : Steel,{781,Entry,112},{8,94,204});
+                for(double Z:{53.,109.})
+                    Put(I ? Timber : Sage,{776,Entry,Z},{4,73,47});
+                Put(Glass,{775,Entry,176},{5,73,52});
+                Put(Trim,{772,Entry,176},{3,72,3});
+                Put(Trim,{772,Entry,176},{3,3,54});
+                Put(Ochre,{771,Entry+D*37.,105},{9,4,17});
+                Put(Dark,{787,Entry-D*66.,177},{19,16,31});
+                Put(PaleGlass,{775,Entry-D*66.,177},{7,12,22});
+                Put(Steel,{780,Entry+D*68.,111},{21,26,33});
+                Put(Hardware,{768,Entry+D*68.,125},{7,28,5});
+                Sash(Bay,70,180,133,true,I ? 24 : 47);
+                Sash(Bay,H-189.,130,126,I!=0,18+I*39);
+                Sash(Entry,H-216.,106,164,true,0);
+                // A small usable-looking balcony above each covered entrance.
+                const double Deck=H-223.;
+                Put(Steel,{741,Entry,Deck},{120,185,11});
+                Put(Cedar,{741,Entry,Deck+6.},{119,185,4});
+                Put(Steel,{685,Entry,Deck+102.},{6,188,6});
+                for(int K=-6;K<=6;++K)
+                    Put(Steel,{685,Entry+K*15.,Deck+54.},{3,3,94});
+                for(double S:{-1.,1.})
+                {
+                    Put(Steel,{741,Entry+S*90.,Deck+102.},{114,6,6});
+                    for(int K=1;K<8;++K) Put(Steel,{685.+K*14,Entry+S*90.,Deck+54.},{3,3,94});
+                    Beam(Steel,{792,Entry+S*82.,Deck-52.},{699,Entry+S*82.,Deck-5.},6.,7.);
+                }
+                if(I)
+                {
+                    Put(Trim,{680,Entry,Deck+78.},{6,59,53});
+                    for(double Z:{60.,66.,94.}) Put(Sage,{676,Entry,Deck+Z},{3,59,3});
+                }
+                else
+                {
+                    Put(Cedar,{726,Entry,Deck+51.},{45,51,6});
+                    Put(Cedar,{747,Entry,Deck+73.},{6,51,44});
+                    for(double S:{-1.,1.})
+                        Beam(Timber,{706,Entry+S*21.,Deck+8.},{744,Entry+S*21.,Deck+51.},5.,5.);
+                }
+                for(int K=0;K<3;++K)
+                {
+                    const double U=K==0 ? Entry+D*70. : Bay+(K==1 ? -64. : 44.);
+                    const double X=K==0 ? 715. : 744.;
+                    const double B=K==0 ? Deck+8. : -14.;
+                    Put(Glaze,{X,U,B+16.},{33,33,32});
+                    Put(Glaze,{X,U,B+32.},{39,39,7});
+                    Put(Dark,{X,U,B+36.},{33,33,2});
+                    for(int N=0;N<11;++N)
+                    {
+                        const double A=N*2.4;
+                        Beam(Leaf,{X,U,B+36.},{X+19.*FMath::Cos(A),U+19.*FMath::Sin(A),B+46.+(N%4)*7.},7.,2.);
+                    }
+                }
+                Put(Pipe,{778,Y-D*213.,H*.5},{8,8,H});
+                Origin.Z+=H-237.;
+                Roof(Y,I ? 73. : 102.);
+                Origin.Z-=H-237.;
+                Put(Brick[I],{1062,Y-119.,H+86.},{45,55,140});
+                Put(Stone,{1062,Y-119.,H+157.},{54,64,9});
             }
-
-            // Timber reel standing on its flange, with a short length of cable.
-            auto* Endgrain = Finish({.395f,.25f,.135f},Cylinder);
-            auto* Rubber = Finish({.023f,.031f,.038f},Cylinder);
-            for(double Z : {-11.,50.}) Put(Endgrain,{681,-128,Z},{86,86,6});
-            Put(Rubber,{681,-128,19.5},{58,58,55});
-            for(int I=0; I<11; ++I) Put(Pipe,{681,-128,-6.+5*I},{59,59,1.7});
-            Put(Rubber,{681,-128,53},{11,11,.6});
-            for(double S : {-1.,1.})
-                for(double T : {-1.,1.})
-                    Put(Pipe,{681+S*14,-128+T*14,53.5},{3.2,3.2,1.8});
         }
 
         void Illuminate()
@@ -951,9 +932,8 @@ void Vectra::BuildYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
     Yard.Hills();
     Yard.Surroundings();
     Yard.Patio(Cylinder);
-    Yard.Origin = Yard.LoadingOffset;
-    Yard.Foundry();
-    Yard.LoadingArea(Cylinder);
+    Yard.Origin = Yard.HomesOffset;
+    Yard.Homes(Cylinder);
     for(auto* M : Yard.Batches) { M->RegisterComponent(); }
     Yard.Illuminate();
     Vectra::PlantYard(Rig,Cube,Cylinder,Sphere,Paint);

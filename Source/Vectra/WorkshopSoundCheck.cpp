@@ -6,7 +6,10 @@
 #include "StudioCues.h"
 #include "StudioRecordings.h"
 #include "WorldClock.h"
+#include "LocalNews.h"
 #include "WorkshopAudio.h"
+#include "WorkshopPawn.h"
+#include "Components/SceneComponent.h"
 #include "BenchFanAudio.h"
 #include "WorkshopRadioAudio.h"
 #include "WorkshopRadioProp.h"
@@ -36,6 +39,11 @@ void AVectraLab::TestWorkshopMix()
         FTimerHandle Handle;
         GetWorld()->GetTimerManager().SetTimer(Handle,FTimerDelegate::CreateWeakLambda(this,MoveTemp(Fn)),T,false);
     };
+    if(FParse::Param(FCommandLine::Get(),TEXT("VectraListen49")))
+    {
+#include "Listening49.inl"
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(),TEXT("VectraCraftMix")))
     {
         At(.7f,[this](){ Mixer::StartRecordingOutput(this,9.f); });
@@ -152,12 +160,75 @@ void AVectraLab::TestWorkshopMix()
         Listen(18.50f,{-50.,440.,145.},-90.f,0.f);
         Listen(23.f,PatioEar,-107.f,1.f);
         Listen(27.50f,PatioEar,-107.f,0.f);
+        const bool News=Vectra::StudioMaster(TEXT("Report1"))!=nullptr;
+        const bool Late=News && Vectra::StudioMaster(TEXT("Report91")) && Vectra::StudioMaster(TEXT("Report75"));
         At(Start+32.f,[this](){
             Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("RadioMix"),FString());
+        });
+        if(News)
+        {
+            // Use the same receiver for TV only, the same story on both
+            // devices, Cecil alone, weather and a return to music. Leave
+            // enough quiet after each switch to catch stuck voices.
+            constexpr float Begin=Start+33.f;
+            const bool Sponsor=Vectra::StudioMaster(TEXT("Report75"))!=nullptr;
+            At(Begin,[this](){ Mixer::StartRecordingOutput(this,41.f); });
+            auto NewsTake=[this,&At,RoomEar](float AtTime,int32 Station,int32 TV,double Seconds,int32 Clip=1,FListenerEvents47 Events={}){
+                At(AtTime,[this,RoomEar,Station,TV,Seconds,Clip,Events](){
+                    Vectra::UpdateRoomRadio(RadioChannel,Station,.7f,RoomEar,FRotator(0.,-90.,0.),
+                        0.f,Seconds,FTransform::Identity,Clip,TV,RoomEar+FVector(0.,-230.,0.),1.f,54,0.,Events);
+                });
+                At(AtTime+2.7f,[this](){ Vectra::UpdateRadio(RadioChannel,0,0.f); });
+            };
+            NewsTake(Begin+.25f,0,1,0.);
+            NewsTake(Begin+3.75f,4,1,0.);
+            NewsTake(Begin+7.25f,4,0,0.);
+            NewsTake(Begin+10.75f,0,2,0.);
+            NewsTake(Begin+14.25f,2,0,0.);
+            NewsTake(Begin+17.75f,0,3,0.);
+            NewsTake(Begin+21.25f,0,1,10.); // Tune after the first voice has ended.
+            if(Sponsor)
+            {
+                // Traverse a full rotation via the live schedule. Clips and
+                // captions must agree at each beat, including the last one.
+                using namespace Vectra::LocalNews;
+                for(int32 I=0;I<16;++I)
+                {
+                    const double LastSlot=(I*StoriesPerEdition+StoriesPerEdition-1)*StorySeconds;
+                    for(int32 Beat=0;Beat<4;++Beat)
+                    {
+                        const auto Time=Vectra::WorldTime(LastSlot+Beat*Vectra::SecondsPerMinute);
+                        const auto Item=Current(Time,true);
+                        const auto* Take=Vectra::StudioMaster(*FString::Printf(TEXT("Report%d"),Item.Voice));
+                        const bool Expected=(I%2) ? Item.Voice==75+I/2 : Item.Voice==Current(Time).Voice;
+                        if(!Expected || !Take || Take->Num()>StorySeconds*48000 ||
+                            Home.NewsVoice(Time)!=Item.Voice || Home.NewsCaption(Time)!=Item.Lines[Beat])
+                        {
+                            UE_LOG(LogTemp,Error,TEXT("Broadcast mismatch in edition %d beat %d"),I,Beat);
+                            FPlatformMisc::RequestExit(false);
+                            return;
+                        }
+                    }
+                }
+                UE_LOG(LogTemp,Display,TEXT("VECTRA_SPONSORS_PASS 8 spots, 64 caption beats"));
+                const double FirstSpot=(StoriesPerEdition*2-1)*StorySeconds;
+                NewsTake(Begin+24.75f,0,1,FirstSpot,Home.NewsVoice(Vectra::WorldTime(FirstSpot)));
+            }
+            if(Late)
+            {
+                NewsTake(Begin+28.25f,2,0,0.,0,{0.,false,0,0.,0.f});
+                NewsTake(Begin+31.75f,0,0,0.,0,{-1.,false,92,0.,1.f});
+                NewsTake(Begin+35.25f,0,1,0.,87);
+            }
+            At(Begin+(Late ? 39.f : Sponsor ? 28.5f : 25.f),[this](){
+                Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("NewsMix"),FString());
+            });
+        }
+        At(Start+(Late ? 72.5f : News ? 62.f : 32.5f),[this](){
             Vectra::StopRadio(RadioChannel);
             RadioChannel=nullptr;
         });
-        At(Start+34.f,[Fired,Moves](){
+        At(Start+(Late ? 73.5f : News ? 63.f : 34.f),[Fired,Moves](){
             if (*Fired==7 && *Moves==4)
             {
                 UE_LOG(LogTemp,Display,TEXT("VECTRA_RADIO_MOVE_PASS"));
@@ -256,6 +327,14 @@ void AVectraLab::TestWorkshopMix()
                 }
                 *Pot=Voice;
             });
+        }
+        // A held draw must neither restart on the next HUD tick nor loop
+        // past the 1.4 s animation. Interrupt the release, then mute mid-draw.
+        if(Vectra::StudioMaster(TEXT("InhaleHD0")))
+        {
+            UE_LOG(LogTemp,Display,TEXT("VECTRA_BREAK_DRAW_LOADED"));
+            At(Start+27.90f,[this](){Vectra::UpdateBreakAudio(GetWorld(),true,true,.64f);});
+            At(Start+29.79f,[this](){Vectra::UpdateBreakAudio(GetWorld(),true,true,0.f);});
         }
         At(Start+27.f,[this](){Vectra::UpdateBreakAudio(GetWorld(),true,true,0.f);});
         At(Start+28.60f,[this](){Vectra::UpdateBreakAudio(GetWorld(),true,false,1.f);});
@@ -597,13 +676,13 @@ void AVectraLab::TestWorkshopMix()
         const auto TestVoice=MakeShared<TWeakObjectPtr<UAudioComponent>>();
         const auto Passed=MakeShared<bool>(true);
         At(Start,[this](){ Mixer::StartRecordingOutput(this,10.f); });
-        const auto RunFan=[this,TestVoice,Passed](float RPM, double Distance,float UsagePercent)
+        const auto RunFan=[this,TestVoice,Passed](float RPM, double Distance,float UsagePercent,Vectra::EBenchCue47 Fault=Vectra::EBenchCue47::None)
         {
             FVector Ear; FRotator Facing;
             PlayerOwner->GetPlayerViewPoint(Ear,Facing);
             auto* Voice=TestVoice->Get();
             auto* Prior=Voice;
-            Vectra::UpdateBenchFan(GetWorld(),Voice,Ear+Facing.Vector()*Distance,RPM,UsagePercent);
+            Vectra::UpdateBenchFan(GetWorld(),Voice,Ear+Facing.Vector()*Distance,RPM,UsagePercent,0,Fault);
             if ((RPM>0 && (!IsValid(Voice) || (Prior && Voice!=Prior))) || (RPM==0 && Voice)) *Passed=false;
             *TestVoice=Voice;
         };
@@ -616,7 +695,21 @@ void AVectraLab::TestWorkshopMix()
         At(Start+7.95f,[this](){
             Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("FanMix"),FString());
         });
-        At(Start+9.5f,[Passed](){
+        const bool Diagnostics=Vectra::StudioMaster(TEXT("FaultBearing"))!=nullptr;
+        if(Diagnostics)
+        {
+            using EF=Vectra::EBenchCue47;
+            // Hold distance, demand and speed constant. Only the symptom changes.
+            At(Start+9.f,[this](){ Mixer::StartRecordingOutput(this,13.f); });
+            constexpr EF Conditions[]={EF::None,EF::Bearing,EF::Heat,EF::Buzz,EF::Pulse,EF::None};
+            for(int32 I=0;I<6;++I)
+                At(Start+9.2f+1.8f*I,[RunFan,Fault=Conditions[I]](){RunFan(2180,55,80,Fault);});
+            At(Start+20.f,[RunFan](){ RunFan(0,55,0); });
+            At(Start+21.f,[this](){
+                Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("FaultMix47"),FString());
+            });
+        }
+        At(Start+(Diagnostics ? 22.f : 9.5f),[Passed](){
             if (*Passed) { UE_LOG(LogTemp,Display,TEXT("VECTRA_FAN_PASS")); }
             FPlatformMisc::RequestExit(false);
         });

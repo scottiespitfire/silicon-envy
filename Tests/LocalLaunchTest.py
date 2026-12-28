@@ -10,9 +10,20 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools"))
 import Vectra
+import WindowsRelease
 
 
 class LocalLaunch(TestCase):
+    def test_windows_stage_rejects_graphics_fallbacks(self):
+        assets = WindowsRelease.RENDER_ASSETS
+        WindowsRelease.verify_visuals(assets)
+        for key in ("Vectra/Content/Vectra/Art/M_Envy.uasset",
+                    "Vectra/Content/Vectra/Art/T_EnvyWorks.ubulk",
+                    "Vectra/Content/Identity/Fonts/SourceCodePro-SemiBold.ttf",
+                    "Engine/Content/EngineMaterials/Widget3DPassThrough_Opaque.uasset"):
+            with self.subTest(asset=key), self.assertRaisesRegex(ValueError, "Missing visual assets"):
+                WindowsRelease.verify_visuals(assets - {key})
+
     def test_outdoor_profile_evidence(self):
         studio = ('REALISM_GRAPHICS preset=4 percent=100 limit=-1 shadow=1 reflections=3 indirect=3 showFPS=0\n'
                   't.MaxFPS = "0"\nr.VSync = "0"\nr.DynamicRes.OperationMode = "0"\n'

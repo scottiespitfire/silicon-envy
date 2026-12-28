@@ -237,6 +237,18 @@ namespace
             Film->SetVectorParameterValue(TEXT("Color"),FLinearColor(.151f,.228f,.278f,.086f));
             Pane->SetMaterial(0,Film);
             Pane->RegisterComponent();
+            if (Parent==Owner->GetRootComponent()) return;
+            // A thumb and fingertip near the moving pull, on the inside face.
+            // Attach to the sash so marks slide away with the pane.
+            const bool Patio=Size.X<1.;
+            const FVector Side=Patio ? FVector::RightVector : FVector::ForwardVector;
+            const FVector Touch=P+(Patio ? FVector(-.24,46.,-5.) : FVector(5.1,-.24,1.6));
+            KitchenGeometry::FShape Traces;
+            Traces.Fingerprint(Touch,Side,FVector::UpVector+Side*.31);
+            Traces.Fingerprint(Touch-Side*1.77+FVector::UpVector*1.38,Side*.82,FVector::UpVector*.88-Side*.15);
+            KitchenGeometry::FBuilder Marks{Owner,Paint,Glass};
+            auto* Prints=Marks.Skin(Parent,Marks.Finish({.59f,.55f,.43f,.086f}),Traces);
+            Prints->SetTranslucentSortPriority(1);
         }
 
         void PatioDoor()
@@ -399,7 +411,7 @@ namespace
 
             // Warm sculpted pleated linen drum in the living room, shallow flush light above the hobby table.
             Part(Black,{-197,0,281},{19,19,8});
-            Part(Black,{-197,0,265},{1.2,1.2,26});
+            Part(Black,{-197,0,269},{1.2,1.2,18});
             {
                 auto* Drum=NewObject<UProceduralMeshComponent>(Owner);
                 Drum->SetupAttachment(Owner->GetRootComponent());
@@ -410,7 +422,7 @@ namespace
                 Drum->SetCastShadow(false);
                 Drum->ComponentTags.Add(TEXT("LivingShade"));
                 constexpr int32 Segs=96;
-                constexpr double BottomR=24.4, TopR=22.4, BotZ=239.8, TopZ=258.2, PleatAmp=0.46;
+                constexpr double BottomR=24.4, TopR=22.4, BotZ=247.8, TopZ=266.2, PleatAmp=0.46;
                 TArray<FVector> Pts, Norms;
                 TArray<FVector2D> UVs;
                 TArray<int32> Tris;
@@ -442,10 +454,10 @@ namespace
                 Drum->SetMaterial(0,Shade->GetMaterial(0));
                 Drum->RegisterComponent();
             }
-            Part(Diffuser,{-197,0,239.85},{46.5,46.5,.6});
+            Part(Diffuser,{-197,0,247.85},{46.5,46.5,.6});
             InteriorJoinery::FSurface LampRims;
-            LampRims.Ring({-197.,0.,240.05},24.35,.26,64);
-            LampRims.Ring({-197.,0.,258.05},22.40,.24,64);
+            LampRims.Ring({-197.,0.,248.05},24.35,.26,64);
+            LampRims.Ring({-197.,0.,266.05},22.40,.24,64);
             LampRims.Ring({-194.,461.,277.7},19.56,.27,56);
             LampRims.Install(Owner,Copper->GetMaterial(0));
             Part(Hub,{-194,461,282},{42,42,5});
@@ -900,6 +912,7 @@ namespace
             Part(Ink,{-38,208,77},{42,12,22});
             auto* Fronts=Finish({.53f,.48f,.39f},{.Roughness=.58f,.Detail=.27f});
             Fronts->ComponentTags.Add(TEXT("HomeCabinets"));
+            CastChecked<UMaterialInstanceDynamic>(Fronts->GetMaterial(0))->SetScalarParameterValue(TEXT("World"),0.f);
             // The hand-painted end panel returns to the backsplash. Hide the
             // open carcass edge above the recessed kick and stop at the slab.
             Doors.Housing({21.11,187.1,48.85},{1.46,53.52,78.18},.28);
@@ -1048,6 +1061,7 @@ namespace
             Ceramic.Install(Owner,Tile->GetMaterial(0));
             // Only the bottle needs to occlude the pendant, not the tiled wall.
             Soap.Install(Owner,Tile->GetMaterial(0),true);
+            Doors.Veneer();
             Doors.Install(Owner,Fronts->GetMaterial(0),true);
             Apron.Install(Owner,Quartz->GetMaterial(0));
             Mixer.Install(Owner,Nickel->GetMaterial(0),true);
@@ -1865,10 +1879,13 @@ namespace
             Part(Pull,{-193,689,146},{2.6,2.6,14});
             // A gathered roman shade leaves daylight above the radiator.
             Part(Wood,{-193,691,218},{240,7,5});
+            auto* Valance=Slider(TEXT("HomeSashLinen"));
+            auto* ShadeLinen=Finish({.71f,.68f,.59f},{.Roughness=.87f,.Detail=.57f,.Cloth=1.f},nullptr,false);
+            ShadeLinen->SetupAttachment(Valance);
             for(int I=0; I<4; ++I)
-                Part(Linen,{-193,689,215.-I*3.4},{229,5,3},{0,0,26});
-            Part(Steel,{-300,686,183},{.46,.46,59});
-            Part(Wood,{-300,686,153},{1.5,1.5,5});
+                Part(ShadeLinen,{-193,689,215.-I*3.4},{229,5,3},{0,0,26});
+            Part(ShadeLinen,{-300,686,183},{.46,.46,59});
+            Part(ShadeLinen,{-300,686,153},{1.5,1.5,5});
             for(double Z : {27.,70.})
                 Rod(Hub,{-367,687,Z},{-116,687,Z},3.5);
             Rod(Hub,{-367,687,25},{-367,687,284},4.2);

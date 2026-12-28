@@ -419,6 +419,7 @@ if (!Purchased)
         TEXT("Not enough cash for this kit.")) :
         Full ? (SetupNeeded ? TEXT("Finish Workshop setup first (items stay in cart).") :
         TEXT("Check the draft. B confirms the buyer and parts.")) :
+        CustomBuyer==Vectra::FEdition::Jules47 ? TEXT("F   Blueprint   /   Try a triple fan shroud for the studio PC.") :
         Guided ? TEXT("A   Add a line     /     F then 1   Choose a different buyer") :
         TEXT("Press A to fill remaining parts."),
         420,765,18,StoreShort ? WarnAmber : ProductDetail,0,false,625);

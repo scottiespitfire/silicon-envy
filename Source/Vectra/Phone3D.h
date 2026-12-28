@@ -30,6 +30,9 @@ namespace Vectra
         int32 Approved=0, Stars=0;
         bool Guided=true, HasKeys=false, EliActive=false, EliDone=false;
         FString Date, Notice, FirstName, EliMessage, Tip;
+        FString Caller, Transcript, CallHint;
+        int32 CallCount=0, CallNumber=0;
+        bool Calls=false, OnCall=false, Incoming=false;
         FString Housing, Sky, Forecast, SelectedDate, News;
         FString LampOrder, Outbound;
         FString LedgerLine[PhoneLayout::VisibleEntries], LedgerDetail[PhoneLayout::VisibleEntries];
@@ -46,6 +49,7 @@ namespace Vectra
         int32 Cash = 0;
         int32 ShopBudget = 0;
         int32 UnpackedCount = 7;
+        bool Equipped50=false, Parts50=false, Leased50=false;
         int32 GoalsDone = 0;
         int32 GoalsPage = 0; // 0 Checklist, 1 GPU Personal Records & Badges
         float FastestFPS = 0.f;
@@ -82,6 +86,10 @@ namespace Vectra
         // Transient UI state. Only confirmed actions belong to the company.
         int32 ReplyPick=0, BillPick=-1, LedgerOffset=0, CalendarOffset=0;
         int32 LastArrivals=0;
+        bool Calls=false, InboxReady=false;
+        int32 SelectedCall=0, CallPlaying=0, Incoming=0;
+        unsigned HeardOffers=0;
+        double CallStarted=0., CallLength=0.;
 
         void Build(AActor* OwnerOffice, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint);
         void Update(UCameraComponent* Eyes, bool bOpen, double Now, float Delta, bool bReducedMotion, const FPhoneScreenState& State);

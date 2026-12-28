@@ -14,7 +14,7 @@ namespace Vectra
         // the envelope, frames and heavy structure cast directional shadows.
         using FBatch44=VectraHardware::FMetalwork;
         FBatch44 Slab,Mortar,Blockwork,Teal,Steel,Trim,Alloy,Dark,Ochre,Diffuser,Glass;
-        FBatch44 Asphalt,Brick,Olive,Leaf;
+        FBatch44 Brick,Leaf49,Glazing49;
         const FVector Up=FVector::UpVector;
         const FVector XAxis=FVector::ForwardVector;
         const FVector YAxis=FVector::RightVector;
@@ -145,29 +145,22 @@ namespace Vectra
             }
         }
 
-        // Rear personnel door. Recessed vision light, panic hardware, closer
-        // linkage and steel kick plate keep the return point distinct.
-        Dark.Block({-489.,0.,109.},{6.,116.,218.});
-        Teal.Block({-483.,0.,109.},{5.,110.,213.});
-        Alloy.Block({-479.8,0.,17.},{1.,107.,31.});
-        Alloy.Block({-482.,0.,.5},{18.,116.,1.});
+        // Exterior sliding leaf runs along the masonry, leaving the full
+        // opening clear. Flush sill and pocket are outside the walking path.
+        Alloy.Block({-490.,0.,.45},{30.,116.,.9});
+        for(double S:{-1.,1.}) Steel.Block({-490.,59.*S,110.},{25.,8.,220.});
+        Steel.Block({-490.,0.,219.},{25.,126.,9.});
+        Steel.Block({-510.,62.,219.},{17.,255.,14.});
+        Alloy.Block({-517.,62.,216.},{4.,249.,4.});
+        Leaf49.Housing({-507.,0.,107.},{7.,115.,214.},1.5);
         for(double S:{-1.,1.})
         {
-            Steel.Block({-483.,59.*S,110.},{18.,8.,220.});
-            for(double Z:{6.,27.}) Dark.Block({-479.,49.*S,Z},{1.,1.35,1.35});
+            Glazing49.Block({-507.+S*3.69,0.,17.},{.5,110.,30.});
+            Glazing49.Block({-507.+S*3.71,0.,155.},{.65,47.,59.});
+            for(int32 I=-5;I<=5;++I)
+                Leaf49.Block({-507.+S*4.19,I*4.,155.},{.5,.55,58.});
+            Glazing49.Block({-507.+S*4.,0.,107.},{1.1,111.,2.});
         }
-        Steel.Block({-483.,0.,219.},{18.,126.,9.});
-        for(double Z:{24.,106.,195.})
-            Pipe(Alloy,{-474.,55.,Z-6.},{-474.,55.,Z+6.},1.55);
-        Trim.Block({-479.,0.,159.},{3.,45.,57.});
-        Steel.Block({-477.,0.,159.},{1.5,41.,53.});
-        Glass.Block({-475.9,0.,159.},{1.,38.,50.});
-        for(int32 I=-5;I<=5;++I) Alloy.Block({-475.2,I*3.2,159.},{.56,.32,49.9});
-        for(double S:{-1.,1.}) Steel.Housing({-476.,43.*S,102.},{9.,13.,13.},1.5);
-        Alloy.Housing({-470.,0.,102.},{5.,85.,7.5},1.7);
-        Steel.Housing({-475.,30.,203.},{10.,32.,7.5},1.7);
-        Beam(Alloy,{-470.,23.,205.},{-456.,9.,208.},2.3,1.5);
-        Beam(Alloy,{-456.,9.,208.},{-474.,-4.,216.},2.3,1.5);
         Steel.Block({-475.,0.,240.},{10.,50.,19.});
         // EXIT on a dark enamel tray, read facing -X.
         const auto ExitStroke=[&](double A,double B,double C,double D)
@@ -426,106 +419,46 @@ namespace Vectra
         }
         for(double Z:{226.,283.}) Steel.Block({-473.,-185.,Z},{8.,58.,2.5});
 
-        // Exterior service alley. Keep the sky open above the opposite
-        // workshop. Wall return wings stop the view escaping at oblique
-        // angles, and three depth planes give the windows real parallax.
-        Asphalt.Block({0.,-1150.,-22.},{5000.,1600.,28.});
-        Slab.Block({0.,-449.,-7.},{1900.,138.,10.});
+        // The same yard and street are visible through these windows.
+        // Preserve its old brick frontage, downpipes and loading apron.
+        for(int Row=0;Row<39;++Row)
+            for(int Cell=0;Cell<32;++Cell)
+            {
+                const double Left=-380.+Cell*24.+(Row%2)*12.;
+                const double Right=FMath::Min(380.,Left+23.3);
+                if(Left>=Right || (Row<25 && Left<58. && Right> -58.)) continue;
+                Brick.Block({-500.73,(Left+Right)*.5,13.+Row*9.},{1.4,Right-Left,8.34});
+            }
+        Steel.Block({-507.,0.,366.},{22.,769.,16.});
         for(double S:{-1.,1.})
         {
-            Mortar.Block({S*1380.,-1000.,144.},{40.,1280.,308.});
-            Trim.Block({S*1380.,-1000.,298.},{51.,1270.,7.});
-            for(int32 I=0;I<10;++I)
-                Brick.Block({S*1350.,-425.-I*128.,141.},{22.,27.,313.});
-        }
-        for(int32 I=-2;I<=2;++I)
-        {
-            const double X=I*574.;
-            const double Y=-1420.+(I%2)*76.;
-            const double H=I==0 ? 369. : I==1 ? 478. : 427.;
-            Brick.Block({X,Y-162.,(H-10.)*.5},{572.,324.,H+10.});
-            Trim.Block({X,Y-161.,H-17.},{580.,342.,21.});
-            Steel.Block({X,Y-160.,H},{582.,348.,8.});
-            for(double S:{-1.,1.})
+            Pipe(Alloy,{-507.,S*355.,0.},{-507.,S*355.,360.},4.6);
+            for(double H:{22.,165.,329.}) Steel.Block({-506.,S*355.,H},{12.,12.,4.});
+            for(double H:{12.,339.}) Steel.Block({-503.,S*222.,H},{6.,311.,4.});
+            for(double L:{-1.,1.})
+                Steel.Block({-504.,S*223.+L*108.,165.},{7.,8.,118.});
+            Dark.Block({-503.,S*223.,165.},{5.,211.,107.});
+            for(int I=-5;I<=5;++I)
             {
-                Trim.Block({X+S*265.,Y+4.,H*.5},{14.,10.,H});
-                for(double Z:{125.,270.})
-                {
-                    const double Axis=X+S*132.;
-                    Steel.Block({Axis,Y+6.,Z},{202.,13.,102.});
-                    Glass.Block({Axis,Y+14.,Z},{191.,5.,92.});
-                    for(double U:{-48.,0.,48.}) Steel.Block({Axis+U,Y+18.,Z},{4.,6.,94.});
-                    Steel.Block({Axis,Y+18.,Z+14.},{194.,6.,4.});
-                    Trim.Block({Axis,Y+14.,Z-54.},{217.,34.,8.});
-                }
+                Steel.Block({-507.,S*223.,165.+I*9.},{5.,207.,7.});
+                Alloy.Block({-510.,S*223.,166.+I*9.},{1.5,207.,1.1});
             }
-            for(int32 K=0;K<12;++K)
-                Mortar.Block({X,Y+.8,32.+K*27.},{572.,2.,1.4});
-            // Stepped rooftop plant with ventilation slats and capped flue.
-            Alloy.Block({X+102.,Y-83.,H+40.},{138.,112.,78.});
-            for(int32 K=0;K<8;++K)
-                Steel.Block({X+102.,Y-25.,H+17.+K*7.},{125.,6.,3.8});
-            Pipe(Steel,{X-104.,Y-85.,H},{X-104.,Y-85.,H+75.},15.,12);
-            Pipe(Alloy,{X-104.,Y-85.,H+69.},{X-104.,Y-85.,H+82.},21.,12);
+            Beam(Steel,{-504.,89.*S,273.},{-572.,89.*S,239.},4.,5.);
         }
-        for(double X:{-720.,-40.,645.})
+        Steel.Block({-540.,0.,237.},{86.,202.,6.});
+        Diffuser.Block({-550.,0.,233.5},{11.,102.,1.3});
+        Slab.Block({-562.,0.,-6.},{124.,760.,12.});
+        for(double S:{-1.,1.})
         {
-            Pipe(Brick,{X,-890.,-8.},{X,-890.,534.},8.);
-            Steel.Block({X,-890.,501.},{11.,107.,9.});
-            for(double D:{-37.,37.})
-                Pipe(Trim,{X,-890.+D,502.},{X,-890.+D,520.},4.);
+            Ochre.Line({-708.,S*100.,.35},{-528.,S*100.,.35},3.);
+            for(int N=0;N<4;++N)
+                Ochre.Line({-928.+N*98.,S*14.,.55},{-914.+N*98.,0.,.55},4.);
         }
-        for(double D:{-37.,37.}) for(double X:{-720.,-40.})
+        // Trolley scuffs and a worn strip just inside the threshold.
+        for(int I=0;I<43;++I)
         {
-            TArray<FVector> Cable;
-            for(int32 K=0;K<=16;++K)
-            {
-                const double U=K/16.;
-                Cable.Add({X+(X<-100. ? 680. : 685.)*U,-890.+D,518.-146.*U*(1.-U)});
-            }
-            Dark.Tube(Cable,1.15,YAxis,6);
-        }
-        // Narrow street trees. Open branching at eye level, folded leaves
-        // only at the crown perimeter. Reuse the two foliage finishes.
-        for(double X:{-436.,-92.,381.})
-        {
-            const double Y=X<0. ? -734. : -804.;
-            const double Height=X<-200. ? 450. : X>0. ? 382. : 323.;
-            const FVector Trunk(X,Y,0.);
-            Brick.Tube({Trunk-Up*8.,Trunk+FVector(3.,0.,96.),Trunk+FVector(-4.,6.,158.),
-                Trunk+FVector(9.,-6.,Height-41.)},7.4,YAxis,9);
-            for(int32 I=0;I<15;++I)
-            {
-                const double A=2.4*I+X;
-                const FVector Side(FMath::Cos(A),FMath::Sin(A),0.);
-                const FVector Across=Up^Side;
-                const double Reach=43.+(14-I)*4.9;
-                const FVector Crown=Trunk+Side*Reach+Up*(Height-I*8.5);
-                const double ForkZ=Height-85.-I*9.;
-                const FVector Fork=Trunk+(ForkZ<158. ?
-                    FMath::Lerp(FVector(3.,0.,96.),FVector(-4.,6.,158.),(ForkZ-96.)/62.) :
-                    FMath::Lerp(FVector(-4.,6.,158.),FVector(9.,-6.,Height-41.),(ForkZ-158.)/(Height-199.)));
-                Brick.Tube({Fork,Fork+Side*(Reach*.34)+Up*41.,Crown},2.5,Across,6);
-                // Rough clusters sit behind the individual leaf silhouettes.
-                for(int32 Lobe=0;Lobe<3;++Lobe)
-                {
-                    const FVector Center=Crown+Across*(Lobe-1)*32.+Up*Wear.FRandRange(-20.f,20.f);
-                    const double R=Wear.FRandRange(31.f,51.f);
-                    (Lobe==0 ? Olive : Leaf).Revolve(Center,{{2.,-R*.7},{R*.8,-R*.43},
-                        {R,0.},{R*.82,R*.48},{R*.46,R*.71},{2.,R*.84}},8);
-                    for(int32 K=0;K<13;++K)
-                    {
-                        const double Az=K*2.4;
-                        const FVector Out=Side*FMath::Cos(Az)+Across*FMath::Sin(Az);
-                        const FVector Tip=Center+Out*(R*1.21)+Up*Wear.FRandRange(-26.f,24.f);
-                        const FVector Mid=FMath::Lerp(Center,Tip,.78);
-                        const FVector Edge=(Up^Out)*8.+Up*4.;
-                        FBatch44& Spray=K%3 ? Leaf : Olive;
-                        Spray.Face(Center,Mid-Edge,Tip,Mid+Edge);
-                        Spray.Face(Center,Mid+Edge,Tip,Mid-Edge);
-                    }
-                }
-            }
+            const FVector Start(Wear.FRandRange(-437.f,-300.f),Wear.FRandRange(-48.f,48.f),.13);
+            Mortar.Line(Start,Start+FVector(Wear.FRandRange(2.f,18.f),Wear.FRandRange(-2.f,2.f),0.),.38);
         }
 
         // M_Workshop uses world projection. No per-frame geometry,
@@ -558,9 +491,10 @@ namespace Vectra
         Finish(Ochre,{.82f,.394f,.043f},.56f,.41f);
         Finish(Diffuser,{1.f,.949f,.85f},.41f,.05f,0.f,0.f,2.1f);
         Finish(Glass,{.229f,.329f,.378f},.22f,.12f,.29f,0.f,.34f);
-        Finish(Asphalt,{.096f,.103f,.109f},.86f,.92f,0.f,.98f);
         Finish(Brick,{.233f,.115f,.074f},.84f,.83f,0.f,.65f,0.f,true);
-        Finish(Olive,{.065f,.105f,.035f},.75f,.77f);
-        Finish(Leaf,{.113f,.175f,.058f},.74f,.81f);
+        auto* Door49=Builder.Group(FVector::ZeroVector);
+        Door49->ComponentTags.Add(TEXT("SlidingGarage49"));
+        Builder.Skin(Door49,Builder.Finish({.03f,.124f,.141f},.42f,.32f),Leaf49);
+        Builder.Skin(Door49,Builder.Finish({.41f,.48f,.53f},.31f,.62f),Glazing49);
     }
 }

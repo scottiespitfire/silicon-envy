@@ -28,6 +28,7 @@ private:
 namespace Vectra
 {
     struct FInWorldTime;
+    class FCompanySimulation;
 
     // Game thread only. Door, window and motor positions are fractions.
     struct FEnvironmentalAudio
@@ -36,7 +37,9 @@ namespace Vectra
         uint8 Audible46=All46;
         void Update(UWorld* World,FVector OfficeOrigin,FVector LocalEar,FVector LocalFan,
                     const FInWorldTime& Time,float DoorOpen,float WindowOpen,float FanSpeed01,
-                    bool bMuted,bool bPaused,bool bRadioPlaying);
+                    bool bMuted,bool bPaused,bool bRadioPlaying,bool bNeighborhood=false);
+        void UpdateGarage(UWorld* World,FVector Origin,const FCompanySimulation& Company,bool bMuted,bool bPaused,
+                          FVector LocalTechnician);
         // Effects bus. Use the committed desk and desk-local printer center, even during previews.
         void UpdatePrinter(AActor* Office,const FTransform& Desk,bool Feed,bool Peel,bool Muted,
                            FVector PrinterSpot=FVector(-20.,53.,83.));
@@ -49,6 +52,7 @@ namespace Vectra
         void Stop();
         int32 Voices() const;
     private:
+        float BeginMix(UWorld* World,bool bGarage,bool bSilent);
         TSharedPtr<FEnvironmentBank> Bank;
         struct FPrinterContact
         {

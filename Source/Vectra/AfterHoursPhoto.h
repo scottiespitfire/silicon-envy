@@ -288,10 +288,10 @@ namespace Vectra::AfterHours
         void Notice(const TCHAR* Words,double Clock){Message=Words; MessageEnd=Clock+2.;}
     };
 
-    inline bool Camera(FEntertainment& App,UCanvas* Canvas,APlayerController* Player,bool Allowed,double Clock,AActor* Office,int32 ActiveSlot,const FInWorldTime& SkyTime,bool Still,bool WallReady)
+    inline bool Camera(FEntertainment& App,UCanvas* Canvas,APlayerController* Player,bool Allowed,double Clock,AActor* Office,int32 ActiveSlot,const FInWorldTime& SkyTime,bool Still,bool WallReady,bool OpenCamera=false,bool OpenAlbum=false)
     {
         const auto Hit=[&](const FKey& K){return Player->WasInputKeyJustPressed(K);};
-        const bool Switch=Hit(EKeys::F8);
+        const bool Switch=OpenCamera || Hit(EKeys::F8);
         if(App.CameraActive && App.CameraRoll && App.CameraRoll->Scope.Active &&
             !App.CameraRoll->Lens.Reviewing && !FObservatory::Dark(SkyTime))
         {
@@ -306,14 +306,14 @@ namespace Vectra::AfterHours
             return Allowed && !Hit(EKeys::F10);
         }
         if(!Allowed) return false;
-        if(!App.CameraActive && !Switch && !Hit(EKeys::F7)) return false;
+        if(!App.CameraActive && !Switch && !OpenAlbum && !Hit(EKeys::F7)) return false;
         if(!App.CameraRoll) App.CameraRoll=MakeShared<FPhotoStudio>();
         App.CameraActive=true;
         auto& Studio=*App.CameraRoll;
         Studio.Slot=ActiveSlot;
         auto& Lens=Studio.Lens;
         auto& Scope=Studio.Scope;
-        if(Hit(EKeys::F7))
+        if(OpenAlbum || Hit(EKeys::F7))
         {
             Lens.Toggle();
             Studio.MessageEnd=0.;

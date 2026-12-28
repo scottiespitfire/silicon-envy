@@ -30,6 +30,9 @@ namespace Vectra
         bool PremiumBuyer() const { return Buyer!=0; }
         // The three original offers are available on the first build. The
         // specialist clients approach after the first customer's approval.
+        // Night Drive is a fixed-price commission in Mail. It never displaces a
+        // regular offer or counts towards the last remaining Foundry buyer.
+        static constexpr int Jules47=6;
         static constexpr int BuyerCount(int Job) {return Job>0 ? 6 : 3;}
         static constexpr int OfferMask(int Job) {return (1<<BuyerCount(Job))-1;}
         // Preview the same remaining lead that Offer selects when the draft is declined.
@@ -37,6 +40,7 @@ namespace Vectra
         int AfterDecline(int Job,int Who) const
         {
             if(Who<0 || Who>=BuyerCount(Job) || (Declined&(1<<Who))) return -1;
+            if((Declined|(1<<Who))==OfferMask(Job)) return -1;
             if(Who!=Buyer) return Buyer;
             for(int I=0;I<BuyerCount(Job);++I)
                 if(I!=Who && !(Declined&(1<<I))) return I;
@@ -54,6 +58,7 @@ namespace Vectra
             case 3: return "Hana Cho";
             case 4: return "Quinn Tate";
             case 5: return "Dev Shah";
+            case Jules47: return "Jules";
             default: return "";
             }
         }
@@ -68,6 +73,7 @@ namespace Vectra
             case 3: return 6+Bid+(Power==2 && Cooler==2 ? 11 : 0);
             case 4: return 8+Bid+(Headroom()>=40 ? 19 : 0);
             case 5: return Bid+(ReferenceLayout() ? 16 : 0);
+            case Jules47: return 20;
             default:return Bid;
             }
         }
@@ -79,8 +85,8 @@ namespace Vectra
         bool Valid() const
         {
             for(int I=0;I<6;++I) if(Pick(I)<0 || Pick(I)>2) return false;
-            return (Extra==0 || Extra==1) && Buyer>=0 && Buyer<BuyerCount(1) && Bid>=0 && Bid<=30 && (Bid%5)==0 &&
-                Declined>=0 && Declined<=OfferMask(1) && !(Declined&(1<<Buyer)) && Tech>=0 && Tech<4096 &&
+            return (Extra==0 || Extra==1) && Buyer>=0 && Buyer<=Jules47 && (Buyer!=Jules47 || !Bid) && Bid>=0 && Bid<=30 && (Bid%5)==0 &&
+                Declined>=0 && Declined<OfferMask(1) && !(Declined&(1<<Buyer)) && Tech>=0 && Tech<4096 &&
                 Look>=0 && Look<=26 && Score>=0 && Score<=50000 && Watts>=0 && Watts<=1200 &&
                 Temp>=0 && Temp<=125 && RPM>=0 && RPM<=5000;
         }
@@ -122,7 +128,8 @@ namespace Vectra
                Studied()>2*Approved || (((Research>>5)&31)&~Research)) return false;
             for(int I=0;I<5;++I) {
                 const auto& E=Cards[I];
-                if(!E.Valid() || E.Buyer>=FEdition::BuyerCount(I) || E.Declined>FEdition::OfferMask(I) ||
+                if(!E.Valid() || (E.Buyer==FEdition::Jules47 ? !I : E.Buyer>=FEdition::BuyerCount(I)) ||
+                   E.Declined>=FEdition::OfferMask(I) ||
                    (E.Tech&1023&~Research) || (I>Job && !(E==FEdition{}))) return false;
             }
             return true;

@@ -98,6 +98,36 @@ namespace KitchenGeometry
             }
         }
 
+        // Door skins use physical grain spacing. The default lathe UVs spend
+        // as much texture on a bevel as on an entire 44 cm cupboard face.
+        void Veneer(double Offset=0.)
+        {
+            for (int32 I=0;I<Points.Num();++I)
+            {
+                const FVector& P=Points[I];
+                UV[I]=FMath::Abs(Normals[I].Z)>.8 ?
+                    FVector2D(P.X,P.Y)/46. : FVector2D(P.Z,P.X+P.Y+Offset)/46.;
+            }
+        }
+
+        // Broken arcs on the room-facing side of the glass. A single faint
+        // translucent layer per moving panel, with no texture or decal actor.
+        void Fingerprint(FVector At,FVector Across,FVector Up)
+        {
+            for (int32 I=0;I<5;++I)
+            {
+                const double Rad=.23+.114*I;
+                TArray<FVector> Arc;
+                for (int32 J=0;J<=14;++J)
+                {
+                    const double T=.42+.26*J+.18*I;
+                    Arc.Add(At+Across*(Rad*FMath::Cos(T))+
+                        Up*(Rad*1.31*FMath::Sin(T)-.047*I));
+                }
+                Tube(Arc,.029,(Across^Up).GetSafeNormal(),5);
+            }
+        }
+
         void Write(UProceduralMeshComponent* Mesh) const
         {
             if (const auto* Current=Mesh->GetProcMeshSection(0);

@@ -15,7 +15,21 @@ const auto Reminder=[&](float Y,const FString& Caption,const FString& Detail){
 };
 if (Current.App==1)
 {
-    if (Current.EliActive)
+    if(Current.Calls)
+    {
+        Section(FString::Printf(TEXT("%s    /    %d OF %d"),Current.OnCall ? TEXT("ON CALL") :
+            Current.Incoming ? TEXT("NEW VOICEMAIL") : TEXT("VOICE ARCHIVE"),Current.CallNumber,Current.CallCount),124,Lime);
+        Text(Current.Caller,22,155,20,White,true,false,312);
+        Box(18,198,324,181,CardBg,1);
+        Box(18,198,4,181,Current.OnCall ? Lime : Blue,2);
+        BodyLines(Current.Transcript,32,209,292,6,White,16);
+        BodyLines(Current.CallHint,24,390,312,3,Body,15);
+        Box(18,475,324,62,Current.OnCall ? Tomato : Lime,1);
+        Text(Current.OnCall ? TEXT("End call    /    Enter") : Current.Incoming ?
+            TEXT("Answer    /    Enter") : TEXT("Play    /    Enter"),180,490,17,Ink,true,true,294);
+        PairButtons(TEXT("<   Previous"),TEXT("Next   >"),Current.CallCount>1,Current.CallCount>1);
+    }
+    else if (Current.EliActive)
     {
         Section(TEXT("ELI   /   FRIDAY GAME NIGHT"),128,Lime);
         Box(18,160,312,118,CardBg,1);
@@ -66,7 +80,14 @@ if (Current.App==1)
             BodyLines(Current.EliMessage,32,472,296,5,White,15);
         }
     }
-    if (Current.Guided && Current.Feedback.IsEmpty()) Text(TEXT("9   Apartment 3B lease"),180,615,15,Body,true,true,314);
+    if(Current.CallCount && Current.Feedback.IsEmpty())
+    {
+        Box(18,605,324,43,CardSel,1);
+        Text(Current.Calls ? FString(TEXT("C    Back to messages")) :
+            FString::Printf(TEXT("C    %s    /    %d"),Current.Incoming ? TEXT("New voice message") :
+                TEXT("Calls"),Current.CallCount),180,614,15,Lime,true,true,304);
+    }
+    else if(Current.Guided && Current.Feedback.IsEmpty()) Text(TEXT("9   Apartment 3B lease"),180,615,15,Body,true,true,314);
 }
 else if (Current.App==2)
 {

@@ -644,6 +644,12 @@ void AVectraLab::TestCompanySaves()
         Check(9.45f,TEXT("no draft in patio company"),[this](){
             return ActiveSlot==0 && !PendingModel[0] && !PendingFinish;
         });
+        Check(9.47f,TEXT("paid service and furnishings written"),[this](){
+            auto& W=Living48;
+            return W.Start(4) && W.HandleDoor() && W.Bench(0) && W.Bench(0) &&
+                W.Bench(W.Fault()) && W.Bench(0) && W.Bench(0) && W.HandleDoor() &&
+                W.Furnish(FLiving48::Lamp) && SaveProgress(true);
+        });
         Patio(9.60f);
         PhaseOffset+=14.f;
         Escape(10.f);
@@ -663,7 +669,9 @@ void AVectraLab::TestCompanySaves()
             SlotStatus[2]==ESaveStatus::Valid && Slots[0].State.Cart[2]==4 && Slots[1].State.Cash==898 &&
             Slots[1].Work.Breakfast==RestartToast && Slots[1].Work.Recipe==RestartDish && Slots[1].Work.CoffeeProfile==RestartCoffee &&
             DraftSaved(Slots[1]) && !Slots[0].Work.NextModel[0] && !Slots[2].Work.NextModel[0] &&
-            Slots[0].bPatioOpen && Slots[2].State.DeliveryElapsed==6.;
+            Slots[0].bPatioOpen && Slots[2].State.DeliveryElapsed==6. &&
+            Slots[0].Work.Living48.Repairs==1 && Slots[0].Work.Living48.Style()==FLiving48::Lamp &&
+            Slots[0].Work.Living48.Wallet()==60+Slots[0].Work.Living48.Earnings()-FLiving48::Cost(FLiving48::Lamp);
     });
     Key(.78f,EKeys::S);
     PhaseOffset+=.35f;

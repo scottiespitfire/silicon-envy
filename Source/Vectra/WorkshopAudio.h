@@ -45,13 +45,15 @@ namespace Vectra
     void PlayDeskSettle(UWorld* World,AActor* Office,FVector Local);
     void PlayWaterPlant(UWorld* World,FContactAudio* Contacts=nullptr,
                         AActor* Office=nullptr,FVector Local=FVector::ZeroVector);
-    // A draw silently interrupts the previous breath. Only the release plays.
+    // One draw and release per gesture. The optional draw stops on release or mute.
     void UpdateBreakAudio(UWorld* World,bool bActive,bool bDrawing,float Breath);
     // One passing gust. Trigger with the foliage motion, at least 3 s apart.
     UAudioComponent* PlayLeafWind(UWorld* World, float Strength,float Rain=0.f);
     // Trigger once when the gate changes direction. Zero time is reduced motion.
     void PlayGate(UWorld* World,USceneComponent* Gate,bool bOpening,float TravelSeconds);
-    void PlayDelivery(UWorld* World,AActor* Entrance=nullptr);
+    void PlayScanner48(UWorld* World,const FVector& At);
+    void PlayPatioSlider(UWorld* World,FVector Point,bool Opening);
+    void PlayDelivery(UWorld* World,AActor* Office=nullptr);
     void PlayPack(UWorld* World);
     UAudioComponent* PlayPrint(UWorld* World,const FVector* WorldPoint=nullptr,FTimerHandle* Cleanup=nullptr);
     void PlaySeal(UWorld* World);

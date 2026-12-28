@@ -1,5 +1,10 @@
 // Isolated QA only. Use the normal shop, tools, Relay and physical parcel interactions.
 // Look places the observer at each workstation. Only travel/wait time is skipped.
+    if(FParse::Param(FCommandLine::Get(),TEXT("VectraBenchReview50")))
+    {
+#include "BenchReview50.inl"
+        return;
+    }
     Check(.70f,TEXT("fresh Eli request"),[this,&Sim](){
         const auto& Card=Sim.GetOrder().Lab.Board();
         return View==EView::Walk && !Home.FirstSaleVisible() && !ReadMail && Sim.JobCount()==5 && Sim.Tier()==0 &&
