@@ -69,7 +69,7 @@ namespace
     };
 }
 
-// Only RPM, demand and the leading symptom cross threads. The recordings
+// Only RPM, demand, tuning and the leading symptom cross threads. The recordings
 // are immutable and each mixer voice keeps its own read positions and phases.
 struct FBenchFanMotor
 {
@@ -79,20 +79,23 @@ struct FBenchFanMotor
     double Cursor=0.,BearingCursor=0.,CoilCursor=0.;
     float Rumble=0.f;
     std::atomic<float> Target{0.f};
-    std::atomic<float> TargetDemand{0.f};
+    std::atomic<float> TargetDemand{0.f},TargetDrive{0.f};
     std::atomic<Vectra::EBenchCue47> TargetCue{Vectra::EBenchCue47::None};
     const FBenchFanTake* Symptom=nullptr;
     double SymptomCursor=0.;
     float SymptomGain=0.f;
-    bool ElectricalFault=false;
+    using ECue=Vectra::EBenchCue47;
+    ECue Audible=ECue::None;
+    float Drive=0.f,Tick=0.f,TickGain=0.f;
+    uint32 TickSeed=245813u, Breath=0;
     float Speed=0.f, Gain=0.f, Demand=0.f;
     float Air=0.f, Low=0.f, Body=0.f;
     uint32 Rotor=0, Twin=0, Third=0, Seed=251607u;
     float Table[1025]{};
 
-    FBenchFanMotor(float RPM,float InitialDemand,int32 Cooler,Vectra::EBenchCue47 InitialCue)
+    FBenchFanMotor(float RPM,float InitialDemand,int32 Cooler,Vectra::EBenchCue47 InitialCue,float InitialDrive)
         : Profile(FMath::Clamp(Cooler,0,2)), Target(RPM), TargetDemand(InitialDemand),
-          TargetCue(InitialCue), Speed(RPM*.62f)
+          TargetDrive(InitialDrive), TargetCue(InitialCue), Drive(InitialDrive), Speed(RPM*.62f)
     {
         // A card change requires spinning down first. Keep the selected
         // cooler stable through load changes, throttling and benchmark idle.
@@ -116,6 +119,8 @@ struct FBenchFanMotor
         const float Requested=Target.load(std::memory_order_relaxed);
         const float Utilization=TargetDemand.load(std::memory_order_relaxed);
         const auto Cue=TargetCue.load(std::memory_order_relaxed);
+        const float Trim=TargetDrive.load(std::memory_order_relaxed);
+        const float Color=Profile==1 ? 1.06f : Profile==2 ? .89f : 1.f;
         const auto* Next=Takes->Diagnostic(Cue);
         if(Next && Next->Samples.IsEmpty()) Next=nullptr;
         const auto& Airflow=Takes->Airflow;
@@ -126,7 +131,12 @@ struct FBenchFanMotor
         const bool HasCoil=!Coil.Samples.IsEmpty();
         for (int32 I=0;I<Count;++I)
         {
-            Speed+=.00045f*(Requested-Speed);
+            // Cooling alarm spools up sharply. Give the rotor a little
+            // overrun on release, without falsifying reported RPM.
+            const float Response=Requested<Speed ? .00017f :
+                (Cue==ECue::Pulse || Cue==ECue::Heat) ? .00089f : .00045f;
+            Speed+=Response*(Requested-Speed);
+            Drive+=.00029f*(Trim-Drive);
             // Load changes faster than rotor speed. Keep the tonal center locked
             // to RPM and let the airflow open up before the blades catch up.
             Demand+=(Utilization>Demand?.00060f:.00016f)*(Utilization-Demand);
@@ -143,7 +153,9 @@ struct FBenchFanMotor
             // Physical blade pass at 11 x RPM / 60, independent of the
             // deliberately slower on-screen rotation. Slight rotor mismatch.
             const uint32 Step=uint32(Speed*(4294967296.f/(60.f*Rate)));
+            const uint32 Prior=Rotor;
             Rotor+=Step;
+            Breath+=62154u; // 0.695 Hz load/recovery cycle at 48 kHz
             Twin+=Step+Step/138u;
             Third+=Step-Step/107u;
             float Blades=.042f*Tone(11u*Rotor);
@@ -166,8 +178,12 @@ struct FBenchFanMotor
                                              : 1.75f*(Wash+Blades+MotorTone);
             // Electrical noise responds to demand, never just high RPM.
             // Keep the faint upper partial below the airflow in this voice.
-            if(HasCoil && Demand>.78f)
-                Mix+=.25f*FMath::SmoothStep(.78f,1.f,Demand)*Coil.Read(CoilCursor,.84+.16*Demand);
+            if(HasCoil && Demand>.68f)
+            {
+                const float Excite=FMath::SmoothStep(.68f,1.f,Demand);
+                Mix+=(.25f+.19f*Drive)*Excite*Coil.Read(CoilCursor,.84+.16*Demand+.12*Drive);
+            }
+            Mix*=Color;
             // Fade through silence when changing faults. Never stack loops,
             // restart on successive frames or boost an idle diagnostic voice.
             float Sample=Gain*Mix;
@@ -180,7 +196,8 @@ struct FBenchFanMotor
                     {
                         Symptom=Next;
                         SymptomCursor=0.;
-                        ElectricalFault=Cue==Vectra::EBenchCue47::Buzz;
+                        Audible=Cue;
+                        Tick=0.f;
                     }
                 }
                 if(Symptom)
@@ -188,9 +205,32 @@ struct FBenchFanMotor
                     if(Symptom==Next) SymptomGain=FMath::Min(1.f,SymptomGain+1.f/2400.f);
                     // Electrical contact can fail before the fan spins up.
                     // Mechanical detail follows the rotor, including inertia.
-                    const double Pitch=ElectricalFault ? .96+.06*Demand : .76+.25*Load;
-                    const float Level=ElectricalFault ? .115f+.025f*Demand : .088f+.09f*Load;
-                    const float Detail=Symptom->Read(SymptomCursor,Pitch);
+                    const bool Electrical=Audible==ECue::Buzz;
+                    const double Pitch=Electrical ? .96+.06*Demand+.085*Drive : .76+.25*Load;
+                    const float Level=Electrical ? .115f+.025f*Demand : .088f+.09f*Load;
+                    float Detail=Symptom->Read(SymptomCursor,Pitch);
+                    if(Audible==ECue::Bearing)
+                    {
+                        // An uneven seat catches on some revolutions. Use a
+                        // separate random stream so recovery restores the fan.
+                        if(Rotor<Prior)
+                        {
+                            TickSeed=1664525u*TickSeed+1013904223u;
+                            if((TickSeed>>30)!=0)
+                            {
+                                Tick=1.f;
+                                TickGain=.07f+.11f*float((TickSeed>>12)&255u)/255.f;
+                            }
+                        }
+                        Detail+=Tick*TickGain*(White+.53f*Tone(45u*Rotor));
+                        Tick*=.986f;
+                    }
+                    else if(Audible==ECue::Heat)
+                    {
+                        const float Surge=.5f+.5f*Tone(Breath);
+                        Detail*=.61f+.55f*Surge;
+                        Sample*=1.f+SymptomGain*(.35f*Surge-.13f);
+                    }
                     Sample=Sample*(1.f-.24f*SymptomGain)+SymptomGain*Level*Detail;
                 }
             }
@@ -199,21 +239,22 @@ struct FBenchFanMotor
     }
 };
 
-void UBenchFanWave::InitializeFan(float RPM,float Demand,int32 Cooler,Vectra::EBenchCue47 Cue)
+void UBenchFanWave::InitializeFan(float RPM,float Demand,int32 Cooler,Vectra::EBenchCue47 Cue,float Drive)
 {
     SetSampleRate(FBenchFanMotor::Rate);
     NumChannels=1;
     bLooping=true;
     bCanProcessAsync=true;
     VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
-    Motor=MakeShared<FBenchFanMotor,ESPMode::ThreadSafe>(RPM,Demand,Cooler,Cue);
+    Motor=MakeShared<FBenchFanMotor,ESPMode::ThreadSafe>(RPM,Demand,Cooler,Cue,Drive);
 }
 
-void UBenchFanWave::SetFanSpeed(float RPM,float Demand,Vectra::EBenchCue47 Cue)
+void UBenchFanWave::SetFanSpeed(float RPM,float Demand,Vectra::EBenchCue47 Cue,float Drive)
 {
     if (!Motor) return;
     Motor->Target.store(RPM,std::memory_order_relaxed);
     Motor->TargetDemand.store(Demand,std::memory_order_relaxed);
+    Motor->TargetDrive.store(Drive,std::memory_order_relaxed);
     Motor->TargetCue.store(Cue,std::memory_order_relaxed);
 }
 
@@ -225,7 +266,7 @@ int32 UBenchFanWave::GeneratePCMData(uint8* PCMData,const int32 SamplesNeeded)
 }
 
 void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Location,float RPM,float UsagePercent,
-                            int32 Cooler,EBenchCue47 Cue)
+                            int32 Cooler,EBenchCue47 Cue,float Drive)
 {
     static const bool bDisabled=FParse::Param(FCommandLine::Get(),TEXT("nosound"));
     static TMap<TWeakObjectPtr<UWorld>,double> NextStart;
@@ -243,13 +284,14 @@ void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Locati
     }
     RPM=FMath::Min(RPM,4500.f);
     const float Demand=FMath::IsFinite(UsagePercent)?FMath::Clamp(UsagePercent*.01f,0.f,1.f):0.f;
-    const float Level=.81f*FxGain(World);
+    Drive=FMath::IsFinite(Drive) ? FMath::Clamp(Drive,-1.f,1.f) : 0.f;
+    const float Level=.81f*MachineGain54(World);
     if (IsValid(Voice))
     {
         auto* Wave=Cast<UBenchFanWave>(Voice->Sound.Get());
         if (Wave && Voice->GetWorld()==World && Voice->IsPlaying())
         {
-            Wave->SetFanSpeed(RPM,Demand,Cue);
+            Wave->SetFanSpeed(RPM,Demand,Cue,Drive);
             if(!FMath::IsNearlyEqual(Voice->VolumeMultiplier,Level)) Voice->SetVolumeMultiplier(Level);
             if (!Voice->GetComponentLocation().Equals(Location,.5)) Voice->SetWorldLocation(Location);
             return;
@@ -266,7 +308,7 @@ void Vectra::UpdateBenchFan(UWorld* World,UAudioComponent*& Voice,FVector Locati
         if (!It.Key().IsValid()) It.RemoveCurrent();
     NextStart.Add(Key,Now+1.);
     auto* Wave=NewObject<UBenchFanWave>();
-    Wave->InitializeFan(RPM,Demand,Cooler,Cue);
+    Wave->InitializeFan(RPM,Demand,Cooler,Cue,Drive);
     auto* Range=NewObject<USoundAttenuation>(Wave);
     auto& Settings=Range->Attenuation;
     Settings.bSpatialize=true;

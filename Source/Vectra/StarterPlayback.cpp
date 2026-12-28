@@ -10,10 +10,14 @@
 #include "Engine/GameViewportClient.h"
 #include "WorldClock.h"
 #include "LateShift47.h"
+#include "JulesConversation.h"
+#include "Cast54.h"
+#include "JulesPortrait.h"
 #include "Components/AudioComponent.h"
 extern bool WriteStage38(const TCHAR* Mark,const Vectra::FCompanySave& Save);
 #include "CompanySave.h"
 #include "LocalNews.h"
+#include "StudioRecordings.h"
 #include "ModularBay.h"
 #include "BenchToolMeshes.h"
 #include "Camera/CameraActor.h"
@@ -79,11 +83,25 @@ void AVectraLab::TestStarter()
                 int32(Prep[0]),int32(ScrewCount[0]),int32(bRigConnected));
         });
     };
-    auto Key=[this,&At](float Time,FKey Code,float Duration=.15f){
+    const bool Buyer54=FParse::Param(FCommandLine::Get(),TEXT("VectraBuyer52"));
+#include "BuyerSlate54.inl"
+    auto Key=[this,&At,Buyer54,&SlateInput54](float Time,FKey Code,float Duration=.15f){
+        if(Buyer54)
+        {
+            SlateInput54(Time,Code,true);
+            SlateInput54(Time+Duration,Code,false);
+            return;
+        }
         At(Time,[this,Code](){PlayerOwner->InputKey(FInputKeyEventArgs::CreateSimulated(Code,IE_Pressed,1.f));});
         At(Time+Duration,[this,Code](){PlayerOwner->InputKey(FInputKeyEventArgs::CreateSimulated(Code,IE_Released,0.f));});
     };
-    auto Click=[this,&At](float Time,double X,double Y){
+    auto Click=[this,&At,Buyer54,&SlateInput54](float Time,double X,double Y){
+        if(Buyer54)
+        {
+            SlateInput54(Time,EKeys::LeftMouseButton,true,FVector2D(X,Y));
+            SlateInput54(Time+.16f,EKeys::LeftMouseButton,false,FVector2D(X,Y));
+            return;
+        }
         At(Time,[this,X,Y](){bTestPointer=bTestPress=true; TestPointer=FVector2D(X,Y);});
         At(Time+.16f,[this](){bTestPointer=bTestPress=false;});
     };
@@ -93,11 +111,18 @@ void AVectraLab::TestStarter()
             Walker->SetLook(Yaw,Pitch);
         });
     };
-    auto Shot=[&At,&ResumeAfter](float Time,FString Name){
-        At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
+    auto Shot=[&At,&ResumeAfter,&ReadbackDelay](float Time,FString Name){
+        if(!FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51"))) At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
+        if(FParse::Param(FCommandLine::Get(),TEXT("VectraFilm51")))
+            UE_LOG(LogTemp,Display,TEXT("STUDIO51 anchor=%s timer=%.3f"),*Name,Time+ReadbackDelay);
         ResumeAfter=Time+1.20f;
     };
 
+    if(Buyer54)
+    {
+#include "BuyerOffer52.inl"
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraNightDrive47")))
     {
 #include "NightDrivePlayback47.inl"
@@ -1680,6 +1705,10 @@ void AVectraLab::TestStarter()
             const double Air=LocalNews::FirstAiring(Card.ApprovedAt);
             const double Cycle=LocalNews::StorySeconds*LocalNews::StoriesPerEdition;
             const auto Line=[this](double T){return Home.NewsCaption(WorldTime(T));};
+            // The last slot before an edition can be a sponsor spot. Match
+            // the installed bank, and still require the exact voice and caption.
+            const auto BeforeAir=WorldTime(Air-1.);
+            const auto LeadIn=LocalNews::Current(BeforeAir,StudioMaster(TEXT("Report75"))!=nullptr);
             // Airing three is reserved for a new performance record, if earned.
             const FString Detail=BonusEarnedUSD>0 ? FString::Printf(TEXT("+$%d awarded for custom engineering"),BonusEarnedUSD) :
                 PersonalRecords.QuietestDBA>0.f && PersonalRecords.QuietestDBA<=35.f ?
@@ -1691,7 +1720,8 @@ void AVectraLab::TestStarter()
                 !Home.NewsGuide(Air).Contains(TEXT("On air now")) ||
                 !Home.NewsGuide(Air+Cycle).Contains(TEXT("On air now")) ||
                 !Home.NewsGuide(Air+Cycle*3.).IsEmpty() ||
-                Line(Air-1.)!=LocalNews::Caption(WorldTime(Air-1.)) ||
+                Home.NewsVoice(BeforeAir)!=LeadIn.Voice ||
+                Line(Air-1.)!=LocalNews::Caption(BeforeAir,LeadIn) ||
                 !Line(Air+6.).Contains(ANSI_TO_TCHAR(Card.Seller)) ||
                 !Line(Air+Cycle).Contains(ANSI_TO_TCHAR(Card.Model)) ||
                 !Line(Air+Cycle+6.).Contains(FString::FromInt(Card.Score)) ||

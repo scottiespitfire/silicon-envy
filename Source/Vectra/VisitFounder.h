@@ -10,7 +10,7 @@ struct FVisitFounder
     TWeakObjectPtr<AActor> Body;
     UProceduralMeshComponent* Part[8]{};
     FVector Feet=FVector::ZeroVector;
-    double Scale=1.,Width=1.,Heading=0.,Look=0.,Stride=0.,Speed=0.,Work=0.;
+    double Scale=1.,Width=1.,Heading=0.,Look=0.,Stride=0.,Speed=0.,Work=0.,MatBlend=0.;
     int32 Style=-1;
     bool Visible=false;
     void Clear()
@@ -18,7 +18,7 @@ struct FVisitFounder
         if(Body.IsValid() && Body->GetWorld() && !Body->GetWorld()->bIsTearingDown) Body->Destroy();
         Body.Reset();
         Style=-1; Visible=false;
-        Work=Speed=Stride=0.;
+        MatBlend=Work=Speed=Stride=0.;
     }
     ~FVisitFounder(){Clear();}
     bool Create(UWorld* World,UMaterialInterface* Material,uint8 Id)
@@ -98,12 +98,28 @@ struct FVisitFounder
         UE_LOG(LogTemp,Display,TEXT("VISIT_FOUNDER_READY look=%u joints=8 sections=%u"),Id,Sections);
         return true;
     }
-    void Pose(FVector Ground,FRotator Aim,FVector Camera,double Dt,double Clock,bool Hands,bool Reach,bool Reduced,int32 Emote=0)
+    void Pose(FVector Ground,FRotator Aim,FVector Camera,double Dt,double Clock,bool Hands,bool Reach,bool Reduced,
+              int32 Emote=0,bool AtBench=false,const FTransform& MatFrame=FTransform::Identity)
     {
         if(!Body.IsValid() || Style<0) return;
         Dt=FMath::Clamp(Dt,.001,.09);
+        // LabCenter is the inspection origin at 94 cm. The mat lies 13 cm
+        // below it, independently of the board's own turn, tilt and zoom.
+        // Lift the hands before stepping in and back out, then seat them.
+        const bool Transition=AtBench || MatBlend>0.;
+        MatBlend=Reduced || !Visible ? (AtBench ? 1. : 0.) :
+            FMath::FInterpConstantTo(MatBlend,AtBench ? 1. : 0.,Dt,3.1);
+        const double Stance=FMath::SmoothStep(.14,.79,MatBlend);
+        const double Raise=FMath::SmoothStep(0.,.37,MatBlend);
+        const double Seat=FMath::SmoothStep(.73,1.,MatBlend);
+        if(Stance>0.)
+        {
+            Ground=FMath::Lerp(Ground,MatFrame.TransformPosition({-59.,0.,-94.}),Stance);
+            Aim.Yaw+=FMath::FindDeltaAngleDegrees(Aim.Yaw,MatFrame.Rotator().Yaw)*Stance;
+            Aim.Pitch=FMath::Lerp(Aim.Pitch,-43.,Stance);
+        }
         const FVector Before=Feet;
-        const bool Snap=!Visible || FVector::DistSquared(Feet,Ground)>10000.;
+        const bool Snap=!Visible || (Reduced && Transition) || FVector::DistSquared(Feet,Ground)>10000.;
         Feet=Snap ? Ground : FMath::Lerp(Feet,Ground,1.-FMath::Exp(-23.*Dt));
         Heading=Snap ? Aim.Yaw : Heading+FMath::FindDeltaAngleDegrees(Heading,Aim.Yaw)*(1.-FMath::Exp(-14.*Dt));
         Look=FMath::FInterpTo(Look,FMath::Clamp(Aim.Pitch,-44.,42.),Dt,12.);
@@ -119,9 +135,10 @@ struct FVisitFounder
         Visible=Show;
         if(!Show) return;
         const FVector Local=Turn.UnrotateVector(Travel.GetSafeNormal2D());
-        const double Phase=FMath::Sin(Stride)*Speed;
+        const double WalkSpeed=Speed*(1.-Seat);
+        const double Phase=FMath::Sin(Stride)*WalkSpeed;
         const double Breath=Reduced ? 0. : .38*FMath::Sin(Clock*2.3);
-        const FVector Rise(0.,0.,Breath+(Reduced ? 0. : 1.4*Speed*FMath::Square(FMath::Cos(Stride))));
+        const FVector Rise(0.,0.,Breath*(1.-Seat)+(Reduced ? 0. : 1.4*WalkSpeed*FMath::Square(FMath::Cos(Stride))));
         auto Rotate=[&](int32 Slot,FVector Pivot,FQuat Q,FVector Offset)
         {
             Part[Slot]->SetRelativeLocationAndRotation(Pivot-Q.RotateVector(Pivot)+Offset,Q);
@@ -149,10 +166,21 @@ struct FVisitFounder
                 Upper=FRotator(72.+Bob,0.,-10.).Quaternion();
                 Bend=FRotator(58.,0.,0.).Quaternion();
             }
+            if(Raise>0.)
+            {
+                // Measured on the lowest forearm/hand vertices of Cast0..3
+                // at their authored scales. Both finger pads rest just above
+                // the printed grid, clear of the card, tray and tape roll.
+                constexpr double ContactPitch[]={22.67,27.29,10.64,31.43};
+                const auto SleevePose=FRotator(24.,0.,S*7.).Quaternion();
+                const auto HandPose=FRotator(ContactPitch[Style]+11.*(1.-Seat),0.,0.).Quaternion();
+                Upper=FQuat::Slerp(Upper,SleevePose,Raise);
+                Bend=FQuat::Slerp(Bend,HandPose,Raise);
+            }
             Rotate(Arm,Shoulder,Upper,Rise);
             Rotate(Arm+1,Elbow,Upper*Bend,Rise+Shoulder+Upper.RotateVector(Elbow-Shoulder)-Elbow);
             const FQuat Leg=FRotator(16.*Swing,0.,-12.*Phase*S*Local.Y).Quaternion();
-            const double Lift=FMath::Max(0.,S*FMath::Cos(Stride))*Speed*5.;
+            const double Lift=FMath::Max(0.,S*FMath::Cos(Stride))*WalkSpeed*5.;
             Rotate(6+Side,FVector(0.,9.*S*Width,86.),Leg,FVector(0.,0.,Lift));
         }
     }

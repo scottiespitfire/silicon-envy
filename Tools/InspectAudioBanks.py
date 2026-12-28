@@ -7,6 +7,7 @@ not a fidelity score. The low end of an impact and the top end of steam differ.
 import argparse
 import csv
 import hashlib
+import zlib
 from pathlib import Path
 import struct
 import sys
@@ -22,6 +23,8 @@ FILES["Hardware"] = ROOT / "Saved/AudioSource/Hardware.pcm"
 if (CONTENT / "Airwaves.pcm").exists():
     FILES["Airwaves"] = CONTENT / "Airwaves.pcm"
 for page in sorted(CONTENT.glob("Airwaves[0-9][0-9].pcm")):
+    FILES[page.stem] = page
+for page in sorted(CONTENT.glob("Cast[0-9][0-9].pcm")):
     FILES[page.stem] = page
 HARDWARE = ("Package", "Chip", "Cooler", "Fan", "Harness", "LiftCooler",
             "LiftFan", "TakeTray", "OpenCarton", "Pack", "Driver", "Pads", "Paste")
@@ -63,7 +66,19 @@ def decode(bank, data):
         offset = 12
         if rate != 48000 or not 1 <= count <= 256:
             raise ValueError(f"{bank}: invalid rate or count")
-        if bank=="Rooms" or bank.startswith("Airwaves"):
+        if bank.startswith("Cast"):
+            if magic != b"VC54" or len(data) > 64 * 1024 * 1024 or int(bank[4:]) >= 64:
+                raise ValueError(f"{bank}: invalid cast page")
+            offset += count * 24
+            for i in range(count):
+                label, length, crc = struct.unpack_from("<16sII", data, 12+i*24)
+                key = label.rstrip(b"\0").decode("ascii")
+                if not key.isalnum() or len(key)>15:
+                    raise ValueError(f"{bank}: invalid key")
+                take(key, length, rate*12)
+                if zlib.crc32(takes[key]) != crc:
+                    raise ValueError(f"{bank}: corrupt cast line {key}")
+        elif bank=="Rooms" or bank.startswith("Airwaves"):
             signature, limit = (b"EVB1",384) if bank.startswith("Airwaves") else (b"VXR1",16)
             if magic != signature or len(data) > limit * 1024 * 1024:
                 raise ValueError(f"{bank}: invalid signature or size")
@@ -163,10 +178,14 @@ def main():
     parser.add_argument("--csv", action="store_true", help="Save to Saved/AudioReview47/metrics.csv")
     args = parser.parse_args()
     rows, seen, errors = [], {}, []
-    names, pages = set(), 0
+    names, pages, cast = set(), 0, set()
     for bank in FILES:
         try:
             rate, takes = read_bank(bank)
+            if bank.startswith("Cast"):
+                if cast.intersection(takes):
+                    raise ValueError(f"{bank}: duplicate character key")
+                cast.update(takes)
             if bank.startswith("Airwaves"):
                 expected = "Airwaves" if pages == 0 else f"Airwaves{pages:02}"
                 if bank != expected or pages >= 16:

@@ -39,13 +39,16 @@ if ((Click && StudiesHot) || Pressed(EKeys::R))
 
 // Choose a phase without purchasing anything. A phase with all items paid
 // points to its first box still waiting for placement, then its first item.
-if (Pressed(EKeys::Up)) GearRow=FMath::Max(0,GearRow-1);
-if (Pressed(EKeys::Down)) GearRow=FMath::Min(GearTotal-1,GearRow+1);
+const bool GearUp51=Pressed(EKeys::Up), GearDown51=Pressed(EKeys::Down);
+bool GearNav51=GearUp51 || GearDown51 || (ReadyShop && Pressed(EKeys::C));
+if (GearUp51) GearRow=FMath::Max(0,GearRow-1);
+if (GearDown51) GearRow=FMath::Min(GearTotal-1,GearRow+1);
 const auto PhaseHot=[&](int32 Phase) { return Over(116,511.f+Phase*54.f,414,49); };
 const FKey PhaseKeys[]={EKeys::One,EKeys::Two,EKeys::Three};
 for (int32 Phase=0;Phase<3;++Phase)
 {
     if (!Pressed(PhaseKeys[Phase]) && !(Click && PhaseHot(Phase))) continue;
+    GearNav51=true;
     GearRow=ShopStarts[Phase];
     bool ChoseBox=false;
     for (int32 I=ShopStarts[Phase];I<ShopStarts[Phase+1];++I)
@@ -200,7 +203,7 @@ WorkUI.Type(Digits(Gear.Count()-WaitingEquipment.Count())+TEXT(" / ")+Digits(Gea
 WorkUI.Line(611,230,1472,230,DimLine);
 
 static const TCHAR* const ShopUses[]={
-    TEXT("A stable surface for the mat and test rig."),
+    TEXT("Table only. Add the test PC separately."),
     TEXT("Run Relay without tying up your home PC."),
     TEXT("Ground the board while fitting parts."),
     TEXT("Seat the cooler with all four screws."),
@@ -210,6 +213,19 @@ static const TCHAR* const ShopUses[]={
     TEXT("Print a courier label before shipping.")
 };
 static_assert(UE_ARRAY_COUNT(ShopUses)==GearTotal);
+// Resolve both inputs against the displayed selection. Navigation is preview only.
+const bool GearEnter51=Pressed(EKeys::Enter);
+constexpr auto OrderIntent51=[](bool Navigate,bool Confirm,bool Clicked,bool Focused,bool OnOrder)
+{
+    if (Navigate) return false;
+    if (Clicked) return OnOrder && (!Confirm || Focused);
+    return Confirm && Focused;
+};
+static_assert(!OrderIntent51(false,true,true,true,false));  // Enter + click elsewhere
+static_assert(!OrderIntent51(false,true,true,false,true));  // conflicting pointer target
+static_assert(!OrderIntent51(true,true,false,true,false));  // navigation + Enter
+static_assert(!OrderIntent51(false,false,false,false,true)); // hover alone
+static_assert(OrderIntent51(false,true,true,true,true));    // both confirm the same order
 for (int32 Row=0;Row<GearTotal;++Row)
 {
     const auto& ProductLine=Catalog[Row];
@@ -221,7 +237,7 @@ for (int32 Row=0;Row<GearTotal;++Row)
     const bool BuyHot=Can && Over(1335,Y+6,136,42);
     const bool SelectedGear=Row==GearRow;
     const int32 ThisPhase=PhaseFor(Row);
-    if (Hot || SelectedGear) WorkUI.Rect(607,Y,872,54,ShopChip);
+    if (Hot || SelectedGear) WorkUI.Rect(607,Y,872,54,SelectedGear ? ShopChip : ShopPaper);
     if (SelectedGear) WorkUI.Rect(607,Y+6,3,42,ShopLime);
     if (Row==ShopStarts[ThisPhase])
     {
@@ -261,14 +277,14 @@ for (int32 Row=0;Row<GearTotal;++Row)
     const bool InHand=(WaitingEquipment.Held&(1<<Row))!=0;
     WorkUI.Body(RowSpec,858,Y+27,19,SelectedGear ? White : ShopSoft,0,Owned ? 455 : 384);
     if (!Owned) WorkUI.Type(Money(ProductLine.Price),1313,Y+27,21,White,500,1,60);
-    if (Can) WorkUI.Chip(1335,Y+6,136,42,BuyHot ? Bright : SelectedGear ? ShopLime : DimLine,5);
+    if (Can) WorkUI.Chip(1335,Y+6,136,42,SelectedGear ? (BuyHot ? Bright : ShopLime) : (BuyHot ? ShopSoft : DimLine),5);
     const bool NeedsBench=!Gear.Has(Vectra::EquipBench) && Row!=Vectra::EquipBench && Row!=Vectra::EquipPrinter;
     const TCHAR* GearStatus=InHand ? TEXT("Carried") : Waiting ? (AtDoorNow ? TEXT("At door") : TEXT("In transit")) :
-        Owned ? TEXT("Installed") : Can ? TEXT("Order") : NeedsBench ? TEXT("Bench first") : TEXT("Low cash");
+        Owned ? TEXT("Installed") : Can ? (SelectedGear ? TEXT("Enter  Buy") : TEXT("Order")) : NeedsBench ? TEXT("Bench first") : TEXT("Low cash");
     WorkUI.Type(GearStatus,1403,Y+27,18,AtDoorNow ? WarnAmber : Waiting ? ShopSoft : Owned ? ShopLime :
         Can ? (SelectedGear || BuyHot ? Graphite : White) : ShopSoft,600,.5f,127);
-    if (Click && Hot) GearRow=Row;
-    if (Can && ((Click && BuyHot) || (Pressed(EKeys::Enter) && GearRow==Row)))
+    if (Click && Hot && !GearEnter51 && !GearNav51) GearRow=Row;
+    if (Can && OrderIntent51(GearNav51,GearEnter51,Click,SelectedGear,BuyHot))
     {
         if (Sim.PurchaseEquipment(Row,Revision))
         {
@@ -297,7 +313,7 @@ if (ReadyShop)
         Purchased ? TEXT("Track order") : TEXT("Browse parts");
     WorkUI.Chip(1191,712,280,56,GoHot ? HoverLime : ShopLime);
     WorkUI.Type(FString(HasPrinter ? TEXT("Enter   ") : TEXT("C   "))+WorkshopLink,1331,740,19,Graphite,600,.5f,246);
-    if ((Click && GoHot) || Pressed(EKeys::C) || (HasPrinter && Pressed(EKeys::Enter)))
+    if ((Click && GoHot) || Pressed(EKeys::C) || (HasPrinter && GearEnter51 && !Click && !GearNav51))
     {
         const bool ReadFeedback=HasReply && !ManagePairs;
         OpenPage(ReadFeedback ? 1 : Purchased ? 3 : 2);

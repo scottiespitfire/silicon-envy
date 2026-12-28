@@ -590,6 +590,8 @@ namespace Vectra::CompanyFiles
         else if(Ar.IsLoading()) S.Work.Living48={};
         if(Version>=47) S.Work.Living48.Extras(Ar);
         else if(Ar.IsLoading()) S.Work.Living48.Migrate48();
+        if(Version>=48) Ar<<S.Work.JulesTopics;
+        else if(Ar.IsLoading()) S.Work.JulesTopics=0;
         if (Version<9 && Ar.IsLoading()) FMemory::Memzero(State.FirstSeller, sizeof(State.FirstSeller));
         if (Ar.IsError()) return false;
         if (Ar.IsLoading())

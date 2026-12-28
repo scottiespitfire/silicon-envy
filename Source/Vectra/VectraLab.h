@@ -25,6 +25,7 @@
 #include "Entry36.h"
 #include "Apartment48.h"
 #include "Phone3D.h"
+#include "JulesBehavior.h"
 #include "CarryHands.h"
 #include "CoopBot.h"
 #include "MarketTrend.h"
@@ -316,6 +317,22 @@ private:
     bool bMusicDrag = false;
     void TuneRadio(int32 Station);
     void MixRadio();
+    // A single interruptible line across the phone, board and garage.
+    TWeakObjectPtr<UAudioComponent> Dialogue54;
+    TSharedPtr<const TArray<int16>> LinePCM54;
+    FString LineKey54;
+    double LineStart54=0., LineEnd54=0.;
+    bool bDialogue54=false,bJobMessage54=false;
+    FString PendingMessage54;
+    double MessageAt54=0.;
+    void JobMessage54(const TCHAR* Key,float Delay);
+    bool Speak54(const TCHAR* Key,FVector At=FVector::ZeroVector);
+    void Move54(FVector At);
+    void Hush54();
+    void Monitor54();
+    void Subtitles54() const;
+    bool Speaking54() const;
+    float Mouth54() const;
     int32 ShopRow = 0;
     bool bHouseholdShop=false;
     int32 HouseholdRow=0;
@@ -497,6 +514,8 @@ private:
     void UnpackAndPlace(int32 BoxIndex);
     Vectra::FMoveInProps MoveInProps;
     Vectra::FPhone3DRig Phone3D;
+    Vectra::FJulesBehavior JulesBehavior;
+    uint8 JulesTopics=0;
     Vectra::FCarryHandsRig CarryHands;
     Vectra::FCoopBot CoopBot;
     Vectra::FPizzaBoxProp PizzaBox;
@@ -633,6 +652,10 @@ private:
     void ViewTest();
     void DrawRigDisplay();
     UPROPERTY() TObjectPtr<UWidgetComponent> BenchWidget;
+    // The world glass samples telemetry. Relay's simulation and the focused HUD run independently.
+    double NextGlassSample53 = 0.;
+    float GlassGain53 = -1.f;
+    bool bSampledLive53 = false;
     void SyncBenchWidget();
     void DragBoard(float X, float Y);
     float Turn = 0.0f;

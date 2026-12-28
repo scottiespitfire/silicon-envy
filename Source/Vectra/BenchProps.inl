@@ -79,8 +79,9 @@ namespace BenchProps
     // Authored by the harness builder. The loose and seated gloves share
     // knuckles, wrist and contact coordinates, even on an angled cradle.
     void BuildCableGrip(UProceduralMeshComponent* Mesh,UMaterialInterface* Surface);
+    void FlexCableGrip(USceneComponent* Palm,double Load,double Release,double Clearance);
 
-    void HoldCable(USceneComponent* Tool,UMaterialInterface* Surface,bool Aux,bool Held)
+    void HoldCable(USceneComponent* Tool,UMaterialInterface* Surface,bool Aux,bool Held,double Pressure)
     {
         static const FName Tag(TEXT("BenchCablePalm"));
         USceneComponent* Palm=nullptr;
@@ -88,7 +89,7 @@ namespace BenchProps
             if(Child->ComponentHasTag(Tag)) {Palm=Child;break;}
         if(!Held)
         {
-            if(Palm && Palm->IsVisible()) Palm->SetVisibility(false);
+            if(Palm && Palm->IsVisible()) Palm->SetVisibility(false,true);
             return;
         }
         if(!Palm)
@@ -115,7 +116,8 @@ namespace BenchProps
             BuildCableGrip(Mesh,Surface);
             Palm=Mesh;
         }
-        if(!Palm->IsVisible()) Palm->SetVisibility(true);
+        FlexCableGrip(Palm,Pressure,0.,0.);
+        if(!Palm->IsVisible()) Palm->SetVisibility(true,true);
     }
 
     void Build(USceneComponent* Root,int32 Kind,VectraHardware::FHardware& Hardware)
@@ -400,7 +402,7 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
         const FVector Centre=Plug ? FVector(Id==5 ? -1.64 : 1.64,0.,0.) :
             FVector(Id==1 ? -1.33 : 0.,0.,Id==4 ? 8.85 : Id==3 ? 4.4 : 6.);
         FVector Tip=Held || Id==2 ? Aim : Aim-Facing.RotateVector(Centre*Factor);
-        double Unit=Factor,GripYaw=0.,GripPressure=Id==3 ? double(SyringePlungerPress) : double(ToolCharge);
+        double Unit=Factor,GripYaw=0.,GripPressure=Plug ? 0. : Id==3 ? double(SyringePlungerPress) : double(ToolCharge);
         if(Held && Id==2 && Board)
         {
             // Roll the pad into the same plane as the chip and turn it
@@ -459,7 +461,8 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
                 Facing=FQuat::Slerp(Facing,Frame.GetRotation(),Lock);
                 Unit=FMath::Lerp(Unit,Frame.GetScale3D().X,Lock);
             }
-            if(!Plug)
+            if(Plug) GripPressure=.48*Lock;
+            else
             {
                 GripYaw=-51.-FMath::UnwindDegrees(double(Turn))*Lock;
                 GripPressure=.55*Lock;
@@ -485,9 +488,9 @@ void AVectraLab::ShowBenchTool(int32 Kind,FVector2D At)
             if(SyringeGripAt40<0.) SyringeGripAt40=Now40;
             Reach40=5.8*(1.-FMath::SmoothStep(0.,.24,Now40-SyringeGripAt40));
         }
-        if(Plug) BenchProps::HoldCable(Tool.Get(),Surface.Get(),Id==6,Held);
+        if(Plug) BenchProps::HoldCable(Tool.Get(),Surface.Get(),Id==6,Held,bReducedMotion ? 0. : GripPressure);
         else BenchProps::PrecisionGrip(Tool.Get(),Id,Surface.Get(),Held,
-            bReducedMotion ? 0. : GripPressure,false,GripYaw,Reach40);
+            bReducedMotion ? 0. : GripPressure,false,GripYaw,Reach40,VelTilt);
     }
     if (!AnyLooseLead && PickupLead && PickupLead->IsVisible()) PickupLead->SetVisibility(false);
 

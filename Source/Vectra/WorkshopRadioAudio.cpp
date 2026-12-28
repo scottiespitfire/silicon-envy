@@ -3,6 +3,7 @@
 #include "WorkshopRadioDSP.h"
 #include "WorkshopRadioProp.h"
 #include "LocalNews.h"
+#include "NewsVoices54.h"
 #include "StudioRecordings.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
@@ -14,7 +15,8 @@
 struct FWorkshopSynth
 {
     Vectra::Radio::FReceiver Music;
-    std::atomic<int32> Station{0}, DJ{-1};
+    std::atomic<int32> Station{0}, DJ{-1}, Day{1};
+    std::atomic<bool> Dialogue{false};
     std::atomic<float> Gain{0.f};
     std::atomic<bool> Intro{false};
     std::atomic<float> Pan{0.f},LowPassHz{0.f};
@@ -22,6 +24,27 @@ struct FWorkshopSynth
 
     Vectra::Radio::FNewsChime News;
     const TArray<int16>* Reports[128]{};
+    // Game-thread writes precede Schedule's release store. Never replace a
+    // published buffer or touch shared-reference counts from the mixer.
+    TArray<int16> OnDemand[Vectra::Newsroom54::End-Vectra::Newsroom54::First];
+    uint64 Interrupted=0;
+    void LoadStory(int32 Id)
+    {
+        using namespace Vectra::Newsroom54;
+        if(!IsCast(Id) || Reports[Id] || !Installed(Id)) return;
+        const auto Take=Vectra::Cast54::Samples(Key(Id));
+        if(!Take) return;
+        auto& PCM=OnDemand[Id-Vectra::Newsroom54::First];
+        PCM=*Take;
+        if(Id==Interview)
+        {
+            const auto Sam=Vectra::Cast54::Samples(TEXT("AirSam"));
+            if(!Sam) { PCM.Reset(); return; }
+            PCM.AddZeroed(Pause);
+            PCM.Append(*Sam);
+        }
+        Reports[Id]=&PCM;
+    }
     std::atomic<uint64> Schedule{0};
     std::atomic<float> Speech{0.f},Steering{0.f},Cutoff{16000.f};
     Vectra::Radio::FNewsVoice Anchor;
@@ -52,7 +75,7 @@ struct FWorkshopSynth
             }
         }
         Theme=Vectra::StudioProgram(TEXT("Song4"));
-        for(int32 I=1;I<int32(UE_ARRAY_COUNT(Reports));++I)
+        for(int32 I=1;I<Vectra::Newsroom54::First;++I)
             Reports[I]=Vectra::StudioMaster(*FString::Printf(TEXT("Report%d"),I));
     }
 
@@ -92,7 +115,7 @@ struct FWorkshopSynth
         const float Level=Speech.load(std::memory_order_relaxed);
         const float Side=Steering.load(std::memory_order_relaxed);
         const float Hz=Cutoff.load(std::memory_order_relaxed);
-        PlayTheme(Output,Frames,FreeForTheme && (Clip<54 || (Clip>=75 && Clip<=90)) ? Level : 0.f,Side,Hz);
+        PlayTheme(Output,Frames,FreeForTheme && (Clip<54 || (Clip>=75 && Clip<=90) || Vectra::Newsroom54::IsCast(Clip)) ? Level : 0.f,Side,Hz);
         Anchor.Add(Output,Frames,Key,Seek,Take ? Take->GetData() : nullptr,Take ? Take->Num() : 0,
             Level,Side,Hz);
     }
@@ -160,9 +183,18 @@ void UWorkshopRadioWave::SetBulletin(const FLocalBroadcast& Program)
     const double Time=FMath::Max(0.,Program.Seconds);
     const uint64 Slot=uint64(Time/Vectra::LocalNews::StorySeconds);
     const uint64 Seek=uint64(FMath::Fmod(Time,Vectra::LocalNews::StorySeconds)*48000.);
+    Synth->LoadStory(Program.Clip);
     const bool Valid=Program.Clip>0 && Program.Clip<int32(UE_ARRAY_COUNT(Synth->Reports)) && Synth->Reports[Program.Clip];
-    const uint64 Packet=Valid ? (Slot<<27)|(uint64(Program.Clip)<<20)|Seek : 0;
-    Synth->Speech.store(FMath::Clamp(Program.Level,0.f,1.f),std::memory_order_relaxed);
+    uint64 Packet=Valid ? (Slot<<27)|(uint64(Program.Clip)<<20)|Seek : 0;
+    // Never resume the back half of an interrupted report. The next story
+    // rejoins live. Direct phone playback keeps priority over dialogue.
+    const bool Call=Program.Clip>=91 && Program.Clip<=106;
+    const uint64 Key=Packet>>20;
+    if(Program.Dialogue54 && !Call && Key) Synth->Interrupted=Key;
+    if(!Call && Key && Key==Synth->Interrupted) Packet=0;
+    else if(!Program.Dialogue54 && !Call) Synth->Interrupted=0;
+    Synth->Dialogue.store(Program.Dialogue54,std::memory_order_relaxed);
+    Synth->Speech.store(FMath::Clamp((!Call && Program.Dialogue54) ? 0.f : Program.Level,0.f,1.f),std::memory_order_relaxed);
     Synth->Steering.store(FMath::Clamp(Program.Pan,-.87f,.87f),std::memory_order_relaxed);
     Synth->Cutoff.store(FMath::Clamp(Program.Cutoff,500.f,18000.f),std::memory_order_relaxed);
     Synth->Schedule.store(Packet,std::memory_order_release);
@@ -175,6 +207,7 @@ void UWorkshopRadioWave::Tune(int32 Station,float Gain,bool bIntro,float Pan,flo
     const int32 Context=RecentSale ? 4 : Clock.Snow>.05f ? 3 : Clock.Rain>.05f ? 2 :
         Clock.Hour<5. || Clock.Hour>=18. ? 1 : Clock.Hour<11. ? 0 : -1;
     Synth->DJ.store(Context,std::memory_order_relaxed);
+    Synth->Day.store(Clock.Day,std::memory_order_relaxed);
     if(Station==4)
     {
         const int32 Weather=Clock.Snow>.05f ? 3 : Clock.Rain>.05f ? 2 : Clock.Overcast>.4f ? 1 : 0;
@@ -199,8 +232,10 @@ int32 UWorkshopRadioWave::GeneratePCMData(uint8* PCMData, const int32 SamplesNee
     const bool Title=Synth->Intro.load(std::memory_order_relaxed);
     float* Output=reinterpret_cast<float*>(PCMData);
     const bool AllowHosts=Synth->Schedule.load(std::memory_order_acquire)==0 &&
+        !Synth->Dialogue.load(std::memory_order_relaxed) &&
         Synth->Speech.load(std::memory_order_relaxed)<=0.f;
-    Synth->Music.Render(Output,Frames,Preset,Level,Title,AllowHosts,Synth->DJ.load(std::memory_order_relaxed));
+    Synth->Music.Render(Output,Frames,Preset,Level,Title,AllowHosts,Synth->DJ.load(std::memory_order_relaxed),
+                        Synth->Day.load(std::memory_order_relaxed));
     Synth->Broadcast(Output,Frames,Preset==4,Level);
     Synth->Project(Output,Frames,Title);
     Synth->Announce(Output,Frames,Preset==0 || Preset==4 || Level==0.f);
@@ -298,7 +333,7 @@ void Vectra::UpdateRoomRadio(UAudioComponent* Channel,int32 Station,float Gain,F
     const float Side=float(Facing.UnrotateVector(Arrival).Y);
     const float RadioLevel=Gain*FMath::Lerp(Indoor,Exterior,Outside);
     const float Hz=FMath::Lerp(IndoorHz,ExteriorHz,Outside);
-    Wave->Tune(Station,RadioLevel,false,Side,Hz,Seconds,Events.RecentSale);
+    Wave->Tune(Station,Events.Dialogue54 ? RadioLevel*.25f : RadioLevel,false,Side,Hz,Seconds,Events.RecentSale);
     FLocalBroadcast Program;
     if(TV>=1 && TV<=3)
     {
@@ -318,6 +353,7 @@ void Vectra::UpdateRoomRadio(UAudioComponent* Channel,int32 Station,float Gain,F
         Program={91,RadioLevel*.78f,Side,Hz,Events.JulesAge};
     if(Events.Call>=91 && Events.Call<=106 && Events.CallLevel>0.f)
         Program={Events.Call,Events.CallLevel,0.f,8500.f,Events.CallAge};
+    Program.Dialogue54=Events.Dialogue54;
     Wave->SetBulletin(Program);
 }
 

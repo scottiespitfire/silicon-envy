@@ -14,6 +14,8 @@ spec = importlib.util.spec_from_file_location("Vectra",Path(__file__).with_name(
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--bench",action="store_true",
+                    help="One local host and one guest, first memory chip through host recovery and readback")
 parser.add_argument("--package",type=Path,help="Isolated Windows tree to test in place")
 parser.add_argument("--impaired", action="store_true", help="Simulate WAN delay and loss on local game traffic only")
 args=parser.parse_args()
@@ -118,6 +120,7 @@ def start(role):
            "-ExecCmds=t.MaxFPS 40,r.VSync 0","-VectraVisitTest","-VisitIsolated",f"-Visit{role}",
            f"-UserDir={folder}",f"-LocalDataCachePath={v.ROOT/'DerivedDataCache'}",
            f"-abslog={run/(role+'.log')}",*v.SOLO_OPTIONS]
+    if args.bench:cmd.append("-VisitBench")
     if role in ("RepeatHost","RepeatGuest"):cmd.append("-VisitRepeat")
     if role=="Worker":cmd.append("-FounderLook=2")
     if role=="Again":cmd.append("-FounderLook=3")
@@ -133,7 +136,7 @@ def start(role):
             destination=delays[-1].port
         cmd.append(f"-VisitPort={destination}")
         if role=="Host":
-            grant=",".join(tickets[r] for r in ("Decline","Guest","Worker","Again"))
+            grant=tickets["Guest"] if args.bench else ",".join(tickets[r] for r in ("Decline","Guest","Worker","Again"))
         elif role=="RepeatHost":
             cmd.append("-VisitHost")
             grant=tickets["RepeatGuest"]
@@ -187,9 +190,50 @@ def expect_silence(key):
             return
         raise AssertionError("uninvited response")
 
+def check_bench():
+    wait("Host","VISIT_LANDING_PASS")
+    start("Guest")
+    wait("Guest","VISIT_READY")
+    wait("Host","VISIT_TRAY_LOCK_PASS")
+    wait("Guest","VISIT_CHIP_EXIT_PASS")
+    wait("Host","VISIT_BENCH_HANDOFF_PASS")
+    for role,proc in processes.items():
+        if proc.wait(timeout=30)!=0:
+            raise RuntimeError((role,"failed shutdown"))
+        contents=report(role)
+        if any(value in contents for value in tickets.values()):
+            raise RuntimeError("credential in log")
+        if any(term in contents for term in ("Fatal error:","Ensure condition failed","GPU Crashed","LogTemp: Error:")):
+            raise RuntimeError((role,"engine error"))
+        if "VISIT_FOUNDER_READY" not in contents:
+            raise RuntimeError((role,"partner missing"))
+    host=report("Host")
+    for marker in ("VISIT_JOIN ","VISIT_RELEASE ","VISIT_MAT_ACQUIRED","VISIT_BENCH_RELEASE chips=1",
+                   "VISIT_FRAGMENT_TEST parts=","VISIT_PAINT_VIEW_PASS","VISIT_BENCH_PASS",
+                   "VISIT_TOOL tool=1 ","VISIT_TOOL tool=2 detail=0 ","VISIT_TOOL tool=2 detail=1 ",
+                   "VISIT_COMMIT action=3 ","VISIT_COMMIT action=4 "):
+        if host.count(marker)!=1:
+            raise RuntimeError((marker,host.count(marker),"expected once"))
+    if "VISIT_OFFER" not in report("Guest") or any((run/"Guest").rglob("*.sav*")):
+        raise RuntimeError("guest invitation or save isolation")
+    saves=list((run/"Host").rglob("Company1.sav"))
+    if len(saves)!=1 or saves[0].parent.name!="SaveGamesQA" or not saves[0].stat().st_size:
+        raise RuntimeError("missing isolated host save")
+    for role,frame in (("Host","HostBench.png"),("Guest","GuestBoard.png")):
+        if v.png_resolution(run/role/"Saved"/frame)!=(1280,720):
+            raise RuntimeError((role,"missing frame",frame))
+    if args.impaired:
+        if len(delays)!=1 or min(delays[0].lost)<=0:
+            raise RuntimeError("missing bidirectional packet loss")
+        print("PASS loopback 30-50 ms per leg, dropped guest/host",*delays[0].lost)
+    print("PASS two local players, guest tray and first memory chip, host recovery, painted view, isolated save readback")
+
 try:
     start("Host")
     wait("Host","VISIT_PRIVATE_OPEN")
+    if args.bench:
+        check_bench()
+        raise SystemExit(0)
     expect_silence(secrets.token_hex(32))
     start("Decline")
     wait("Host","VISIT_INVITE_DECLINED")

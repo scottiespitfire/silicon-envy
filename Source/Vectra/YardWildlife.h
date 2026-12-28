@@ -108,7 +108,7 @@ namespace Vectra::Yard
             for(auto* Layer:{&Coat,&Light,&Dark,&Mark}) Layer->Finish(Velocity,Continuous);
         }
 
-        void Robin(double T,bool Reduced,int Route,float Snow)
+        void Robin(double T,bool Reduced,int Route,float Snow,float Damp)
         {
             // The lower fork is at the end of a branch on the courtyard tree.
             // Two short hops along the rail separate the two flights.
@@ -151,26 +151,35 @@ namespace Vectra::Yard
             const double Pitch=Open*Direction*Tangent.Z*.039;
             const double Phase=T*42.;
             const double Stroke=FMath::Sin(Phase)*(Reduced ? .38 : 1.);
-            const double Beat=Open*Stroke*55.;
+            // After a shower the perched robin ruffles, shakes out its
+            // feathers, then smooths the wing again. Keep both feet planted
+            // throughout the interval between the two rail hops.
+            const double DryOff=Reduced ? 0. : Damp*(FMath::SmoothStep(10.31,10.72,T)
+                -FMath::SmoothStep(11.19,11.86,T));
+            const double Shake=DryOff*FMath::Sin((T-10.31)*29.);
+            const double Beat=Open*Stroke*55.+DryOff*11.+Shake*8.;
             const double Bank=-Direction*Flight*11.;
             const FTransform Body(FRotator(Pitch,Yaw,Bank),Foot+FVector(0.,0.,.36*Open*Stroke-Bend));
             Coat.Piece(Body,{-.76,0,6.26},{14.48,7.18,7.64},{16.,0.,0.});
             Light.Piece(Body,{.46,0,4.19},{9.84,6.86,4.69},{8.,0.,0.});
-            Mark.Piece(Body,{2.89,0,6.87},{8.63,6.94,6.41},{53.,0.,0.});
+            const double Breath=(1.-Open)*(1.-FMath::SmoothStep(21.8,23.4,T))*
+                (Reduced ? 0. : .105*FMath::Sin(T*5.37));
+            Mark.Piece(Body,{2.89+Breath,0,6.87},{8.63,6.94+.37*DryOff+Breath,6.41+Breath},{53.,0.,0.});
             // Ease the head to its resting pose before the loop wraps. The
             // two flights meet the very same fork instead of vanishing there.
             const double Alert=(1.-Open)*(1.-FMath::SmoothStep(21.8,23.4,T))*(Reduced ? .43 : 1.);
             const double Nod=Alert*FMath::Pow(FMath::Max(0.,FMath::Sin(T*2.82)),14.);
             const double Scan=Alert*(17.*FMath::Sin(2.9*T)+7.*FMath::Sin(1.72*T));
-            const FTransform Head=FTransform(FRotator(-33.*Nod-.65*Pitch,Scan,-.8*Bank),{3.96,0,9.57-1.07*Nod})*Body;
+            const FTransform Head=FTransform(FRotator(-33.*Nod-.65*Pitch-9.*DryOff,Scan-9.*Shake,-.8*Bank+6.*Shake),
+                {3.96,0,9.57-1.07*Nod-.39*DryOff})*Body;
             // Fold slightly on recovery and let the outer feathers trail the wrist.
             const double Recovery=FMath::Cos(Phase);
-            const double Extension=Open*(1.-.22*FMath::Max(0.,-Recovery));
+            const double Extension=Open*(1.-.22*FMath::Max(0.,-Recovery))+.13*DryOff+.047*Shake;
             const double Lag=Open*8.*Recovery;
             // Spread the tail to brake on approach, then fold it as weight
             // settles on the feet. The roots stay under the rump.
             const double Brake=FMath::SmoothStep(.48,.9,Direction>0. ? U : 1.-U);
-            const double Fan=Open*(.36+.64*Brake)+.29*Bend+.21*Spring;
+            const double Fan=Open*(.36+.64*Brake)+.29*Bend+.21*Spring+.18*DryOff;
             const double Flick=Alert*(.7*FMath::Sin(3.8*T)+3.6*Nod);
             const double EyeOpen=.11+.89*FMath::SmoothStep(.012,.093,
                 FMath::Min(FMath::Abs(T-8.32),FMath::Abs(T-16.38)));
@@ -334,11 +343,17 @@ namespace Vectra::Yard
             Dark.Piece(Head,{6.24,0,-.76},{1.29,1.61,1.07});
             for(double S:{-1.,1.})
             {
-                Coat.Piece(Head,{-1.73,2.47*S,4.11},{2.41,2.86,5.68},{17.,0.,S*9.});
-                Mark.Piece(Head,{-.78,2.59*S,4.52},{1.14,1.97,3.59},{17.,0.,S*9.});
-                Coat.Piece(Head,{-2.61,2.92*S,6.54},{1.19,1.28,3.61},{24.,0.,S*9.});
-                Mark.Taper(Head,{-2.12,2.6*S,5.62},{-3.9,3.52*S,8.83},.77,.57);
-                Coat.Taper(Head,{-1.71,2.82*S,5.39},{-2.45,3.93*S,8.09},.63,.51);
+                // One ear turns towards the yard while chewing pauses.
+                // Rotate its lining and both tufts about the same cartilage.
+                const double Listen=Reduced ? 0. : Inspect*FMath::Square(FMath::Max(0.,FMath::Sin(T*3.6+S*1.2)));
+                const FVector Hinge(-1.42,S*2.36,2.22);
+                const FQuat Swivel=FRotator(8.*Listen,17.*S*Listen,6.*S*Listen).Quaternion();
+                const FTransform Ear=FTransform(Swivel,Hinge-Swivel.RotateVector(Hinge))*Head;
+                Coat.Piece(Ear,{-1.73,2.47*S,4.11},{2.41,2.86,5.68},{17.,0.,S*9.});
+                Mark.Piece(Ear,{-.78,2.59*S,4.52},{1.14,1.97,3.59},{17.,0.,S*9.});
+                Coat.Piece(Ear,{-2.61,2.92*S,6.54},{1.19,1.28,3.61},{24.,0.,S*9.});
+                Mark.Taper(Ear,{-2.12,2.6*S,5.62},{-3.9,3.52*S,8.83},.77,.57);
+                Coat.Taper(Ear,{-1.71,2.82*S,5.39},{-2.45,3.93*S,8.09},.63,.51);
                 Light.Taper(Head,{3.61,S*2.31,-1.36},{-.64,S*3.78,-2.17},1.27,1.16);
                 Mark.Taper(Head,{3.06,S*3.07,.17},{-.65,S*4.23,-.86},.86,.78);
                 for(double H:{-1.,1.})
@@ -427,7 +442,7 @@ namespace Vectra::Yard
             // cached poses during the long pauses without uploading joints.
             if(!ShowBird || !Continuous || !Bird.Coat.bShowing || !BirdAtRest)
             {
-                if(ShowBird) Bird.Robin(T,Reduced,int(FMath::Fmod(Time.Seconds,102.)/34.),Snow);
+                if(ShowBird) Bird.Robin(T,Reduced,int(FMath::Fmod(Time.Seconds,102.)/34.),Snow,Time.Damp);
                 Bird.Finish(true,Continuous);
             }
             if(!ShowRed || !Continuous || !Red.Coat.bShowing || !RedAtRest)

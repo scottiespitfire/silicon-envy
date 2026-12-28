@@ -34,6 +34,7 @@ struct FLocalBroadcast
     int32 Clip=0;
     float Level=0.f, Pan=0.f, Cutoff=16000.f;
     double Seconds=0.;
+    bool Dialogue54=false;
 };
 
 struct FListenerEvents47
@@ -43,6 +44,7 @@ struct FListenerEvents47
     int32 Call=0;
     double CallAge=0.;
     float CallLevel=0.f;
+    bool Dialogue54=false;
 };
 
 namespace Vectra

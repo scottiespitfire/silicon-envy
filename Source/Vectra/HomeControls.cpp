@@ -9,6 +9,9 @@
 #include "WorldClock.h"
 #include "LocalNews.h"
 #include "StudioRecordings.h"
+#include "NewsVoices54.h"
+#include "LateShift47.h"
+#include "LivingWorld48.h"
 #include "CherryQuizState.h"
 #include "CompanySimulation.h"
 #include "Kitchen.h"
@@ -170,21 +173,52 @@ namespace Vectra
             TArray<UPointLightComponent*> Lights;
             TArray<float> Full;
             FDye* Lens=nullptr;
+            // Share the side light across the four inspection heads. Preserve
+            // the separate overhead fill for the die reflection and keep the
+            // shadow key, sun and transient electrical flash independent.
+            TArray<TWeakObjectPtr<UPointLightComponent>> Heads;
+            void IlluminateBench(bool On) const
+            {
+                struct FEmitter { FVector Offset; float Radius,Power; FLinearColor Tint; };
+                // Local cm, fitted to the four heads and side light over the mat,
+                // raised board and vertical edges. Off retains the original
+                // four inspection heads with no contribution from mains.
+                static const FEmitter Lit[]={
+                    {FVector::ZeroVector,109,3.21f,{1,.916f,.843f}},
+                    {{8.5,8.5,5.75},133.5f,3.93f,{.585f,.739f,1}},
+                    {FVector::ZeroVector,119,1.787f,{.808f,.914f,1}},
+                    {FVector::ZeroVector,107,5.08f,{1,.95f,.864f}}
+                };
+                static const FEmitter Unlit[]={
+                    {FVector::ZeroVector,110,3.2f,{1,.92f,.84f}}, {FVector::ZeroVector,110,2.7f,{.48f,.66f,1}},
+                    {FVector::ZeroVector,110,1.85f,{.8f,.91f,1}}, {FVector::ZeroVector,110,4.6f,{1,.96f,.9f}}
+                };
+                for(int32 I=0;I<Heads.Num();++I)
+                    if(auto* Lamp=Heads[I].Get())
+                    {
+                        const auto& E=On ? Lit[I] : Unlit[I];
+                        Lamp->SetRelativeLocation(E.Offset);
+                        Lamp->SetAttenuationRadius(E.Radius);
+                        Lamp->SetLightColor(E.Tint);
+                        Lamp->SetIntensity(E.Power);
+                    }
+            }
             void Capture()
             {
                 Full.Reset(Lights.Num());
                 for(auto* L:Lights) Full.Add(L ? L->Intensity : 0.f);
             }
-            void Set(bool On,float Floor=0.f) const
+            void Set(bool On) const
             {
+                const bool Shared=Heads.Num()==4;
+                if(Shared) IlluminateBench(On);
                 for(int32 I=0;I<Lights.Num();++I)
                 {
                     auto* L=Lights[I];
                     if(!L) continue;
                     const float Base=Full.IsValidIndex(I) ? Full[I] : L->Intensity;
-                    if(On) { L->SetIntensity(Base); L->SetVisibility(true); }
-                    else if(Floor>0.f && Base>0.f) { L->SetIntensity(Base*Floor); L->SetVisibility(true); }
-                    else { L->SetIntensity(Base); L->SetVisibility(false); }
+                    L->SetIntensity(Base);
+                    L->SetVisibility(On && (!Shared || L->ComponentHasTag(TEXT("WorkshopTaskFill"))));
                 }
                 if(Lens) Lens->SetScalarParameterValue(TEXT("Emission"),On ? .96f : 0.f);
             }
@@ -199,8 +233,58 @@ namespace Vectra
         using FDye=Interior::FDye;
         Interior::FCircuit Circuits[5];
         bool Outage48=false;
+        UPointLightComponent* Skylight51[2]{};
+        double LastSky51=-100.;
+        bool bBedroomWash53=true;
+
+        void SetBedroomWash53(bool On)
+        {
+            if(bBedroomWash53==On) return;
+            bBedroomWash53=On;
+            if(auto* Fill=Skylight51[1])
+            {
+                Fill->SetAttenuationRadius(On ? 412.f : 400.f);
+                Fill->SetSourceRadius(On ? 22.f : 58.f);
+            }
+            // Switches and power loss take effect even while the clock is paused.
+            LastSky51=-100.;
+            ReflectedSky(Now);
+        }
+
+        // Reuse the two existing room washes, never the task or product
+        // channels. The sun arc matches the yard including seasonal tilt.
+        void ReflectedSky(const FInWorldTime& Time)
+        {
+            if(FMath::Abs(Time.Seconds-LastSky51)<.25) return;
+            LastSky51=Time.Seconds;
+            const double Altitude=45.*FMath::Cos((Time.Hour-12.5)*UE_DOUBLE_PI/12.)
+                +10.*FMath::Sin(Time.Season*UE_DOUBLE_PI*.5);
+            const float Day=float(FMath::SmoothStep(-5.,15.,Altitude));
+            const float LowSun=Day*(1.f-float(FMath::SmoothStep(7.,30.,Altitude)));
+            const float Cloud=FMath::Clamp(float(Time.Overcast),0.f,1.f);
+            const float BlueHour=float(FMath::SmoothStep(-12.,-2.,Altitude))*(1.f-Day);
+            const FLinearColor Overhead=FMath::Lerp(FLinearColor(.53f,.69f,1.f),
+                FLinearColor(.70f,.84f,1.f),Day);
+            const FLinearColor Storm=FMath::Lerp(Overhead,FLinearColor(.47f,.65f,.84f),Cloud*Day);
+            for(int32 I=0; I<2; ++I)
+            {
+                auto* Fill=Skylight51[I];
+                if(!Fill) continue;
+                // Warm floor reflection at the patio, cooler shaded garden.
+                const float Warm=LowSun*(1.f-Cloud)*(I ? .39f : .85f);
+                const FLinearColor SkyColor=FMath::Lerp(Storm,FLinearColor(1.f,.54f,.27f),Warm);
+                const float Strength=.25f+.10f*BlueHour+Day*(.46f-.20f*Cloud);
+                const float SkyPower=Strength*(I ? .92f : 1.f);
+                const float LampPower=(I==1 && bBedroomWash53) ? 1.96f : 0.f;
+                const float Power=SkyPower+LampPower;
+                const FLinearColor Mixed=(SkyColor*SkyPower + FLinearColor(1.f,.91f,.79f)*LampPower)/Power;
+                Fill->SetLightColor(Mixed);
+                Fill->SetIntensity(Power);
+            }
+        }
         bool BenchPresent=true;
-        FDye *Shade=nullptr,*Walls=nullptr,*Spare=nullptr,*Pile=nullptr,*Binding=nullptr;
+        TArray<FDye*> LivingShades;
+        FDye *Walls=nullptr,*Spare=nullptr,*Pile=nullptr,*Binding=nullptr;
         FBatch* RugLayers[3]{};
         TOptional<FVector> RugPose;
         FDye* Boards[3]{};
@@ -442,17 +526,71 @@ namespace Vectra
         FString ReportLines[3][2];
         FString MilestoneLine1,MilestoneLine2;
         int32 ReportJob=INDEX_NONE, ReportPairs=0;
+        Newsroom54::FHistory Desk54;
+        FString First54, Review54, Studio54, Lot54;
+        int32 Penalty54=0;
+        LocalNews::FBulletin Segment54(const FInWorldTime& Time) const
+        {
+            auto Item=NewsItem(Time,NewsFacts47);
+            const double Start=Time.Seconds-FMath::Fmod(Time.Seconds,LocalNews::StorySeconds);
+            const int Spot=Newsroom54::Story(Start,LocalNews::StorySeconds*LocalNews::StoriesPerEdition,
+                Item.Slot%LocalNews::StoriesPerEdition,Item.Voice,FLiving48::Shortage(WorldTime(Start).Day)==1,Desk54);
+            if(!Newsroom54::Installed(Spot)) return Item;
+            // The fourth beat is the real signed card / production receipt.
+            // No user-chosen name or financial detail is sent to an actor.
+            static constexpr LocalNews::FBulletin Segments[]={
+                {TEXT("FIRST SALE"), {TEXT("A local card maker"),TEXT("just passed its first customer test."),TEXT("Here's the board."),TEXT("First sale")},2,Newsroom54::First},
+                {TEXT("BENCH PICK"), {TEXT("Our bench pick"),TEXT("comes from Cherry Hill."),TEXT("A five-star card, built by hand."),TEXT("Five stars")},2,Newsroom54::Review},
+                {TEXT("LOCAL TECH"), {TEXT("From one desk"),TEXT("to a production run."),TEXT("This garage is shipping graphics cards."),TEXT("Garage production")},2,Newsroom54::Garage},
+                {TEXT("PRODUCT WATCH"), {TEXT("Kestrel is recalling"),TEXT("its demo boards."),TEXT("Inspectors found a cooling fault."),TEXT("Kestrel demo boards only")},2,Newsroom54::Recall},
+                {TEXT("LOCAL MARKET"), {TEXT("Memory is tight this week."),TEXT("Check parts prices"),TEXT("before you promise a quote."),TEXT("Local listings   /   Memory bank B")},2,Newsroom54::Memory},
+                {TEXT("SAM RIVERA"), {TEXT("A video editor turned card builder."),TEXT("Sam, what made you switch sides?"),TEXT("I bought a card for my edits."),TEXT("Now I'm the one testing them before they ship.")},2,Newsroom54::Interview},
+                {TEXT("NIGHT DRIVE"), {TEXT("You can still hear"),TEXT("that little clock."),TEXT("Here's the card that got us there."),TEXT("Night Drive")},2,Newsroom54::Jules},
+                {TEXT("SPONSOR"), {TEXT("Stay with your build."),TEXT("Cherry Hill Slice brings dinner"),TEXT("to your door."),TEXT("Cherry Hill Slice   /   Delivery")},2,Newsroom54::Pizza},
+                {TEXT("SPONSOR"), {TEXT("One bad fan?"),TEXT("Check the local repair board."),TEXT("Good parts deserve another lap."),TEXT("Local listings   /   Repairs")},2,Newsroom54::Parts}
+            };
+            static_assert(UE_ARRAY_COUNT(Segments)==Newsroom54::End-Newsroom54::First);
+            const int Slot=Item.Slot;
+            Item=Segments[Spot-Newsroom54::First];
+            Item.Slot=Slot;
+            return Item;
+        }
+        static int Beat54(double Seconds,int Voice)
+        {
+            return Newsroom54::IsCast(Voice) ?
+                Newsroom54::Beat(FMath::Fmod(Seconds,LocalNews::StorySeconds),Voice) :
+                LocalNews::CaptionBeat47(Seconds,Voice);
+        }
         FString CaptionAt(const FInWorldTime& Time) const
         {
             const int32 Story=LocalNews::Airing(Time.Seconds,ReportTime);
-            if(Story==INDEX_NONE) return LocalNews::Caption(Time,NewsItem(Time,NewsFacts47));
+            if(Story==INDEX_NONE)
+            {
+                const auto Item=Segment54(Time);
+                if(!Newsroom54::IsCast(Item.Voice)) return LocalNews::Caption(Time,Item);
+                const int Beat=Beat54(Time.Seconds,Item.Voice);
+                if(Beat==3)
+                {
+                    if(Item.Voice==Newsroom54::First) return First54;
+                    if(Item.Voice==Newsroom54::Review) return Review54;
+                    if(Item.Voice==Newsroom54::Jules) return Studio54;
+                    if(Item.Voice==Newsroom54::Garage) return Lot54;
+                }
+                return FString(Item.Lines[Beat]);
+            }
             return ReportLines[Story][FMath::Fmod(Time.Seconds,LocalNews::StorySeconds)>=LocalNews::StorySeconds*.5 ? 1 : 0];
         }
         void UpdateShop(const FCompanySimulation& Sim,bool InCompany)
         {
             const int32 Job=InCompany && Sim.FirstApproved() ? Sim.JobIndex()-(Sim.AtDestination() ? 0 : 1) : INDEX_NONE;
             const int32 Pairs=Job<0 ? 0 : Sim.Pairs().Completed();
-            if(Job==ReportJob && Pairs==ReportPairs) return;
+            const auto& Line54=Sim.Line45();
+            const double Paid54=Job>=0 ? Line54.PaidAt : -1.;
+            const int32 Penalty=Job>=0 ? Sim.ServicePenalty41(Job) : 0;
+            if(Job==ReportJob && Pairs==ReportPairs && Desk54.LotPaid==Paid54 && Penalty==Penalty54) return;
+            Desk54={};
+            Penalty54=Penalty;
+            First54.Reset(); Review54.Reset(); Studio54.Reset(); Lot54.Reset();
             ReportJob=Job;
             ReportPairs=Pairs;
             ReportTime=-1.;
@@ -463,6 +601,32 @@ namespace Vectra
             NewsFacts47.Jules=Sim.JulesApprovedAt47();
             if(Job>0) NewsFacts47.Shop=Card.ApprovedAt;
             if(Card.ApprovedAt<0.) return;
+            const auto Label54=[](const auto& Signed){
+                const FString Name(Signed.Seller[0] ? ANSI_TO_TCHAR(Signed.Seller) : TEXT("Local workshop"));
+                return FString::Printf(TEXT("%s  /  %s  /  %d GB"),*Name,ANSI_TO_TCHAR(Signed.Model),Signed.GB);
+            };
+            const auto FirstCard=Sim.ApprovalFor47(0);
+            Desk54.FirstApproval=FirstCard.ApprovedAt;
+            First54=Label54(FirstCard);
+            if(Sim.RatingFor(Job)==5)
+            {
+                Desk54.ReviewApproval=Card.ApprovedAt;
+                Review54=FString::Printf(TEXT("%s  /  %d pts  /  5 stars"),ANSI_TO_TCHAR(Card.Model),Card.Score);
+            }
+            if(NewsFacts47.Jules>=0.)
+            {
+                Desk54.TributeEnd=LateShift47::FirstAir(NewsFacts47.Jules,StartMinute,SecondsPerMinute)+9.35;
+                Studio54=Label54(Sim.ApprovalFor47(Sim.JulesJob47()));
+            }
+            if(Paid54>=0.)
+            {
+                Desk54.LotPaid=Paid54;
+                Desk54.Hired=Sim.Team44().Hired!=0;
+                for(int I=0;I<Sim.ApprovedCount();++I)
+                    if(Sim.Foundry().Cards[I].Buyer==2) Desk54.Customer=true;
+                for(const auto Qty:Line54.Assisted) if(Qty) Desk54.Tested=true;
+                Lot54=FString::Printf(TEXT("Garage deliveries  /  %d cards"),Line54.Units());
+            }
             ReportTime=Pairs ? Sim.Pairs().LastPaidAt : Card.ApprovedAt;
             auto SetLine=[](UTextRenderComponent* Line,const FString& Words)
             {
@@ -607,7 +771,7 @@ namespace Vectra
                 if(B->ComponentHasTag(TEXT("HomeRugBase"))) RugLayers[0]=B;
                 if(B->ComponentHasTag(TEXT("HomeRug"))) { RugLayers[1]=B; Pile=Dye(B); }
                 if(B->ComponentHasTag(TEXT("HomeBinding"))) { RugLayers[2]=B; Binding=Dye(B); }
-                if(B->ComponentHasTag(TEXT("LivingShade"))) Shade=Dye(B);
+                if(B->ComponentHasTag(TEXT("LivingShade"))) LivingShades.AddUnique(Dye(B));
                 constexpr const TCHAR* LensTags[]={TEXT("LivingLens"),TEXT("BedroomLens"),
                     TEXT("ReadingShade"),TEXT("BedShade"),TEXT("WorkLens")};
                 for(int32 I=0;I<5;++I)
@@ -646,11 +810,19 @@ namespace Vectra
             Office->GetComponents(Lights);
             for(auto* L:Lights)
             {
+                if(L->ComponentHasTag(TEXT("LoungeSkylight51"))) Skylight51[0]=L;
+                if(L->ComponentHasTag(TEXT("BedroomSkylight51"))) Skylight51[1]=L;
+                // Reflected desk and cabinet light must die with the practicals.
+                if(L->ComponentHasTag(TEXT("ApartmentBounceLight")))
+                {
+                    Circuits[0].Lights.Add(L);
+                    continue;
+                }
                 // Leave daylight, the PC, packing and inspection fills alone.
                 const FVector P=L->GetRelativeLocation();
                 if(P.Equals({-196,-18,203}) || P.Equals({-146,-162,161}) ||
                    P.Equals({-47,180,130}) || P.Equals({58,-74,151})) Circuits[0].Lights.Add(L);
-                if(P.Equals({-211,472,194}) || P.Equals({-81,424,152})) Circuits[1].Lights.Add(L);
+                if(P.Equals({-81,424,152})) Circuits[1].Lights.Add(L);
                 if(P.Equals({-394,91,89}) || P.Equals({-366,0,178})) Circuits[2].Lights.Add(L);
                 if(P.Equals({4,515,116}) || P.Equals({30,462,155})) Circuits[4].Lights.Add(L);
             }
@@ -935,9 +1107,9 @@ namespace Vectra
 
         void Bulletin()
         {
-            const auto Item=NewsItem(Now,NewsFacts47);
+            const auto Item=Segment54(Now);
             LastVoice47=Item.Voice;
-            LastBeat47=LocalNews::CaptionBeat47(Now.Seconds,LastVoice47);
+            LastBeat47=Beat54(Now.Seconds,LastVoice47);
             const int32 Segment=Item.Slot;
             const int32 Story=Channel==2 ? 3 : Item.Shot;
             // If the player is elsewhere, the next look picks up the
@@ -1052,16 +1224,16 @@ namespace Vectra
         {
             using namespace Interior;
             SetTVSupport((Bits&FHomeControls::WallTV)==0);
-            const float DayBounce=(Now.Hour>=7. && Now.Hour<19. && Now.Overcast<.75f) ? .34f : .0f;
             for(int32 I=0;I<5;++I)
             {
                 const bool LampOK=(I!=2 && I!=3) || (MoveInMask & 16)!=0;
                 const bool On=LampOK && (I!=4 || BenchPresent) && (Bits&(1<<I))==0;
-                const float Floor=(I<=1) ? DayBounce : 0.f;
-                Circuits[I].Set(On,Floor);
+                Circuits[I].Set(On && !Outage48);
+                if(I==1) SetBedroomWash53(On && !Outage48);
                 if(I<2) Rocker[I]->SetRelativeLocationAndRotation(Switches[I],FRotator(0,0,On ? 8. : -8.));
             }
-            if(Shade) Shade->SetScalarParameterValue(TEXT("Emission"),(Bits&1) ? 0.f : .30f);
+            for(auto* Shade:LivingShades)
+                if(Shade) Shade->SetScalarParameterValue(TEXT("Emission"),(Outage48 || (Bits&1)) ? 0.f : .30f);
             const int Paint=(Bits>>PaintShift)&3, Pattern=(Bits>>PaperShift)&3, Rug=(Bits>>RugShift)&3;
             const auto Tint=[](FDye* M,FLinearColor C){ if(M) M->SetVectorParameterValue(TEXT("Color"),C); };
             Tint(Walls,Living[Paint]);
@@ -1352,12 +1524,20 @@ namespace Vectra
 
     FString FHomeControls::NewsGuide(double Seconds) const
     {
-        return Scene ? LocalNews::Guide(Seconds,Scene->ReportTime) : FString();
+        if(!Scene) return {};
+        const FString Sales=LocalNews::Guide(Seconds,Scene->ReportTime);
+        const double Air=Newsroom54::NextInterview(Scene->Desk54,Seconds,LocalNews::StorySeconds);
+        if(Air<0. || !Newsroom54::Installed(Newsroom54::Interview)) return Sales;
+        if(Seconds>=Air) return TEXT("Sam on Cecil News   /   Now");
+        if(!Sales.IsEmpty()) return Sales;
+        const auto Next=WorldTime(Air);
+        return FString(Next.Day>WorldTime(Seconds).Day ? TEXT("Sam tomorrow   /   ") :
+            TEXT("Sam on Cecil News   /   "))+Next.ClockText();
     }
     int32 FHomeControls::NewsVoice(const FInWorldTime& Time) const
     {
         const int32 Story=Scene ? LocalNews::Airing(Time.Seconds,Scene->ReportTime) : INDEX_NONE;
-        if(Story==INDEX_NONE) return NewsItem(Time,Scene ? Scene->NewsFacts47 : LocalNews::FNewsFacts47{}).Voice;
+        if(Story==INDEX_NONE) return Scene ? Scene->Segment54(Time).Voice : NewsItem(Time).Voice;
         // The screen carries the player's own company, score and buyer. No
         // saved name or other player data ever leaves the game for narration.
         if(Story==2 && !Scene->MilestoneLine1.IsEmpty())
@@ -1411,6 +1591,7 @@ namespace Vectra
         Scene->ReportPairs=0;
         Scene->ReportTime=-1.;
         Scene->NewsFacts47={};
+        Scene->Desk54={};
         Scene->LastMinute=INDEX_NONE;
     }
     void FHomeControls::UpdateSupplies(const FCompanySimulation& Sim,bool InCompany)
@@ -1611,6 +1792,8 @@ namespace Vectra
             Scene->ReportJob=INDEX_NONE;
             Scene->ReportPairs=0;
             Scene->ReportTime=-1.;
+            Scene->NewsFacts47={};
+            Scene->Desk54={};
             Scene->Quiz=CherryQuiz::FGame{};
             Scene->QuizBest=0;
         }
@@ -2704,6 +2887,34 @@ namespace Vectra
         Facing.Pitch=FMath::RadiansToDegrees(FMath::Atan2(Sight.Z,Horizontal));
     }
 
+    void FHomeControls::BindInspectionLights(const TArray<TObjectPtr<AActor>>& Stands)
+    {
+        if(!Scene || Stands.Num()!=4) return;
+        auto& Circuit=Scene->Circuits[4];
+        if(Circuit.Lights.Num()!=2 || !Circuit.Heads.IsEmpty()) return;
+        for(auto& Stand:Stands)
+        {
+            auto* Lamp=Stand ? Stand->FindComponentByClass<UPointLightComponent>() : nullptr;
+            if(!Lamp || Lamp==Stand->GetRootComponent()) { Circuit.Heads.Reset(); return; }
+            Circuit.Heads.Add(Lamp);
+        }
+        Circuit.Set(!Scene->Outage48 && Scene->BenchPresent && (Choices&(1u<<4))==0);
+        UE_LOG(LogTemp,Display,TEXT("BENCH54 inspection=4 shared=1 specular=1"));
+    }
+
+    void FHomeControls::SetBounce51(float Multiplier)
+    {
+        if(!Scene) return;
+        auto& Circuit=Scene->Circuits[0];
+        for(int32 I=0;I<Circuit.Lights.Num();++I)
+        {
+            auto* Lamp=Circuit.Lights[I];
+            if(!Lamp || !Lamp->ComponentHasTag(TEXT("ApartmentBounceLight"))) continue;
+            Circuit.Full[I]=(Lamp->GetRelativeLocation().Y>0. ? .62f : .55f)*Multiplier;
+            Lamp->SetIntensity(Circuit.Full[I]);
+        }
+    }
+
     void FHomeControls::Power48(bool Lost)
     {
         if(!Scene || (!Lost && !Scene->Outage48)) return;
@@ -2711,6 +2922,9 @@ namespace Vectra
         if(Lost)
         {
             for(auto& Circuit:Scene->Circuits) Circuit.Set(false);
+            Scene->SetBedroomWash53(false);
+            for(auto* Shade:Scene->LivingShades)
+                if(Shade) Shade->SetScalarParameterValue(TEXT("Emission"),0.f);
         }
         else Scene->Apply(Choices);
     }
@@ -2721,9 +2935,10 @@ namespace Vectra
         if(Scene->BenchPresent!=bHasBench)
         {
             Scene->BenchPresent=bHasBench;
-            Scene->Circuits[4].Set(bHasBench && (Choices&(1u<<4))==0);
+            Scene->Circuits[4].Set(!Scene->Outage48 && bHasBench && (Choices&(1u<<4))==0);
         }
         Scene->Now=Time;
+        Scene->ReflectedSky(Time);
         Scene->StillTV=ReducedMotion;
         Scene->Panel.Update(ReducedMotion,Time);
         if(Scene->Channel==3) Scene->AnimateFeature();
@@ -2737,8 +2952,8 @@ namespace Vectra
                 Scene->LastWeatherDay!=Time.Day || Scene->LastWeatherHour!=FMath::FloorToInt(Time.Hour))) Scene->Bulletin();
         }
         const int32 Minutes=FMath::FloorToInt(Time.Hour*60.+1.e-8);
-        if(Scene->Channel==1 && Scene->LastVoice47>=83 && Scene->LastVoice47<=90 &&
-           Minutes==Scene->LastMinute && Scene->LastBeat47!=LocalNews::CaptionBeat47(Time.Seconds,Scene->LastVoice47))
+        if(Scene->Channel==1 && Scene->LastVoice47>=83 &&
+           Minutes==Scene->LastMinute && Scene->LastBeat47!=Scene->Beat54(Time.Seconds,Scene->LastVoice47))
             Scene->Bulletin();
         if(Minutes!=Scene->LastMinute)
         {

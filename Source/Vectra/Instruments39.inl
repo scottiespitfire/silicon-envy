@@ -145,7 +145,7 @@ if(Action39(1188,771,290,52,Panel39.Running ? TEXT("Space   Stop") :
     CanProbe39 ? TEXT("Space   Start check") : TEXT("Check rig first"),EKeys::SpaceBar,true,CanProbe39))
 {
     Panel39.Running=!Panel39.Running;
-    if(Panel39.Running) {Scan39={}; Panel39.Start=Now39;}
+    if(Panel39.Running) {Scan39={}; Panel39.Comparison52={}; Panel39.Start=Now39;}
     Cue(Vectra::UiInstrument);
 }
 if(Panel39.Running)
@@ -156,12 +156,26 @@ if(Panel39.Running)
     if(Scan39.Stopped || Scan39.Ticks>=Limit39)
     {
         Panel39.Running=false;
-        Cue(Scan39.Stopped || Scan39.Errors || Scan39.Artifacts ? Vectra::UiMiss : Vectra::UiReady);
+        Cue(Scan39.Stopped || Scan39.Errors || Scan39.Artifacts || Scan39.Throttled ||
+            ActiveDef.EffectiveColdMask() ? Vectra::UiMiss : Vectra::UiReady);
     }
 }
 const bool Sampled39=Scan39.Ticks>0;
-const bool Done39=Scan39.Ticks==Limit39;
-const bool Issue39=Scan39.Stopped || Scan39.Errors || Scan39.Artifacts || Scan39.Throttled;
+const bool Done39=Scan39.Finished52(Page39);
+const bool Issue39=Scan39.Stopped || Scan39.Errors || Scan39.Artifacts || Scan39.Throttled ||
+    (Sampled39 && ActiveDef.EffectiveColdMask());
+// Only replay completed checks and protection trips. A paused or manually
+// stopped scan does not establish a baseline for a full load.
+const bool CompareReady52=!CompanyVisit && CanProbe39 && !ActiveTuning.IsStock() &&
+    !Panel39.Running && (Done39 || Scan39.Stopped);
+auto& Stock52=Panel39.Comparison52;
+if(CompareReady52 && Action39(959,771,209,52,Stock52.Ticks ? TEXT("C   Hide stock") :
+    TEXT("C   Compare stock"),EKeys::C))
+{
+    Stock52=Stock52.Ticks ? Vectra::FStockProbe52{} :
+        Vectra::FStockProbe52::Compare(Page39,Spec,SQ,TuneCfg,ActiveDef);
+    Cue(Vectra::UiInstrument);
+}
 const auto Live39=Sampled39 ? Scan39.Last : Vectra::ReadBenchmarkTuned(Spec,0.f,ActiveTuning,SQ,TuneCfg,ActiveDef);
 const auto& Read39=Live39.Reading;
 const auto& M39=Live39.Metrics;

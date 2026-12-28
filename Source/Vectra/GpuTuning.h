@@ -68,6 +68,22 @@ namespace Vectra
 
         bool operator==(const FAssemblyDefects&) const = default;
 
+        // Older records only identified one open memory joint. The memory
+        // probe assigns that fault to M01. Explicit sites always take priority.
+        constexpr uint16_t EffectiveColdMask() const
+        {
+            return ColdMask ? ColdMask : uint16_t(bColdSolderJoint ? 2 : 0);
+        }
+
+        // One-based memory label. Bit zero belongs to the processor.
+        constexpr int FirstColdBank() const
+        {
+            const auto Mask=EffectiveColdMask();
+            for(int Bank=1; Bank<=8; ++Bank)
+                if(Mask & (1u<<Bank)) return Bank;
+            return 0;
+        }
+
         bool HasAnyDefect() const
         {
             return ColdMask || bColdSolderJoint || bBoardScorch || !bCoolerFilmRemoved ||
@@ -210,10 +226,11 @@ namespace Vectra
             -float(Tuning.UnderSteps)*(8.f+.55f*Tuning.UnderSteps);
         const float MaxStableMem = std::max(0.f,150.f + ((Build.Tech&512)?65.f:0.f) + float(FEdition::Delta(Build.Ram,-35,65)) + (SQ - 0.88f) * 1350.f + (PL - 1.0f) * 200.f);
         const float BaseNoise = 22.f + 32.f * std::log10(std::max(1.f, R.FanRPM / 550.f));
-        const bool ProcessorOpen = (Defects.ColdMask & 1u) != 0;
-        int MissingBanks = Defects.ColdMask == 0 && Defects.bColdSolderJoint ? 1 : 0;
+        const auto OpenSites = Defects.EffectiveColdMask();
+        const bool ProcessorOpen = (OpenSites & 1u) != 0;
+        int MissingBanks = 0;
         for (int Slot=1; Slot<=std::min(8,Board.ChipsRequired()); ++Slot)
-            if (Defects.ColdMask & (1u<<Slot)) ++MissingBanks;
+            if (OpenSites & (1u<<Slot)) ++MissingBanks;
         const int32_t EffectiveVram = std::max(0,Board.MemoryGB - MissingBanks * Board.PackageGB);
 
         Out.Metrics.SiliconQuality = SQ;

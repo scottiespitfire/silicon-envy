@@ -1,4 +1,7 @@
 #include "WorkshopAudio.h"
+#include "StudioMic53.h"
+#include "RainContact54.h"
+#include "EnvironmentalAudio.h"
 #include "WorkshopEquipment.h"
 #include "WorkshopShipping.h"
 #include "StudioRecordings.h"
@@ -457,6 +460,62 @@ namespace
         return Prepared.Clips[Index&3u];
     }
 
+    // Short water-on-ground masters already licensed for the planter.
+    // Keep the two variants resident so a wet stride never loads a bank.
+    const TArray<float>& GroundWater54(uint32 Step)
+    {
+        struct FWater
+        {
+            TArray<float> Takes[2];
+            FWater()
+            {
+                Vectra::CopyRecording(TEXT("GardenA"),Takes[0]);
+                Vectra::CopyRecording(TEXT("GardenB"),Takes[1]);
+            }
+        };
+        static const FWater Water;
+        return Water.Takes[(Step^(Step>>2u))&1u];
+    }
+
+    // The first contact and smoothing stroke fit the paper press. Keep the
+    // later tape pull and second impact for a full parcel seal only.
+    const TArray<int16>& LabelPressTake(uint32 Index)
+    {
+        struct FPresses
+        {
+            TArray<int16> Clips[2];
+            FPresses()
+            {
+                constexpr int32 Ms=WorkshopSampleRate/1000;
+                constexpr int32 Length=350*Ms;
+                const TWorkshopTakes<2> Seals(TEXT("SealHD"));
+                for(int32 I=0;I<2;++I)
+                {
+                    // The recorded attacks are at 48 and 14 ms respectively.
+                    int32 Start=(I ? 6 : 38)*Ms;
+                    const auto* Take=Seals[I];
+                    if(Take && Take->Num()>=Start+Length)
+                        Clips[I].Append(Take->GetData()+Start,Length);
+                    else
+                    {
+                        const auto& Bank=GetWorkshopBank();
+                        Start=Bank.First[SealTake]+18*Ms;
+                        if(Bank.PCM.IsEmpty() || Start+Length>Bank.First[SealTake+1]) continue;
+                        Clips[I].Append(Bank.PCM.GetData()+Start,Length);
+                    }
+                    for(int32 J=0;J<3*Ms;++J) Clips[I][J]=int16(Clips[I][J]*J/(3*Ms));
+                    for(int32 J=0;J<42*Ms;++J)
+                    {
+                        auto& Sample=Clips[I][Length-1-J];
+                        Sample=int16(Sample*J/(42*Ms));
+                    }
+                }
+            }
+        };
+        static const FPresses Presses;
+        return Presses.Clips[Index%2];
+    }
+
     void PlayWorkshopTake(UWorld* World, int32 Take, float Pan, float Room, float Gain, float Speed, float Delay=0.f)
     {
         const auto& Bank = GetWorkshopBank();
@@ -528,15 +587,18 @@ void Vectra::PrimeWorkshopAudio(UWorld* World)
     if (!CanPlayWorkshopAudio(World)) return;
     (void)GetWorkshopBank();
     (void)GetHardwareBank();
+    (void)LabelPressTake(0);
     (void)PlantPour();
     (void)YardFootfall40(0);
+    (void)GroundWater54(0);
+    PrimeHouse54();
     for (int32 I=0;I<4;++I) (void)LeafGust(I);
 }
 
-void Vectra::FContactAudio::Track(UAudioComponent* Voice,FTimerHandle Timer,float DryGain)
+void Vectra::FContactAudio::Track(UAudioComponent* Voice,FTimerHandle Timer,float DryGain,bool bMachine)
 {
     Voices.RemoveAllSwap([](const FVoice& V){ return !V.Audio.IsValid(); });
-    Voices.Add(FVoice{Voice,Timer,DryGain});
+    Voices.Add(FVoice{Voice,Timer,DryGain,bMachine});
 }
 
 void Vectra::FContactAudio::Pause(bool Paused,bool Muted)
@@ -547,7 +609,7 @@ void Vectra::FContactAudio::Pause(bool Paused,bool Muted)
             auto* World=Voice->GetWorld();
             if(!World) continue;
             auto& Timers=World->GetTimerManager();
-            const float Level=V.DryGain*FxGain(World);
+            const float Level=V.DryGain*(V.bMachine ? MachineGain54(World) : FxGain(World));
             if(Muted || (!Paused && Level<=0.f))
             {
                 Timers.ClearTimer(V.Cleanup);
@@ -758,41 +820,33 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
     FRandomStream Gesture(static_cast<int32>((Step ^ (Step >> 7)) * 2654435761u + RawFloor*179u));
     const float Pan = (Step & 1u ? 1.f : -1.f) * Gesture.FRandRange(.032f,.067f);
     const float Wet = (IsYard || IsPatio || Footing==EFooting::Concrete) ? FMath::Clamp(Rain01, 0.f, 1.f) : 0.f;
-    const float Gain = (IsYard || IsPatio || Footing==EFooting::Concrete ? .49f : .62f) * (1.f + .06f * Wet) * (bQuick ? 1.16f : 1.f) * Gesture.FRandRange(.89f,1.06f);
-    const float Pitch = (1.f + .04f * Wet) * (bQuick ? 1.07f : 1.f) * Gesture.FRandRange(.977f,1.025f);
+    const float Gain = (IsYard || IsPatio || Footing==EFooting::Concrete ? .49f : .62f) * (bQuick ? 1.16f : 1.f) * Gesture.FRandRange(.89f,1.06f);
+    const float Pitch = (bQuick ? 1.07f : 1.f) * Gesture.FRandRange(.977f,1.025f);
     const float Room = IsYard ? .025f : IsPatio ? .06f : Footing == EFooting::Wood ? .32f : Footing == EFooting::Carpet ? .10f : .07f;
     const float Material=Footing==EFooting::Concrete ? 1.09f : Footing==EFooting::Carpet ? .92f : 1.f;
-    // Same order as EFooting. The odd stride preserves shoe parity on all
-    // five surfaces. A missing master falls through to the original rotation.
+    auto Contact=[&](const int16* Samples,int32 Frames,float Level)
+    {
+        auto Stereo=WorkshopStereo(Samples,Frames,Pan,Room,Level,0.f);
+        if(Footing==EFooting::Wood || Footing==EFooting::Carpet)
+            Foley53::RollStep(Stereo.GetData(),Stereo.Num()/2,Footing==EFooting::Carpet,bQuick,Step);
+        if(Wet>.025f)
+        {
+            const auto& Water=GroundWater54(Step);
+            using EGround=Rain54::EGround;
+            const auto Ground=IsYard ? EGround::Grass : IsPatio ? EGround::Paver : EGround::Concrete;
+            Rain54::WetSole(Stereo.GetData(),Stereo.Num()/2,Water.GetData(),Water.Num(),
+                            Ground,Step,Wet,Pan,Gain,bQuick);
+        }
+        return Stereo;
+    };
+    // Same order as EFooting. A missing master falls through to the
+    // original rotation, with the same ground contact as the HD bank.
     static const TWorkshopTakes<8> Floors[]={
         TWorkshopTakes<8>(TEXT("WoodHD")),TWorkshopTakes<8>(TEXT("CarpetHD")),
         TWorkshopTakes<8>(TEXT("HardHD")),TWorkshopTakes<8>(TEXT("Paver")),TWorkshopTakes<8>(TEXT("Grass"))};
-    if(const auto* Take=Floors[RawFloor][Step*3u+2u*(Step/8)])
+    if(const auto* Take=Floors[RawFloor][Rain54::ContactIndex(Step,RawFloor)])
     {
-        auto Stereo=WorkshopStereo(Take->GetData(),Take->Num(),Pan,Room,Gain*Material,0.f);
-        // Water squeezed out from under the sole. Keep this short tail in
-        // the same voice as the dry contact. Indoor concrete passes zero.
-        if(Wet>.025f && !IsYard)
-        {
-            float Low=0.f,Last=0.f;
-            FRandomStream Splash48(int32(Step*31u+101u));
-            const int32 Start=Splash48.RandRange(540,1150);
-            const int32 Frames=FMath::Min(6250,Stereo.Num()/2-Start);
-            for(int32 I=0;I<Frames;++I)
-            {
-                const float U=float(I)/Frames;
-                const float N=Splash48.FRandRange(-1.f,1.f);
-                Low+=.59f*(N-Low);
-                const float Envelope=FMath::Min(1.f,U*23.f)*(1.f-U)*(1.f-U);
-                // Keep the splash behind the recorded shoe. The wet running
-                // stride already has a 1.23x gain before this layer.
-                const float X=(Low-Last)*Envelope*Wet*Gain*(bQuick ? 640.f : 430.f);
-                Last+=.18f*(Low-Last);
-                const int32 L=2*(Start+I);
-                Stereo[L]=int16(FMath::Clamp(Stereo[L]+X*(1.f-Pan),-32767.f,32767.f));
-                Stereo[L+1]=int16(FMath::Clamp(Stereo[L+1]+X*(1.f+Pan),-32767.f,32767.f));
-            }
-        }
+        auto Stereo=Contact(Take->GetData(),Take->Num(),Gain*Material);
         // A quiet sleeve moves on an occasional stride. Fold it into the
         // footstep so pitch, interruption and effects gain stay together.
         if(Step && Gesture.FRand()<(bQuick ? .48f : .29f))
@@ -822,13 +876,18 @@ void Vectra::PlayStep(UWorld* World, EFooting Footing, bool bQuick, int32 StepIn
         const auto& Samples=YardFootfall40(Step);
         if(!Samples.IsEmpty())
         {
-            const auto Stereo=WorkshopStereo(Samples.GetData(),Samples.Num(),Pan,.025f,Gain,0.f);
+            const auto Stereo=Contact(Samples.GetData(),Samples.Num(),Gain);
             PlayWorkshopSamples(World,Stereo,2,Pitch*.88f);
             return;
         }
     }
     const float Surface = IsYard ? .43f : IsPatio ? .50f : Material;
-    PlayWorkshopTake(World, int32(BankFloor)*TakesPerFloor+Variation, Pan, Room, Gain*Surface, Pitch*(IsYard ? .78f : IsPatio ? .86f : 1.f));
+    const auto& Bank=GetWorkshopBank();
+    if(Bank.PCM.IsEmpty()) return;
+    const int32 Take=int32(BankFloor)*TakesPerFloor+Variation;
+    const int32 First=Bank.First[Take];
+    const auto Stereo=Contact(Bank.PCM.GetData()+First,Bank.First[Take+1]-First,Gain*Surface);
+    PlayWorkshopSamples(World,Stereo,2,Pitch*(IsYard ? .78f : IsPatio ? .86f : 1.f));
 }
 
 void Vectra::PlayAssembly(UWorld* World, int32 Stage, bool bUndo, float SeatDelay,const FVector* WorldPoint)
@@ -1084,6 +1143,17 @@ UAudioComponent* Vectra::PlayPrint(UWorld* World,const FVector* WorldPoint,FTime
     }
     Feed.Append(Take+Start,Frames-Start);
     return PlayFeed(Feed);
+}
+
+UAudioComponent* Vectra::PlayLabelPress(UWorld* World,const FVector& WorldPoint,FContactAudio* Contacts)
+{
+    if(!CanPlayWorkshopAudio(World) || WorldPoint.ContainsNaN() || FxGain(World)<=0.f) return nullptr;
+    static uint32 NextPress=0;
+    const uint32 Index=NextPress++;
+    // Use one mono emitter on the carton. Vary the stroke even on the classic bank.
+    constexpr float Speeds[]={1.f,.983f,1.018f,1.006f};
+    return PlayWorkshopSamples(World,LabelPressTake(Index),1,Speeds[Index%UE_ARRAY_COUNT(Speeds)],
+                               1.2f,EWorkshopBus::Effects,&WorldPoint,nullptr,nullptr,Contacts);
 }
 
 void Vectra::PlaySeal(UWorld* World)

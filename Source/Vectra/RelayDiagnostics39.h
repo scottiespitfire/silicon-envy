@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GpuTuning.h"
+#include "BenchRepair52.h"
 
 namespace Vectra
 {
@@ -14,6 +15,16 @@ namespace Vectra
         float PeakCore=0, PeakMemory=0, PeakW=0, PeakRPM=0;
         FTunedBenchResult Last{};
         bool Stopped=false;
+        // Record the actual write/verify failure paths. A hot bank at stock
+        // can fail a pattern even with no memory overclock to remove.
+        bool HeatErrors52=false, TimingErrors52=false;
+
+        bool Finished52(int Page) const { return !Stopped && Ticks==Limit(Page); }
+        bool Verified52(int Bank,int Page) const
+        {
+            return (Page==2 || Page==3) && Bank>=0 && Bank<8 && Finished52(Page) &&
+                   Checked[Bank]==Limit(Page) && !Bad[Bank];
+        }
 
         static constexpr int Limit(int Page) { return (Page==3 ? 30 : 6)*BenchRunHz; }
 
@@ -51,7 +62,7 @@ namespace Vectra
                     std::max(0.f,M.VramTempC-82.f)*2.f;
                 for(int I=0;I<Banks;++I)
                 {
-                    const bool Open=(Defects.ColdMask&(2u<<I)) || (!Defects.ColdMask && Defects.bColdSolderJoint && I==0);
+                    const bool Open=(Defects.EffectiveColdMask()&(2u<<I))!=0;
                     const int Phase=(Ticks-1)*4/Limit(Page);
                     const uint32_t Word=Phase==0 ? 0xaaaaaaaau : Phase==1 ? 0x55555555u :
                         Phase==2 ? 1u<<(Ticks%32) : ~(1u<<(Ticks%32));
@@ -61,11 +72,34 @@ namespace Vectra
                     ++Checked[I];
                     if(Readback!=Word)
                     {
+                        HeatErrors52|=!Open && Hot;
+                        TimingErrors52|=!Open && Late;
                         if(!Errors++) FirstError=Ticks;
                         ++Bad[I];
                     }
                 }
             }
+        }
+    };
+
+    // Optional counterfactual on the same physical card. Replay a full
+    // protected check off-line, independent of the live lap and fan mixer.
+    struct FStockProbe52
+    {
+        int Ticks=0, Errors=0, Artifacts=0, Throttled=0;
+        float Core=0.f, Memory=0.f;
+        bool Stopped=false;
+        bool Clear(int Page) const
+        {
+            return Ticks==FDiagnostics39::Limit(Page) && !Stopped && !Errors && !Artifacts && !Throttled;
+        }
+        static FStockProbe52 Compare(int Page,const FBoardSpec& Board,float SQ,
+                                     const FBenchTuningConfig& Config,const FAssemblyDefects& Defects)
+        {
+            FDiagnostics39 Stock;
+            Stock.Advance(Page,Stock.Limit(Page),Board,FGpuTuning::Stock(),SQ,Config,Defects);
+            return {Stock.Ticks,Stock.Errors,Stock.Artifacts,Stock.Throttled,
+                    Stock.PeakCore,Stock.PeakMemory,Stock.Stopped};
         }
     };
 
@@ -76,5 +110,6 @@ namespace Vectra
         float FanRPM=0.f, Load=0.f;
         double Start=0., Playback=0.;
         FDiagnostics39 Data{};
+        FStockProbe52 Comparison52{};
     };
 }

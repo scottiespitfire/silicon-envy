@@ -225,6 +225,8 @@ namespace Vectra
             const FVector Target=FMath::Lerp(FVector(-217.,-233.,117.),FVector(-164.,-241.,117.),NearLock);
             Look=(Target-Eye).Rotation();
             Look=FMath::Lerp(Look,FRotator(-10.,105.,0.),Back);
+            // Follow the hand down from the lock, then return to the hallway sightline.
+            Look.Pitch-=11.*FMath::SmoothStep(1.12,1.52,T)*(1.-FMath::SmoothStep(1.74,2.37,T));
             Look=FMath::Lerp(Look,FRotator(-23.,22.,0.),FMath::SmoothStep(2.79,Duration,T));
             Fov=float(87.-23.*NearLock*(1.-Back));
             if(!Active()) return;

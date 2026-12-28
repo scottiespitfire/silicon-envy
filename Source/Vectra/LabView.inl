@@ -545,6 +545,7 @@ else if (Preparing)
         const int32 TotalChips=1+ChipCount;
         float MinChipT=999.f, MaxChipT=25.f;
         int32 ColdCount=0;
+        const unsigned Untouched52=Solo52 ? Vectra::FJointPlan52::Untouched(Def.EffectiveColdMask(),RepairSlot) : 0u;
         Def.ColdMask=0;
         BenchRepairSlot[Design]=0;
         for (int32 J=0; J<TotalChips; ++J)
@@ -552,7 +553,7 @@ else if (Preparing)
             const float CT=FMath::Max(25.f,ChipReflowTempC[Design][J]);
             MinChipT=FMath::Min(MinChipT,CT);
             MaxChipT=FMath::Max(MaxChipT,CT);
-            if (CT<215.f) { ++ColdCount; Def.ColdMask|=uint16(1u<<J); }
+            if (CT<215.f || (Untouched52&(1u<<J))) { ++ColdCount; Def.ColdMask|=uint16(1u<<J); }
         }
         Def.PeakReflowTempC=MaxChipT;
         Def.TotalVramChips=uint8_t(ChipCount);
@@ -573,7 +574,8 @@ else if (Preparing)
             Def.bColdSolderJoint=true;
             Def.bBoardScorch=false;
             SetCraftStep(Vectra::Craft::Joints,false,TEXT("Cold joint"),CraftDie,true);
-            ShowToast(FString::Printf(TEXT("%d cold joints. Click a ! to reheat that chip before fitting pads."),ColdCount),4.4f);
+            ShowToast((Def.ColdMask&1u) ? FString(TEXT("GPU joint open. Select its ! before power-on.")) :
+                FString::Printf(TEXT("M%02d offline. %d GB unavailable until reworked."),Def.FirstColdBank(),ColdCount*SampleSpec.PackageGB),4.4f);
         }
         else
         {
@@ -582,6 +584,9 @@ else if (Preparing)
             const bool InRange=MinChipT>=215.f && MaxChipT<=235.f;
             if(InRange) OptimalStepPulseAt=Clock;
             SetCraftStep(Vectra::Craft::Joints,InRange,InRange ? TEXT("Clean reflow") : TEXT("Above target"),CraftDie,!InRange);
+            if(InRange && RepairSlot>=0 && Solo52)
+                ShowToast(RepairSlot ? FString::Printf(TEXT("M%02d reworked. Refit its pad and check memory in Relay."),RepairSlot) :
+                    FString(TEXT("GPU reworked. Check die coverage before fitting the cooler.")),3.2f);
         }
         Prep[Design]=HandsOn && ChipCount>0 && PlacedPads[Design].Count()==ChipCount ? 2 : 1;
         bReflowHeatActive=false;
@@ -732,7 +737,7 @@ else if (Preparing)
                 AssemblyDefects[Design].bBoardScorch=true;
                 SiliconQuality[Design]=FounderProfile.AfterScorch(CurrentSiliconQuality(Design));
                 SetCraftStep(Vectra::Craft::Joints,false,TEXT("Heat damage"),CraftDie,true);
-                ShowToast(TEXT("WARNING: >250 \u00B0C BOARD SCORCH! Move wand off chip immediately!"),3.4f);
+                ShowToast(PackageID39+TEXT(" scorched. Lift the wand. Rework restores the joint, but wear remains."),3.4f);
             }
         }
         else
@@ -1235,14 +1240,24 @@ else if (Preparing)
         }
         const bool PreciseContact=Contact39.ThermalPasteCoverage>=.90f && !Contact39.bLiquidMetalShort;
         const bool GoodCov=Contact39.ThermalPasteCoverage>=.80f && !Contact39.bLiquidMetalShort;
-        const bool Ready39=GoodCov && !Split39 && Contact39.MisalignedVramPads==0;
+        int WeakBank52=0;
+        if(Solo52 && !Split39)
+            for(int I=0;I<ChipCount;++I)
+                if(PlacedPadCov[Design][I]<95.f || PlacedPadOverhang[Design][I])
+                { WeakBank52=I+1; break; }
+        const bool Ready39=GoodCov && !Split39 && Contact39.MisalignedVramPads==0 &&
+            (!Solo52 || (PreciseContact && !Fault52 && !WeakBank52));
         const float MountX39=Split39 ? 1350.f : 1154.f;
         const float MountW39=Split39 ? 186.f : 382.f;
         const bool MountHot39=Over(MountX39,SkipY,MountW39,34);
         Round(MountX39,SkipY,MountW39,34,5,Ready39 ? (MountHot39 ? HoverLime : Signal) : (MountHot39 ? BenchHover : GlassWell));
-        const TCHAR* MountLabel39=Contact39.bLiquidMetalShort ? TEXT("Mount with spill") :
-            Split39 ? TEXT("Mount with gaps") : !GoodCov ? TEXT("Mount with low coverage") :
-            !Ready39 ? TEXT("Mount with pad overhang") : TEXT("Finish & Mount Cooler");
+        const FString MountLabel39=Contact39.bLiquidMetalShort ? FString(TEXT("Mount with spill")) :
+            Solo52 && Fault52 ? FString(TEXT("Mount with joint fault")) :
+            Split39 ? FString(TEXT("Mount with gaps")) : !GoodCov ? FString(TEXT("Mount with low coverage")) :
+            WeakBank52 ? FString::Printf(TEXT("Mount anyway   /   M%02d %s"),WeakBank52,
+                PlacedPadOverhang[Design][WeakBank52-1] ? TEXT("lifts cooler") : TEXT("below 95%")) :
+            Contact39.MisalignedVramPads ? FString(TEXT("Mount with pad overhang")) :
+            !Ready39 ? FString(TEXT("Mount anyway   /   Below 90% contact")) : FString(TEXT("Finish & Mount Cooler"));
         Text(MountLabel39,MountX39+MountW39*.5f,SkipY+8,14,Ready39 ? GlassBase : WarnAmber,.5f,true,MountW39-14.f);
         if (ControlClick && MountHot39 && !bPadLatched)
         {
@@ -1483,8 +1498,9 @@ else
         GetWorld()->GetTimeSeconds()-ConnectAt < (LegacyPair ? .38 : .24);
     const float SumY=TopCardBottom+12.f;
     const float SumH=Tested ? 330.f : (!Secured ? 236.f : 234.f);
-    const bool Certified50=Eligible && (Sim.CraftMarksForJob(Sim.JobIndex())&Vectra::Craft::Stable);
-    const int Turn50=Eligible ? Runs37.PreviewTurn50(Sim) : 0;
+    const auto Sale53=Eligible ? Runs37.Shipment53(Sim) : Vectra::FRunBook37::FShipment53{};
+    const bool Certified50=Sale53.Certified;
+    const int Turn50=Sale53.Turn;
     const bool Jae50=Sim.BuildSpec().Buyer==1 && Turn50>0;
     const bool TurnMiss50=Jae50 && Turn50<Sim.TurnGoal41(Sim.JobIndex());
     GlassPanel(1138,SumY,414,SumH,Tested ? (Eligible ? Signal : WarnAmber) : Signal,true,true,0.95f);
@@ -1571,20 +1587,23 @@ else
                     Threshold ? Signal : GlassMicro,I==0 ? 0.f : I==40 ? 1.f : .5f,10.5f);
         }
 
-        const uint8 FinOrder=ScrewOrder[Design];
-        const bool CrossTorque=(((FinOrder&3)^((FinOrder>>2)&3))==3);
         const int32 InstalledVRAM=Lab.InstalledMemoryGB();
         const bool VramMet=InstalledVRAM>=Requested.MemoryGB;
         const bool ScoreMet=Lab.LastScore()>=Sim.RequiredScore();
-        const FString StatusLine=Eligible && !Certified50 ?
-            FString(UTF8_TO_TCHAR(Vectra::FRunBook37::Remedy50(Runs37.Latest.Defects,Runs37.Marks40,
-                TraceMatches40 ? static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40) : Vectra::FRunBook37::Unknown40))) :
-            Eligible && TurnMiss50 ? FString(TEXT("Jae wants a faster hairpin. Retune and retest.")) : Eligible
-            ? (CrossTorque ? FString(TEXT("\u2605 Cross-torque build")) : Money(Sim.CartTotal())+TEXT(" parts cost"))
+        const FString StatusLine=Eligible ? FString(UTF8_TO_TCHAR(Sale53.Advice))
             : !VramMet ? FString::Printf(TEXT("Requires %d GB (%d GB fitted)"),Requested.MemoryGB,InstalledVRAM)
             : !ScoreMet ? FString::Printf(TEXT("Need %s PTS — tune in Relay"),*Digits(Sim.RequiredScore()))
             : !Secured ? TEXT("Fasten the cooler before pickup") : TEXT("Review the last run in Relay");
-        Text(StatusLine,1158,WY+146.f,15.f,Certified50 && !TurnMiss50 ? (CrossTorque ? Signal : GlassMicro) : WarnAmber,0,Certified50 && CrossTorque,372);
+        if(Eligible)
+        {
+            const uint8 FinOrder=ScrewOrder[Design];
+            const bool CrossTorque=(((FinOrder&3)^((FinOrder>>2)&3))==3);
+            const FString Check53=FString::Printf(TEXT("Assembly marks %d/4   /   %s"),Sale53.Prep,
+                !Certified50 ? TEXT("No stability award") : Sale53.Prep<3 ? TEXT("3 earn a review star") :
+                !Sale53.Priority ? TEXT("Buyer goal pending") : CrossTorque ? TEXT("Cross-torque build") : TEXT("Certified"));
+            Text(Check53,1158,WY+144.f,16.f,Sale53.Stars==5 ? Signal : WarnAmber,0,true,374);
+        }
+        Text(StatusLine,1158,WY+(Eligible ? 168.f : 146.f),16.f,Eligible ? ReadoutWhite : WarnAmber,0,false,374);
     }
     else
     {
@@ -1734,19 +1753,22 @@ else
         Recall=BenchKey(1138,BelowY,414,EKeys::T,TEXT("View Results")) || Pressed(EKeys::T);
         BelowY+=54.f;
         const auto ReviewTint50=Certified50 && !TurnMiss50 ? Signal : WarnAmber;
-        GlassPanel(1138,BelowY,414,62,ReviewTint50,false,false,0.95f);
-        Box(1138,BelowY+8,3,46,ReviewTint50);
+        const float ReviewH53=Eligible ? 85.f : 62.f;
+        GlassPanel(1138,BelowY,414,ReviewH53,ReviewTint50,false,false,0.95f);
+        Box(1138,BelowY+8,3,ReviewH53-16.f,ReviewTint50);
         FString Quote50=TEXT("Cannot ship yet");
         if(Eligible)
         {
             Quote50=FString::Printf(TEXT("%s %d/5 est.   /   %s"),UTF8_TO_TCHAR(Sim.BuyerName(Sim.JobIndex(),Sim.BuildSpec().Buyer)),
-                Sim.RatingFor(Sim.JobIndex(),Turn50),Certified50 ? TEXT("Certified") : TEXT("Score only"));
+                Sale53.Stars,Certified50 ? TEXT("Certified") : TEXT("Score only"));
             if(Jae50) Quote50+=FString::Printf(TEXT("   /   %d/%d FPS"),Turn50,Sim.TurnGoal41(Sim.JobIndex()));
+            Text(FString::Printf(TEXT("$%d pickup  -  $%d parts  =  $%d net"),Sale53.Pickup,Sale53.Parts,Sale53.Net()),
+                1156,BelowY+34,17,ReadoutWhite,0,true,376);
         }
         Text(Quote50,1156,BelowY+10,17,ReviewTint50,0,true,376);
         Text(Eligible ? TEXT("Esc   Stand, then ")+BenchBindings.Label(EKeys::E)+TEXT(" at the mat to lift this result.") :
             !Secured ? FString(TEXT("Fasten all 4 screws first.")) : !VramMet ? FString(TEXT("Fit requested VRAM layout above.")) :
-            BenchBindings.BenchLabel(EKeys::T)+TEXT("   Review the last run on Relay."),1156,BelowY+34,15,GlassMicro,0,false,376);
+            BenchBindings.BenchLabel(EKeys::T)+TEXT("   Review the last run on Relay."),1156,BelowY+(Eligible ? 58.f : 34.f),15,GlassMicro,0,false,376);
     }
 }
 
@@ -1824,6 +1846,7 @@ if (GuestMat())
 else if (Chosen!=INDEX_NONE && Sim.Select(Chosen,Revision))
 {
     Service41={};
+    Gesture40.RepairFocus52=INDEX_NONE;
     bToolHeld=bDriverPicked=false; ToolCharge=0.f;
     Gesture40.Cool(); ReflowLiveTempC=25.f; bReflowHeatActive=false;
     Vectra::SetDriverAtRest(Office,true);

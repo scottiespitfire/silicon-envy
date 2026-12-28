@@ -17,10 +17,10 @@ namespace Vectra
     // as a mixer voice. Both must pause together while Settings is open.
     struct FContactAudio
     {
-        struct FVoice { TWeakObjectPtr<UAudioComponent> Audio; FTimerHandle Cleanup; float DryGain=1.f; };
+        struct FVoice { TWeakObjectPtr<UAudioComponent> Audio; FTimerHandle Cleanup; float DryGain=1.f; bool bMachine=false; };
         TArray<FVoice> Voices;
         void Pause(bool Paused,bool Muted);
-        void Track(UAudioComponent* Voice,FTimerHandle Timer,float DryGain=1.f);
+        void Track(UAudioComponent* Voice,FTimerHandle Timer,float DryGain=1.f,bool bMachine=false);
     };
 
     enum class EFooting : uint8 { Wood, Carpet, Outdoor, Patio, Yard, Tile = Wood, Concrete = Outdoor };

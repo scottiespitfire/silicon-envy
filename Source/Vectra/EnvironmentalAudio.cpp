@@ -1,4 +1,6 @@
 #include "EnvironmentalAudio.h"
+#include "RoomTone54.h"
+#include "RainContact54.h"
 #include "WorkshopAudio.h"
 #include "BenchHeatAudio.h"
 #include "BenchHeatDSP.h"
@@ -22,7 +24,7 @@
 void Vectra::PlayReflow(UWorld* World,FVector Mat,FContactAudio& Contacts)
 {
     if (!IsValid(World) || World->bIsTearingDown || !World->AllowAudioPlayback() ||
-        Mat.ContainsNaN() || FxGain(World)<=0.f) return;
+        Mat.ContainsNaN() || MachineGain54(World)<=0.f) return;
     // Cache only the finished mono take. The source clip is released once.
     static const TArray<int16> Cycle=[]()
     {
@@ -49,12 +51,12 @@ void Vectra::PlayReflow(UWorld* World,FVector Mat,FContactAudio& Contacts)
     S.NonSpatializedRadiusStart=105.f;
     S.NonSpatializedRadiusEnd=25.f;
     if (auto* Voice=UGameplayStatics::SpawnSoundAtLocation(World,Wave,Mat,FRotator::ZeroRotator,
-                                                         FxGain(World),1.f,0.f,Range))
+                                                         MachineGain54(World),1.f,0.f,Range))
     {
         FTimerHandle Timer;
         World->GetTimerManager().SetTimer(Timer,FTimerDelegate::CreateWeakLambda(Voice,
             [Voice](){ Voice->Stop(); }),Length+.09f,false);
-        Contacts.Track(Voice,Timer,1.f);
+        Contacts.Track(Voice,Timer,1.f,true);
     }
 }
 
@@ -64,7 +66,7 @@ namespace Vectra::Acoustics
     enum ELayer : int32 { Room, Motor, Wind, Rain, Crickets, Factory, Layers };
     constexpr const TCHAR* Names[]={TEXT("Room"),TEXT("DeskFan"),TEXT("Wind"),TEXT("Rain"),
                                     TEXT("Crickets"),TEXT("Factory")};
-    enum class ESpace : uint8 { Dry, Living, Workshop, Garage };
+
 
     // The desk can be on either side of the bedroom partition. Test the
     // actual sightline through the opening in WorkshopRooms, easing across
@@ -418,6 +420,13 @@ namespace Vectra::Acoustics
                 UE_LOG(LogTemp,Display,TEXT("ENV_AUDIO neighborhood=%d seconds=%.2f"),Last,Sound.Length);
         }
     };
+
+    #include "HouseSound54.inl"
+}
+
+void Vectra::PrimeHouse54()
+{
+    (void)Acoustics::HouseLibrary54();
 }
 
 // Only targets cross from game to mixer. Cursors, noise and filter memories
@@ -434,18 +443,26 @@ struct FEnvironmentStream
     float Gain=0.f,Filter=.1f,Speed=1.f,Stage=0.f,Tone=0.f;
     float Air=0.f,Body=0.f,Hum=0.f,Tick=0.f;
     uint32 Noise;
+    Vectra::Acoustics::FRoof54 Roof;
+    using ESurface=Vectra::Rain54::ESurface;
+    Vectra::Rain54::FContact Surface;
+    const ESurface Material;
+    std::atomic<float> Exposure{0.f};
 
     FEnvironmentStream(TSharedPtr<const FLoop,ESPMode::ThreadSafe> Source,ELayer Type,int32 Index)
-        : Loop(MoveTemp(Source)),Layer(Type),Noise(19775u+uint32(Index)*91079u)
+        : Loop(MoveTemp(Source)),Layer(Type),Noise(19775u+uint32(Index)*91079u),
+          Material(Index==2 ? ESurface::Roof : Index==3 ? ESurface::Sash :
+                   Index==5 ? ESurface::Slider : ESurface::Paving)
     {
         Cursor=Loop->PCM.Num()*FMath::Fmod(.13+.381966*Index,1.);
     }
 
-    void Aim(float Level,float Hz,float SpeedTarget)
+    void Aim(float Level,float Hz,float SpeedTarget,float Open)
     {
         Volume.store(Level,std::memory_order_relaxed);
         Cutoff.store(1.f-FMath::Exp(-2.f*UE_PI*Hz/Vectra::Acoustics::Rate),std::memory_order_relaxed);
         Pitch.store(SpeedTarget,std::memory_order_relaxed);
+        if(Layer==ELayer::Rain) Exposure.store(Open,std::memory_order_relaxed);
     }
 
     float Fallback()
@@ -474,6 +491,7 @@ struct FEnvironmentStream
         const float Level=Volume.load(std::memory_order_relaxed);
         const float Frequency=Cutoff.load(std::memory_order_relaxed);
         const float Target=Pitch.load(std::memory_order_relaxed);
+        const float Open=Exposure.load(std::memory_order_relaxed);
         if(Restart)
         {
             // Keep the recording cursor, but fade in at the current motor
@@ -502,6 +520,11 @@ struct FEnvironmentStream
                 Sample=FMath::Lerp(PCM[A],PCM[B],float(Cursor-A))*Loop->Trim;
                 Cursor+=Speed;
                 if(Cursor>=PCM.Num()) Cursor-=PCM.Num();
+            }
+            if(Layer==ELayer::Rain)
+            {
+                Sample=Surface.Filter(Sample,Material,Open);
+                if(Material==ESurface::Roof) Sample=Roof.Filter(Sample);
             }
             // Two poles soften transmitted highs through closed glazing.
             Stage+=Filter*(Sample-Stage);
@@ -544,6 +567,7 @@ struct FEnvironmentBank
     FChannel Channels[9];
     Vectra::Acoustics::FNeighborhoodVoice Neighborhood;
     Vectra::Acoustics::FPointVoice Technician;
+    Vectra::Acoustics::FHouse54 House;
     double NextWorker=-1.;
     bool Delegated=false;
     bool Garage=false;
@@ -572,17 +596,17 @@ struct FEnvironmentBank
         }
         // A furnished living room, the harder bench side of the apartment,
         // and the steel-framed 9.6 by 7.2 metre bay with a 3.65 metre ceiling.
-        const bool Large=Space==ESpace::Garage,Soft=Space==ESpace::Living;
+        const auto Shape=Vectra::Acoustics::Response54(Space);
         auto* Response=NewObject<UReverbEffect>();
         Response->bBypassEarlyReflections=false;
-        Response->ReflectionsDelay=Large ? .014f : Soft ? .006f : .008f;
-        Response->ReflectionsGain=Large ? .34f : Soft ? .13f : .22f;
-        Response->GainHF=Large ? .82f : Soft ? .43f : .63f;
-        Response->LateDelay=Large ? .023f : .012f;
-        Response->DecayTime=Large ? .78f : Soft ? .26f : .43f;
-        Response->DecayHFRatio=Large ? .78f : Soft ? .43f : .60f;
-        Response->LateGain=Large ? .91f : Soft ? .45f : .64f;
-        UGameplayStatics::ActivateReverbEffect(Context,Response,Tag,1.f,Large ? .36f : .26f,.35f);
+        Response->ReflectionsDelay=Shape.EarlyDelay;
+        Response->ReflectionsGain=Shape.EarlyGain;
+        Response->GainHF=Shape.High;
+        Response->LateDelay=Shape.Delay;
+        Response->DecayTime=Shape.Seconds;
+        Response->DecayHFRatio=Shape.HighDecay;
+        Response->LateGain=Shape.Gain;
+        UGameplayStatics::ActivateReverbEffect(Context,Response,Tag,1.f,Shape.Send,.35f);
     }
 
     void Pause(bool Value)
@@ -590,7 +614,7 @@ struct FEnvironmentBank
         if(Paused==Value) return;
         Paused=Value;
         if(Value) Reflect(ESpace::Dry);
-        for(auto* Cue:{&Neighborhood.Sound,&Neighborhood.Glass,&Technician})
+        for(auto* Cue:{&Neighborhood.Sound,&Neighborhood.Glass,&Technician,&House.Source})
             if(auto* Event=Cue->Voice.Get()) Event->SetPaused(Value);
         for(auto& Channel:Channels)
             if(auto* Voice=Channel.Voice.Get())
@@ -600,7 +624,8 @@ struct FEnvironmentBank
             }
     }
 
-    void Mix(int32 Index,Vectra::Acoustics::ELayer Layer,FVector Point,float Gain,float Hz,float Pitch)
+    void Mix(int32 Index,Vectra::Acoustics::ELayer Layer,FVector Point,float Gain,float Hz,float Pitch,
+             float Exposure=0.f)
     {
         using namespace Vectra::Acoustics;
         auto& Channel=Channels[Index];
@@ -616,7 +641,7 @@ struct FEnvironmentBank
                 Channel=FChannel{};
                 return;
             }
-            Channel.Stream->Aim(Gain,Hz,Pitch);
+            Channel.Stream->Aim(Gain,Hz,Pitch,Exposure);
             if(!Voice->GetComponentLocation().Equals(Point,.5)) Voice->SetWorldLocation(Point);
             return;
         }
@@ -629,7 +654,7 @@ struct FEnvironmentBank
             UE_LOG(LogTemp,Display,TEXT("ENV_AUDIO source=%s samples=%d"),Names[Layer],Clips[Layer]->PCM.Num());
         }
         Channel.Stream=MakeShared<FEnvironmentStream,ESPMode::ThreadSafe>(Clips[Layer],Layer,Index);
-        Channel.Stream->Aim(Gain,Hz,Pitch);
+        Channel.Stream->Aim(Gain,Hz,Pitch,Exposure);
         auto* Wave=NewObject<UEnvironmentalWave>();
         Wave->InitializeStream(Channel.Stream);
         auto* Range=NewObject<USoundAttenuation>(Wave);
@@ -640,8 +665,10 @@ struct FEnvironmentBank
         Settings.DistanceAlgorithm=EAttenuationDistanceModel::Linear;
         Settings.AttenuationShapeExtents=FVector(Layer==Motor ? 80. : 170.,0.,0.);
         Settings.FalloffDistance=Layer==Motor ? 760.f : 2000.f;
-        Settings.NonSpatializedRadiusStart=Layer==Motor ? 48.f : Layer==Room ? 660.f : 360.f;
-        Settings.NonSpatializedRadiusEnd=Layer==Motor ? 10.f : 95.f;
+        // Keep the moving pane distinct from the opposite side of the
+        // room at arm's length, widening only at very close range.
+        Settings.NonSpatializedRadiusStart=Layer==Motor ? 48.f : Layer==Room ? 660.f : Layer==Rain ? 138.f : 360.f;
+        Settings.NonSpatializedRadiusEnd=Layer==Motor ? 10.f : Layer==Rain ? 34.f : 95.f;
         Channel.Voice=UGameplayStatics::SpawnSoundAtLocation(World.Get(),Wave,Point,
             FRotator::ZeroRotator,1.f,1.f,0.f,Range,nullptr,true);
     }
@@ -698,6 +725,7 @@ void Vectra::FEnvironmentalAudio::Stop()
     if(!Bank) return;
     Bank->Reflect(Acoustics::ESpace::Dry);
     Bank->Neighborhood.Stop();
+    Bank->House.Source.Stop();
     Bank->Technician.Stop();
     for(auto& Channel:Bank->Channels)
         if(auto* Voice=Channel.Voice.Get()) Voice->Stop();
@@ -773,20 +801,20 @@ int32 Vectra::FEnvironmentalAudio::Voices() const
         for(const auto& Channel:Bank->Channels)
             if(auto* Voice=Channel.Voice.Get())
                 if(Voice->GetPlayState()==EAudioComponentPlayState::Playing) ++Count;
-        for(auto* Cue:{&Bank->Neighborhood.Sound,&Bank->Neighborhood.Glass,&Bank->Technician})
+        for(auto* Cue:{&Bank->Neighborhood.Sound,&Bank->Neighborhood.Glass,&Bank->Technician,&Bank->House.Source})
             if(auto* Event=Cue->Voice.Get())
                 if(Event->GetPlayState()==EAudioComponentPlayState::Playing) ++Count;
     }
     return Count;
 }
 
-float Vectra::FEnvironmentalAudio::BeginMix(UWorld* World,bool bGarage,bool bSilent)
+bool Vectra::FEnvironmentalAudio::BeginMix(UWorld* World,bool bGarage,bool bSilent)
 {
     static const bool Disabled=FParse::Param(FCommandLine::Get(),TEXT("nosound"));
     if(Disabled || !IsValid(World) || World->bIsTearingDown || !World->AllowAudioPlayback())
     {
         Stop();
-        return 0.f;
+        return false;
     }
     if(Bank && Bank->World.Get()!=World) Stop();
     if(Bank && Bank->Garage!=bGarage)
@@ -803,6 +831,7 @@ float Vectra::FEnvironmentalAudio::BeginMix(UWorld* World,bool bGarage,bool bSil
             Channel=FEnvironmentBank::FChannel{};
         }
         Bank->Technician.Stop();
+        Bank->House.Source.Stop();
         Bank->NextWorker=-1.;
         Bank->Delegated=false;
         // Preserve the street clock, including today's collection and the
@@ -818,40 +847,41 @@ float Vectra::FEnvironmentalAudio::BeginMix(UWorld* World,bool bGarage,bool bSil
             Street.Stop();
         }
     }
-    const float Master=AmbienceGain(World);
-    if(bSilent || Master<=0.f || UGameplayStatics::IsGamePaused(World))
+    if(bSilent || (AmbienceGain(World)<=0.f && MachineGain54(World)<=0.f) || UGameplayStatics::IsGamePaused(World))
     {
         Suspend();
-        return 0.f;
+        return false;
     }
     if(!Bank) Bank=MakeShared<FEnvironmentBank>(World);
     Bank->Garage=bGarage;
-    return Master*NoticeDuck(World,false);
+    return true;
 }
 
 void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVector LocalEar,FVector LocalFan,
     const FInWorldTime& Time,float DoorOpen,float WindowOpen,float FanSpeed01,bool bMuted,bool bPaused,bool bRadioPlaying,bool bNeighborhood)
 {
     using namespace Acoustics;
-    const float Master=BeginMix(World,false,bMuted || bPaused ||
-        LocalEar.ContainsNaN() || OfficeOrigin.ContainsNaN() || LocalFan.ContainsNaN());
-    if(Master<=0.f) return;
+    if(!BeginMix(World,false,bMuted || bPaused ||
+        LocalEar.ContainsNaN() || OfficeOrigin.ContainsNaN() || LocalFan.ContainsNaN())) return;
+    const float Duck=NoticeDuck(World,false);
+    const float Master=AmbienceGain(World)*Duck;
     const float X=float(LocalEar.X), Y=float(LocalEar.Y);
     const float Outside=FMath::SmoothStep(37.f,104.f,X);
     const float Court=FMath::SmoothStep(208.f,500.f,X);
     const float Workshop=FMath::SmoothStep(142.f,343.f,Y);
     // Hysteresis at the slider and the partition avoids retriggering a room
     // transition while the camera bobs on either threshold.
-    const bool InFlat=X<(Bank->Space==ESpace::Dry ? 58.f : 80.f);
-    const bool BenchSide=Y>(Bank->Space==ESpace::Workshop ? 211.f : 229.f);
-    Bank->Reflect(!bNeighborhood || !InFlat ? ESpace::Dry : BenchSide ? ESpace::Workshop : ESpace::Living);
+    Bank->Reflect(bNeighborhood ? Apartment54(Bank->Space,X,Y,Front54) : ESpace::Dry);
     const float Door=FMath::Clamp(DoorOpen,0.f,1.f);
     const float Window=FMath::Clamp(WindowOpen,0.f,1.f);
     // Leave space for the radio near the shelf. Let the yard return to its
     // ordinary level as the music falls away beyond the glass.
-    const float Level=Master*(bRadioPlaying ? 1.f-.24f*(1.f-.55f*Workshop)*(1.f-Outside) : 1.f);
+    const float Media=bRadioPlaying ? 1.f-.24f*(1.f-.55f*Workshop)*(1.f-Outside) : 1.f;
+    const float Level=Master*Media;
     const float MotorSpeed=FMath::Clamp(FanSpeed01,0.f,1.f);
-    const float Interior=Level*FMath::Lerp(1.f,.07f+.34f*Door,Outside)*(1.f-.9f*Court);
+    const float Transmission=FMath::Lerp(1.f,.07f+.34f*Door,Outside)*(1.f-.9f*Court);
+    const float Interior=Level*Transmission;
+    const float Machine=MachineGain54(World)*Duck*Media*Transmission;
     // Leave the steady room layer 4 dB below the previous mix so rain
     // on closed glass is audible before the player opens the window.
     Bank->Mix(0,Room,OfficeOrigin+FVector(-210.,103.,145.),(Audible46&RoomTone46) ? Interior*.0164f : 0.f,
@@ -862,7 +892,7 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
     // Some loss through an open doorway, full transmission loss behind
     // plaster. Keep the actual spinning fan at the committed desk position.
     const float OtherRoom=.18f*Across+.82f*Wall;
-    Bank->Mix(1,Motor,OfficeOrigin+LocalFan,(Audible46&DeskMotor46) ? Interior*.076f*MotorSpeed*(1.f-.39f*OtherRoom) : 0.f,
+    Bank->Mix(1,Motor,OfficeOrigin+LocalFan,(Audible46&DeskMotor46) ? Machine*.076f*MotorSpeed*(1.f-.39f*OtherRoom) : 0.f,
         FMath::Lerp(1100.f,8600.f,(1.f-Outside)*(1.f-.64f*OtherRoom)),.42f+.58f*MotorSpeed);
 
     // Two localized paths through the apartment shell plus a third at the
@@ -888,7 +918,7 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
         const float Glass=1.f-Openness;
         Bank->Mix(Index+1,Rain,OfficeOrigin+RainPoint,
             (Audible46&Rain46) ? Strength*RainGain*Swell*(.92f+.55f*Glass) : 0.f,
-            Cut+280.f*Glass,Pitch*(.81f+.13f*Shower.Weight+.025f*(Swell-1.f)));
+            Cut+280.f*Glass,Pitch*(.81f+.13f*Shower.Weight+.025f*(Swell-1.f)),Openness);
     };
     const float ThroughRoom=.35f+.65f*Workshop;
     // Closed rain belongs on the moving pane. Reveal the outdoor patter
@@ -902,8 +932,8 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
     Weather(4,{123.,625.,156.},DoorRain,FMath::Lerp(ThroughRoom*(.23f+.67f*Door),.89f-.27f*Court,Outside),
         FMath::Lerp(ThroughRoom*(.03f+.88f*Door),.93f,Outside),1.017f,0.);
     Weather(6,{1090.,-151.,167.},{1090.,-151.,85.},Outside*(.27f+.77f*Court),1.f,1.f,1.25);
-    const bool Street=bNeighborhood && (Audible46&RoomTone46);
-    const bool Storm=bNeighborhood && (Audible46&Rain46);
+    const bool Street=bNeighborhood && Master>0.f && (Audible46&RoomTone46);
+    const bool Storm=bNeighborhood && Master>0.f && (Audible46&Rain46);
     // Warm, dry nights. Follow the same openings as the rain and fall away
     // before dawn. The ordinary yard remains intact without a private take.
     if(Street || Bank->Channels[8].Voice.IsValid())
@@ -926,22 +956,27 @@ void Vectra::FEnvironmentalAudio::Update(UWorld* World,FVector OfficeOrigin,FVec
     if(Street || Storm)
         Bank->Neighborhood.Update(World,Time,OfficeOrigin,Outside,Workshop,Window,Door,Level,false,Street,Storm);
     else Bank->Neighborhood.Stop();
+    Bank->House.Update(World,Time,OfficeOrigin,Outside,Workshop,FMath::Max(Window,Door),Front54,Departure54,
+                       Street ? Level : 0.f,false,Speech54 || bRadioPlaying,Bank->Neighborhood);
     // Publish all new positions and targets before the mixer resumes.
     Bank->Pause(false);
 }
 
 void Vectra::FEnvironmentalAudio::UpdateGarage(UWorld* World,FVector Origin,
-    const FCompanySimulation& Company,bool bMuted,bool bPaused,FVector LocalTechnician)
+    const FCompanySimulation& Company,bool bMuted,bool bPaused,FVector LocalTechnician,float BayOpen)
 {
     using namespace Acoustics;
-    const float Level=BeginMix(World,true,bMuted || bPaused || Origin.ContainsNaN());
-    if(Level<=0.f) return;
-    Bank->Reflect(ESpace::Garage);
+    if(!BeginMix(World,true,bMuted || bPaused || Origin.ContainsNaN())) return;
+    const float Duck=NoticeDuck(World,false);
+    const float Level=AmbienceGain(World)*Duck;
+    const float Gate=FMath::Clamp(BayOpen,0.f,1.f);
+    Bank->Reflect(Gate>(Bank->Space==ESpace::OpenBay ? .22f : .72f) ? ESpace::OpenBay : ESpace::Garage);
     const double Now=Company.ElapsedSeconds();
     const FInWorldTime Time=WorldTime(Now);
-    const bool Bed=(Audible46&RoomTone46)!=0,Storm=(Audible46&Rain46)!=0;
+    const bool Bed=Level>0.f && (Audible46&RoomTone46)!=0,Storm=Level>0.f && (Audible46&Rain46)!=0;
     const bool Leased=Company.InGarage43();
     const float Floor=Bed ? Level : 0.f;
+    const float Equipment=MachineGain54(World)*Duck;
 
     // A walk-through before leasing has only the empty bay and service alley.
     // Wind enters at the north lights. Drops hit the steel deck overhead.
@@ -953,6 +988,13 @@ void Vectra::FEnvironmentalAudio::UpdateGarage(UWorld* World,FVector Origin,
               Storm ? Level*.071f*Shower.Gain*Shower.Swell(Now) : 0.f,
               790.f+490.f*Shower.Weight,.72f+.14f*Shower.Weight);
 
+    // The west bay opens directly onto the service alley. Dry and wet
+    // paths both follow rail travel instead of switching at a threshold.
+    Bank->Mix(6,Wind,Origin+FVector(-499.,0.,130.),
+              (Audible46&Wind46) ? Level*.026f*Gate : 0.f,1750.f,.95f);
+    Bank->Mix(7,Rain,Origin+FVector(-496.,0.,12.),
+              Storm ? Level*.094f*Gate*Shower.Gain : 0.f,2340.f,.9f);
+
     // The rack, oven and pick-and-place gantry follow GarageFittings44. Keep
     // the existing test fan and contact transients on their own effects bus.
     const auto& Line=Company.Line45();
@@ -963,14 +1005,14 @@ void Vectra::FEnvironmentalAudio::UpdateGarage(UWorld* World,FVector Origin,
     const bool Oven=Assembly && (Line.Tools&1);
     const bool Gantry=Assembly && (Line.Tools&4);
     const float Demand=Testing ? float(FMath::Sin(UE_DOUBLE_PI*Line.Left(Now)/Line.TestSeconds())) : 0.f;
-    Bank->Mix(3,Factory,Origin+FVector(405.,165.,127.),Rack ? Floor*(.009f+.021f*Demand) : 0.f,
+    Bank->Mix(3,Factory,Origin+FVector(405.,165.,127.),Rack ? Equipment*(.009f+.021f*Demand) : 0.f,
               900.f+1450.f*Demand,.76f+.19f*Demand);
-    Bank->Mix(4,Factory,Origin+FVector(420.,-208.,103.),Oven ? Floor*.030f : 0.f,1370.f,.92f);
+    Bank->Mix(4,Factory,Origin+FVector(420.,-208.,103.),Oven ? Equipment*.030f : 0.f,1370.f,.92f);
     // Follow the active jig's 860 ms cycle without adding any impact sounds.
     const double Age=Gantry ? Line.AssemblySeconds()-Line.Left(Now) : 0.;
     const float Travel=Gantry ? float(FMath::Sin(2.*UE_DOUBLE_PI*Age/.86)) : 0.f;
     Bank->Mix(5,Factory,Origin+FVector(412.,-102.+14.*Travel,115.),
-              Gantry ? Floor*(.039f+.008f*Travel) : 0.f,3100.f,1.08f+.045f*Travel);
+              Gantry ? Equipment*(.039f+.008f*Travel) : 0.f,3100.f,1.08f+.045f*Travel);
 
     // Follow the live pose including aisle detours and reduced motion.
     // An occasional clothing/tool movement becomes more frequent on a job.
@@ -999,5 +1041,6 @@ void Vectra::FEnvironmentalAudio::UpdateGarage(UWorld* World,FVector Origin,
     if(Bed || Storm)
         Bank->Neighborhood.Update(World,Time,Origin,0.f,0.f,0.f,0.f,Level,true,Bed,Storm);
     else Bank->Neighborhood.Stop();
+    Bank->House.Update(World,Time,Origin,0.f,0.f,Gate,0.f,-20.,Floor,true,false,Bank->Neighborhood);
     Bank->Pause(false);
 }

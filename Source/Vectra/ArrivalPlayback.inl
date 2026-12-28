@@ -205,8 +205,21 @@ if(Write && FParse::Param(FCommandLine::Get(),TEXT("VectraArrival")))
     Check(6.42f,TEXT("mail opens workshop without spending"),[this](){
         return bWorkshopApp && Mode->Simulation.Cash()==750 && !WaitingEquipment.Mask;
     });
+    // A simultaneous group change and Enter must never order the printer.
+    Key(6.59f,EKeys::Three);
+    Key(6.59f,EKeys::Enter);
+    Check(6.91f,TEXT("group and Enter only preview the printer"),[this](){
+        return bWorkshopApp && GearRow==EquipPrinter && Mode->Simulation.Cash()==750 && !WaitingEquipment.Mask;
+    });
+    Hit(7.04f,930,263); // Select the bench by its description, outside its Order button.
+    At(7.40f,[this](){ bTestPointer=true; bTestPress=false; TestPointer={1403.,655.}; });
+    PhaseOffset+=1.15f;
+    Check(6.45f,TEXT("printer hover keeps bench keyboard focus"),[this](){
+        return bWorkshopApp && GearRow==EquipBench && Mode->Simulation.Cash()==750 && !WaitingEquipment.Mask;
+    });
     Shot(6.59f,TEXT("FirstPurchase.png"));
     Key(6.85f,EKeys::Enter);
+    At(7.15f,[this](){ bTestPointer=false; });
     Check(7.38f,TEXT("only first bench charged"),[this,Saved,Direct](){
         return WaitingEquipment.Due-Mode->Simulation.ElapsedSeconds()<(Direct?15.1:10.1) && WaitingEquipment.Due-Mode->Simulation.ElapsedSeconds()>(Direct?13.:8.) && bWorkshopApp && Mode->Simulation.Cash()==725 && WaitingEquipment.Count()==1 &&
             WaitingEquipment.Has(EquipBench) && SaveProgress(true) && Saved(127);

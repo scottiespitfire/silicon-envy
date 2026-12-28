@@ -151,7 +151,7 @@ void AVectraLab::TestGraphics()
             Verify(Tops==3,TEXT("home and workbench wood"));
             // Check the actual generated fence at grazing angles. Each
             // picket has two seams, a vertical grain and five exposed faces.
-            int32 Boards=0,Blossoms=0;
+            int32 Boards=0,RoadsideBoards=0,Blossoms=0;
             for(auto* Part:Office->GetComponentsByTag(UProceduralMeshComponent::StaticClass(),TEXT("CedarFacing")))
             {
                 auto* Face=CastChecked<UProceduralMeshComponent>(Part);
@@ -167,7 +167,12 @@ void AVectraLab::TestGraphics()
                 {
                     const FVector2D UV=V[I+6].UV0-V[I].UV0;
                     const FVector Rise=V[I+6].Position-V[I].Position;
-                    Valid &= Rise.Z>150. && FMath::Abs(UV.X*106.-Rise.Z)<.01 && FMath::Abs(UV.Y)<.001;
+                    // The low run by the road uses a 43 cm core plus 1 cm of facing.
+                    // Identify it by position so an undersized privacy board still fails.
+                    const bool bRoadside=V[I].Position.Y < -800.;
+                    if(bRoadside) ++RoadsideBoards;
+                    Valid &= bRoadside ? FMath::Abs(Rise.Z-44.)<.01 : Rise.Z>150.;
+                    Valid &= FMath::Abs(UV.X*106.-Rise.Z)<.01 && FMath::Abs(UV.Y)<.001;
                     if(I>0) Valid &= !V[I].UV0.Equals(V[I-12].UV0,.00001);
                     ++Boards;
                 }
@@ -193,7 +198,8 @@ void AVectraLab::TestGraphics()
                 }
                 if(Valid) ++Blossoms;
             }
-            UE_LOG(LogTemp,Display,TEXT("ENVY_YARD_CHECK boards=%d flowerGroups=%d"),Boards,Blossoms);
+            UE_LOG(LogTemp,Display,TEXT("ENVY_YARD_CHECK boards=%d flowerGroups=%d roadside=%d"),Boards,Blossoms,RoadsideBoards);
+            Verify(RoadsideBoards==167,TEXT("low roadside cedar count"));
             Verify(Boards==496 && Blossoms>0,TEXT("both cedar runs and joined flowers"));
             const float ExpectedTier=LastVisualStage>0 ? 1.f : 0.f;
             int32 Cards=0,Secondary=0,Wrong=0;
@@ -398,16 +404,21 @@ void AVectraLab::TestGraphics()
         Verify(Value(TEXT("r.HZBOcclusion"))==1 &&
             Value(TEXT("r.TemporalAA.Quality"))==2 &&
             Value(TEXT("r.Lumen.ScreenProbeGather.TracingOctahedronResolution"))==5 &&
-            Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"))==24 &&
+            Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"))==32 &&
             Value(TEXT("r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor"))==2 &&
             Value(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO"))==1 &&
             Value(TEXT("r.ScreenPercentage"))==100 &&
             Value(TEXT("r.SecondaryScreenPercentage.GameViewport"))==100 &&
             RoomLighting(2.f,1.45f) &&
             Value(TEXT("r.AntiAliasingMethod"))==Graphics.AAMethod() &&
-            Value(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"))==4 &&
+            Value(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"))==3 &&
             Value(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"))==2 &&
-            Value(TEXT("r.VolumetricFog.GridPixelSize"))==12 &&
+            Value(TEXT("r.VolumetricFog.GridPixelSize"))==16 &&
+            Value(TEXT("r.VolumetricFog.GridSizeZ"))==72 &&
+            Value(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"))==2 &&
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace")) &&
+            FMath::IsNearlyEqual(IConsoleManager::Get().FindConsoleVariable(
+                TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"))->GetFloat(),.26f) &&
             Value(TEXT("r.Lumen.Reflections.DownsampleFactor"))==2 &&
             Value(TEXT("r.DynamicGlobalIlluminationMethod"))==1,TEXT("native quality gather"));
         Graphics.ScaleIndex=1;
@@ -545,6 +556,9 @@ void AVectraLab::TestGraphics()
         CheckMix(TEXT("room tone keeps effects, environment and interface levels"));
     });
     Shot(32.59f,TEXT("Audio.png"));
+    Key(32.73f,EKeys::PageDown);
+    At(32.94f,[this,Verify](){Verify(AudioRow==5,TEXT("show entertainment volume"));});
+    Shot(32.98f,TEXT("AudioCast54.png"));
     Key(33.08f,EKeys::T);
     Key(33.34f,EKeys::Escape);
     At(33.85f,[this,Verify,CheckMix,InitialMusic,InitialStation,InitialMute](){

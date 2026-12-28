@@ -127,7 +127,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     else if (Dispatch==EDispatch::Carrying)
     {
         if (!AtDeskRoom) SenderName=WalkDeskBedroom ? TEXT("PACKING   /   BEDROOM") : TEXT("PACKING   /   LIVING ROOM");
-        NextAction=WalkCertified46 ? TEXT("Pack beside PC or return to mat.") : TEXT("Score only. Pack or retest.");
+        NextAction=WalkCertified46 ? TEXT("Pack beside PC or return to mat.") : TEXT("Pack as is or return to the mat.");
     }
     else if (Kit==EKit::Empty)
     {
@@ -162,7 +162,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         SenderName=(AtBenchRoom ? TEXT("WORKBENCH   /   ") : WalkBenchBedroom ? TEXT("BEDROOM BENCH / ") :
             TEXT("LIVING ROOM BENCH / "))+GB(Sim.GetOrder().Lab.Board().MemoryGB);
         if (Sim.IsRunning())
-            NextAction=FString::Printf(TEXT("Testing card   /   %d%%"),FMath::FloorToInt(100.f*Sim.Progress()));
+            NextAction=RelayStatus54;
         else if (!VrmOk) NextAction=TEXT("Service the power stage.");
         else if (WalkGuide40==EGuide40::Capacity) NextAction=TEXT("Select the ")+WalkSize+TEXT(" layout.");
         else if (Edited40 && IsSecured() && bRigConnected && (Fault40 || Sim.HasResult()))
@@ -170,7 +170,9 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         else if (NeedsReview40) NextAction=TEXT("Review fault on Relay.");
         else if (WalkGuide40==EGuide40::Score) NextAction=FString::Printf(TEXT("Relay   /   %s of %s pts"),*Digits(Sim.GetOrder().Lab.LastScore()),*Digits(Sim.RequiredScore()));
         else if (WalkGuide40==EGuide40::Passed && IsSecured())
-            NextAction=WalkCertified46 ? TEXT("Lift card from the bench.") : TEXT("Lift score-only card or retest.");
+            NextAction=WalkCertified46 ? TEXT("Lift card from the bench.") :
+                !(Sim.CraftMarksForJob(Sim.JobIndex())&Vectra::Craft::Prep) ?
+                TEXT("Ship as is or earn an assembly mark.") : TEXT("Ship as is or revise at the bench.");
         else if (ReflowDesign!=INDEX_NONE) NextAction=TEXT("Wait for reflow to finish.");
         else if (!Sim.Assembled()) NextAction=TEXT("Assemble the card.");
         else if (!IsSecured()) NextAction=TEXT("Fasten the cooler.");
@@ -211,23 +213,27 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     }
     // No synthetic E prompts. Keep instructions for the current object in
     // reach, including the second action for a full mug or a finished card.
-    if(NormalRoute && Lift && HasPrompt && Dispatch==EDispatch::Bench && !Sim.IsRunning() && !UsePC && !bPhoneOpen)
+    FString Advice53;
+    const bool AtLift53=Lift && Dispatch==EDispatch::Bench;
+    const bool AtPack53=Pack && Dispatch==EDispatch::Carrying;
+    if(NormalRoute && (AtLift53 || AtPack53) && HasPrompt && !Sim.IsRunning() && !UsePC && !bPhoneOpen)
     {
-        const int Turn50=Runs37.PreviewTurn50(Sim);
-        const int Stars50=Sim.RatingFor(Sim.JobIndex(),Turn50);
-        const int Net50=Sim.ProjectedProfit(Sim.GetOrder().Lab.Selection());
-        FString Terms50=FString::Printf(TEXT("$%d net   /   %s %d/5 est."),Net50,*WalkerBuyer,Stars50);
-        if(Sim.BuildSpec().Buyer==1 && Turn50)
-            Terms50+=FString::Printf(TEXT("   /   %d of %d FPS"),Turn50,Sim.TurnGoal41(Sim.JobIndex()));
-        if(!WalkCertified46)
+        const auto Sale53=Runs37.Shipment53(Sim);
+        if(Sale53.Stars)
         {
-            const char* Why50=Matched37 ? Vectra::FRunBook37::StabilityBlock46(Runs37.Latest.Defects,true,
-                Runs37.Marks40,true,static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40)) : nullptr;
-            Terms50+=TEXT("   /   ");
-            Terms50+=Why50 ? UTF8_TO_TCHAR(Why50) : TEXT("No stability award");
+            Status=FString::Printf(TEXT("$%d pickup   /   $%d net   /   %s %d/5 est.   /   %s"),
+                Sale53.Pickup,Sale53.Net(),*WalkerBuyer,Sale53.Stars,
+                Sale53.Certified ? TEXT("Certified") : TEXT("No stability award"));
+            if(AtLift53) Status=WalkKeys.Label(EKeys::R)+TEXT(" Revise   /   ")+Status;
+            if(Edited40) Advice53=TEXT("Last test shown. Run Relay again to use your new settings.");
+            else if(Sale53.Stars<5)
+            {
+                Advice53=AtPack53 ? TEXT("Back at the mat   /   ") : TEXT("");
+                Advice53+=UTF8_TO_TCHAR(Sale53.Advice);
+            }
+            if(Sim.BuildSpec().Buyer==1 && Sale53.Turn)
+                Status+=FString::Printf(TEXT("   /   %d of %d FPS"),Sale53.Turn,Sim.TurnGoal41(Sim.JobIndex()));
         }
-        else if(Edited40) Terms50+=TEXT("   /   Last test only");
-        Status=WalkKeys.Label(EKeys::R)+TEXT("  Revise   /   ")+Terms50;
     }
     const bool Context=!BoxChanged && !Status.IsEmpty() && (!NormalRoute || bOnSofa || Break || Lift || (Pack && Dispatch==EDispatch::Carrying) || ShowPrinterHint ||
         ((UseBench || UseMonitor) && !Sim.IsRunning() && (NeedsReview40 || WalkGuide40==EGuide40::Score || WalkGuide40==EGuide40::Capacity)) ||
@@ -292,11 +298,13 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     }
     const float SKeyW=StatusKey.IsEmpty() ? 0.f : 22.f;
     const float InfoArea=Context ? FMath::Min(AllowedWidth,28.f+(StatusKey.IsEmpty() ? 0.f : SKeyW+8.f)+HudTextWidth(StatusRest,17.f)) : 0.f;
-    const float ActionWidth=FMath::Max(KeyArea,InfoArea);
+    const bool ShowAdvice53=Context && !Advice53.IsEmpty();
+    const float AdviceW53=ShowAdvice53 ? FMath::Min(AllowedWidth,28.f+HudTextWidth(Advice53,17.f)) : 0.f;
+    const float ActionWidth=FMath::Max(AdviceW53,FMath::Max(KeyArea,InfoArea));
     const float InfoY=HasPrompt ? ActionY-29.f : ActionY;
     if (ActionWidth>0)
     {
-        const float ActionTop=Context ? InfoY-17 : ActionY-19;
+        const float ActionTop=Context ? InfoY-(ShowAdvice53 ? 43.f : 17.f) : ActionY-19;
         Card(HudCX-.5f*ActionWidth,ActionTop,ActionWidth,ActionY+19-ActionTop,7);
         if (!StatusKey.IsEmpty())
             Keycap(HudCX-InfoArea*.5f+14.f,InfoY-10.f,SKeyW,20.f);
@@ -311,7 +319,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     const double FirstAir47=Vectra::LateShift47::FirstAir(Sim.JulesApprovedAt47(),Vectra::StartMinute,Vectra::SecondsPerMinute);
     const double AirAge47=Vectra::LateShift47::LiveAge(Sim.ElapsedSeconds(),FirstAir47,Vectra::SecondsPerMinute);
     const bool ShowJules47=AirAge47>=0. && RadioStation==2 && (MoveInBits&2) && RadioVolume>0 && !bPhoneOpen &&
-        !bAtGarage44 && (Home.TVChannel()==0 || Home.TVChannel()>3 || Vectra::AmbienceGain(GetWorld())==0.f) &&
+        !bAtGarage44 && (Home.TVChannel()==0 || Home.TVChannel()>3 || Vectra::MediaGain54(GetWorld())==0.f) &&
         Vectra::StudioMaster(TEXT("Report91"));
     if(ShowNews || ShowJules47)
     {
@@ -319,6 +327,8 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         Plate(HudCX-303,21,2.5f,20,1.25f,StudioLime);
     }
     HudFill.Flush(Canvas);
+    if(ShowAdvice53)
+        HudUI.Body(Advice53,HudCX,InfoY-26,17,Swatch(0xFFD284),.5f,AdviceW53-22);
     if(ShowJules47)
     {
         HudUI.Type(TEXT("JULES"),HudCX-290,31,15,StudioLime,600,0.f,101);

@@ -19,7 +19,9 @@
     // Announce only new information. The first projection after loading a
     // company silently restores the archive, including any missed broadcast.
     const unsigned NewCalls47=Inbox47.Mask & ~Phone3D.HeardOffers;
-    if(PhoneAllowed && !HomeArrival && !Phone3D.CallPlaying)
+    // Defer the next alert while a reply is being read. Never replace it
+    // mid-sentence with the radio recap or a listener lead.
+    if(PhoneAllowed && !HomeArrival && !Phone3D.CallPlaying && Phone3D.JulesAnswer<0)
     {
         if(Phone3D.InboxReady && NewCalls47)
         {
@@ -157,6 +159,8 @@
         int32 PhoneStep=0;
         bool ToggleGuidance=false;
         bool SwitchCalls47=HitPhoneKey(EKeys::C);
+        int32 AskJules=INDEX_NONE;
+        bool Follow54=false;
         bool NoticeCalls47=false;
 
         // Direct mouse-click hit-testing onto the live 3D phone screen (full keyboard parity kept!).
@@ -197,7 +201,17 @@
                         SwitchCalls47=true;
                     else if (PhoneTab==1 && Phone3D.Calls)
                     {
-                        if(Px.X>=18 && Px.X<=342 && Px.Y>=475 && Px.Y<=537) Trigger=true;
+                        if(Phone3D.JulesPage)
+                        {
+                            if(Px.X>=18 && Px.X<=342)
+                            {
+                                if(Px.Y>=410 && Px.Y<451) AskJules=0;
+                                else if(Px.Y>=455 && Px.Y<496) AskJules=1;
+                                else if(Px.Y>=501 && Px.Y<545) Trigger=true;
+                            }
+                        }
+                        else if(Px.X>=18 && Px.X<=342 && Px.Y>=475 && Px.Y<=537) Trigger=true;
+                        else if(Px.X>=18 && Px.X<=342 && Px.Y>=387 && Px.Y<=460) Follow54=true;
                         if(Px.X>=18 && Px.X<=342 && Px.Y>=550 && Px.Y<=598) PhoneStep=Px.X<180 ? -1 : 1;
                     }
                     else if (PhoneTab==1 && EliActive && !EliReply36 && Px.X>=18 && Px.X<=342 && Px.Y>=382 && Px.Y<=489)
@@ -355,6 +369,20 @@
         }
     }
 
+    bool JulesOpen=bPhoneOpen && PhoneAllowed && PhoneTab==1 && Phone3D.Calls &&
+        Vectra::Jules::IsRecording(Phone3D.SelectedCall);
+#if !UE_BUILD_SHIPPING
+    if(bAutomated && FParse::Param(FCommandLine::Get(),TEXT("JulesVoiceOnly52"))) JulesOpen=false;
+#endif
+    if(!JulesOpen && Phone3D.JulesPage) Phone3D.ResetJules();
+    if(JulesOpen && Phone3D.JulesPage!=Phone3D.SelectedCall)
+    {
+        Phone3D.ResetJules();
+        Phone3D.JulesPage=Phone3D.SelectedCall;
+        Phone3D.JulesOpened=WorldNow;
+    }
+    if(bDialogue54 && LineKey54.StartsWith(TEXT("J")) && !LineKey54.StartsWith(TEXT("June")) && (!JulesOpen || Phone3D.JulesAnswer<0)) Hush54();
+    JulesBehavior.Update(*this,JulesOpen,Phone3D.CallPlaying!=0 || (JulesOpen && bDialogue54),WorldNow);
     // Push live state onto the 3D smartphone held in the player's right hand.
     if (Walker)
     {

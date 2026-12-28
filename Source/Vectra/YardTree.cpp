@@ -157,7 +157,29 @@ namespace Vectra::YardCanopy
                     UV.Emplace(T,.5+.5*Edge*UVWidth);
                 };
                 Point(0.,0.,0.);
-                if(Broadleaf || Detail==EBlade::NearShadow)
+                if(Detail==EBlade::NearShadow)
+                {
+                    // The stationary leaves also sit at eye level. Spend
+                    // their eight triangles on four rounded pairs rather
+                    // than a six-corner outline around a central vertex.
+                    constexpr double Distance53[]={.102,.337,.596,.813};
+                    constexpr double Shoulder53[]={.506,.957,.879,.444};
+                    for(int32 Row=0;Row<4;++Row)
+                    {
+                        const double T=Distance53[Row];
+                        for(double E:{-1.,1.})
+                            Point(T+.17*E*Bend*T*(1.-T),E,Shoulder53[Row]*(1.+.069*E*Bend));
+                    }
+                    Point(1.,0.,0.);
+                    for(int32 K=0;K<8;++K)
+                    {
+                        const int32 A=BaseIndex+K,B=A+1,C=A+2;
+                        if((K%2==0)==(Sign>0.)) Indices.Append({A,C,B});
+                        else Indices.Append({A,B,C});
+                    }
+                    continue;
+                }
+                if(Broadleaf)
                 {
                     // Run clockwise around a tapered base, rounded shoulders
                     // and a fine tip. Unequal margins avoid mirrored outlines.
@@ -182,27 +204,23 @@ namespace Vectra::YardCanopy
                             }
                             return;
                         }
-                        // A narrow petiole, broad shoulder and a drawn-out
-                        // tip. Spend the samples at changes of curvature.
-                        // Only the low, reachable sprays get rounded shoulders
-                        // on both sides of the main lobe. Keep the same rib fan
-                        // and the original silhouette of the shadow cards.
-                        constexpr double Shape[]={.079,.17,.304,.387,.456,.508,.592,.718,.856};
-                        constexpr double Maple[]={.116,.78,.60,.91,1.11,.88,.54,.64,.22};
-                        constexpr int32 NearSamples[]={0,2,4,6,8};
-                        constexpr int32 ShadowSamples[]={1,4,7};
-                        const double Lobe=.64+.21*Camber+.11*E*Bend;
-                        const int32 Count=Detail==EBlade::Close ? 9 : Detail==EBlade::Near ? 5 : 3;
+                        // Roll over each lobe before tapering to the tip.
+                        // The intermediate and close leaves keep their old
+                        // vertex counts, UVs follow the cupped surface.
+                        constexpr double Shape[]={.070,.154,.231,.302,.397,.469,.555,.686,.847};
+                        constexpr double Maple[]={.215,.644,.749,.708,.982,1.053,.943,.627,.276};
+                        constexpr double NearShape[]={.109,.266,.443,.644,.822};
+                        const double Lobe=.66+.19*Camber+.10*E*Bend;
+                        const int32 Count=Detail==EBlade::Close ? 9 : 5;
                         for(int32 J=0;J<Count;++J)
                         {
                             const int32 K=E>0. ? J : Count-1-J;
-                            const int32 Index=Count==9 ? K : Count==5 ? NearSamples[K] : ShadowSamples[K];
-                            const double V=Shape[Index];
+                            const double V=Count==9 ? Shape[K] : NearShape[K];
                             const double U=V+V*(1.-V)*(.15*E*Bend-.14*Camber);
                             const double Broad=FMath::Sin(UE_DOUBLE_PI*V);
-                            const double Span=Broad*(1.22-.54*V+.061*E*Camber)
-                                *(1.-.16*FMath::SmoothStep(.58,.93,V));
-                            Point(U,E,Count==9 ? FMath::Lerp(Span,Maple[K]*1.23,Lobe) : Span);
+                            const double Span=FMath::Sqrt(Broad)*(1.15-.37*V+.061*E*Camber)
+                                *(1.-.36*FMath::SmoothStep(.53,.94,V));
+                            Point(U,E,Count==9 ? FMath::Lerp(Span,Maple[K]*1.14,Lobe) : Span);
                         }
                     };
                     Margin(1.);
@@ -333,7 +351,7 @@ namespace Vectra::YardCanopy
         }
 
         struct FLayer { FPlant& Shape; UMaterialInterface* Finish; };
-        void Commit(AActor* Owner,UMaterialInterface* Finish,bool Shadows,int32 WindIndex=INDEX_NONE,
+        UProceduralMeshComponent* Commit(AActor* Owner,UMaterialInterface* Finish,bool Shadows,int32 WindIndex=INDEX_NONE,
                     std::initializer_list<FLayer> Layers={})
         {
             auto* Mesh=NewObject<UProceduralMeshComponent>(Owner);
@@ -364,6 +382,7 @@ namespace Vectra::YardCanopy
                 ++Section;
             }
             Mesh->RegisterComponent();
+            return Mesh;
         }
     };
 }
@@ -844,7 +863,7 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
     // stream. YardLife reads the foot of the last root collar for the climb.
     auto* Collar=Finish(Cylinder,{.084f,.057f,.038f},false);
     Collar->ComponentTags.Add(TEXT("GardenBark"));
-    FPlant Grove,Brush,Canopy[4],Clay;
+    FPlant Grove,Brush,Canopy[4],Clay,Petals,Pollen;
     const FVector Saplings[]={{-684.,1423.11,-18.},{-387.,1473.64,-18.},{-125.,1312.43,-18.}};
     const double Heights[]={342.,416.,310.};
     for(int32 Tree=0; Tree<3; ++Tree)
@@ -913,6 +932,38 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
         Earth.Revolve(P,{{11.6*S,21.5*S},{10.*S,22.*S},{4.*S,22.6*S},{0.,22.5*S}},24);
         const bool Upright=Type%2!=0;
         const double Phase=P.X*2.16+P.Y*.61;
+        // Offset chips in the soil, little paired leaves at the crown,
+        // and a few open flowers rising through the taller patio pots.
+        // Keep the planting stream and the three garden sections intact.
+        for(int K=0;K<18;++K)
+        {
+            const double Heading=K*137.51+Phase;
+            const FVector Radial=FRotator(0.,Heading,0.).Vector();
+            const double Radius=3.8+.32*K;
+            const FVector Bed=P+(Radial*Radius+FVector(0.,0.,22.93-.085*Radius))*S;
+            Brush.Leaf(Bed,{9.,Heading+70.,0.},S*(1.15+.21*(K%6)),S*.41,S*.44,2,false,true);
+            if(K%4!=0) continue;
+            for(double Sign:{-1.,1.})
+                Canopy[1].Blade(Bed-FVector(0.,0.,.32*S),{41.,Heading+Sign*51.,Sign*14.},
+                    4.8*S,1.25*S,1.43*S,FPlant::EBlade::Oval);
+        }
+        if(Type==1)
+        {
+            for(int K=0;K<3;++K)
+            {
+                const double Heading=Phase+K*137.51;
+                const FVector Out=FRotator(0.,Heading,0.).Vector();
+                const FVector BasePoint=P+(Out*5.+FVector(0.,0.,21.7))*S;
+                const FVector Tip=(Out*(6.+K)+FVector(0.,0.,23.+K*3.))*S;
+                const FPath Flower{{FVector::ZeroVector,Tip*.48-Out*2.,Tip},{.19*S,.15*S,.095*S}};
+                Canopy[1].Branch(BasePoint,Flower,4,3);
+                const FVector Head=BasePoint+Tip;
+                for(int J=0;J<7;++J)
+                    Petals.Leaf(Head,{8.+(J%3)*6.,Heading+J*(360./7.),J%2 ? 8. : -7.},
+                        S*(1.98+.16*(J%3)),S*.69,S*.61,2);
+                Pollen.Revolve(Head,{{.71*S,-.16*S},{.63*S,.32*S},{.32*S,.59*S},{0.,.66*S}},8);
+            }
+        }
         for(int32 I=0; I<9; ++I)
         {
             const double Yaw=I*137.51+Phase;
@@ -1076,9 +1127,8 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
     // previous patches to the sunlit strip below the patio. Their roots
     // sit within 2 cm of the Garden pivot, with stems, sepals and ray
     // florets in the same wind group and no extra shadow geometry.
-    FPlant Petals,Pollen;
     const FVector2D Patches[]={{-361.,1112.},{-65.,1149.},{-475.,1210.},{-260.,1256.},
-        {371.,313.},{372.,94.},{-22.,1398.},{-396.,886.}};
+        {371.,313.},{372.,94.},{-22.,1398.},{-396.,886.},{368.,-94.},{373.,236.}};
     for(const FVector2D& Patch : Patches)
     for(int32 I=0;I<8;++I)
     {
@@ -1122,8 +1172,8 @@ void Vectra::PlantYard(AActor* Rig, UStaticMesh* Cube, UStaticMesh* Cylinder, US
     auto* Terracotta=Bark({.352f,.116f,.053f});
     Terracotta->SetScalarParameterValue(TEXT("Grain"),0.f);
     Terracotta->SetScalarParameterValue(TEXT("Stone"),.55f);
-    Clay.Commit(Rig,Terracotta,true);
-    Earth.Commit(Rig,Bark({.049f,.028f,.013f}),false);
+    Clay.Commit(Rig,Terracotta,true)->ComponentTags.Add(TEXT("YardClay"));
+    Earth.Commit(Rig,Bark({.049f,.028f,.013f}),false)->ComponentTags.Add(TEXT("YardPotSoil"));
     // Fallen maple leaves use the same lobed, cupped outline as the lowest
     // living sprays. Keep the drifts at the windward face of each kerb and
     // clear of the court, feeding dish, gate, puddles and playable surfaces.

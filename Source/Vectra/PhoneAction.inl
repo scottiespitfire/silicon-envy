@@ -15,8 +15,66 @@ else
     }
     else if(PhoneTab==1 && Phone3D.Calls && Inbox47.Count)
     {
-        if(Scroll)
+        // Keep left/right and wheel browsing. Both questions are also
+        // reachable by clicking their rows on the physical phone.
+        const int Related54=Vectra::LateShift47::Related54(Inbox47,Phone3D.SelectedCall);
+        const bool PlayRelated54=Related54 && (Follow54 || HitPhoneKey(EKeys::Down));
+        if(PlayRelated54)
         {
+            Phone3D.SelectedCall=Related54;
+            Phone3D.CallPlaying=0;
+            Trigger=true;
+        }
+        if(Phone3D.JulesPage && Phone3D.JulesPage==Phone3D.SelectedCall)
+        {
+            if(HitPhoneKey(EKeys::Up)) AskJules=0;
+            else if(HitPhoneKey(EKeys::Down)) AskJules=1;
+        }
+        if(AskJules!=INDEX_NONE && Phone3D.JulesPage && Phone3D.JulesPage==Phone3D.SelectedCall)
+        {
+            const auto Talk=Vectra::Jules::Recall(Sim);
+            const uint8 Topic=Talk.Bit(AskJules);
+            const uint8 Before=JulesTopics;
+            Phone3D.CallPlaying=0;
+            if(Phone3D.Incoming==Phone3D.SelectedCall) Phone3D.Incoming=0;
+            Phone3D.JulesAnswer=AskJules;
+            Phone3D.JulesRepeat=(Before&Topic)!=0;
+            // Keep a response stable if a broadcast starts while it's being
+            // read. Only a new question can change the selected reply.
+            bool Direct=false;
+#if !UE_BUILD_SHIPPING
+            Direct=bAutomated && FParse::Param(FCommandLine::Get(),TEXT("JulesDirect52"));
+#endif
+            Phone3D.JulesTopic=Topic;
+            Phone3D.JulesLine=Vectra::Jules::Answer(Sim,Talk,AskJules,Before,Phone3D.JulesRepeat,Direct);
+            PhoneFeedbackUntil=-1.;
+            JulesTopics|=Topic;
+            Hush54();
+            if(Before!=JulesTopics && !SaveProgress(true)) JulesTopics=Before;
+            else if(!bMuted && JulesBehavior.HasMic())
+            {
+                const TCHAR* Take54=Vectra::Jules::VoiceKey54(Sim,Talk,AskJules,Before,Phone3D.JulesRepeat,Direct);
+                if(!Speak54(Take54)) Vectra::PlayStudioCue(GetWorld(),Vectra::UiConfirm);
+            }
+        }
+        else if(Scroll && !PlayRelated54)
+        {
+            // A broadcast can arrive while the player is reading a reply.
+            // Preserve its notification, but do not let the deferred alert
+            // replace the page selected by this keypress on the next frame.
+            if(Phone3D.JulesAnswer>=0 && NewCalls47)
+            {
+                for(int32 I=0;I<Inbox47.Count;++I)
+                {
+                    const int32 Clip=Inbox47.Items[I];
+                    if(NewCalls47 & (1u << (Clip-91)))
+                    {
+                        Phone3D.Incoming=Clip;
+                        break;
+                    }
+                }
+                Phone3D.HeardOffers|=Inbox47.Mask;
+            }
             int32 CurrentIndex=0;
             for(int32 I=0;I<Inbox47.Count;++I) if(Inbox47.Items[I]==Phone3D.SelectedCall) CurrentIndex=I;
             Phone3D.SelectedCall=Inbox47.Items[(CurrentIndex+Scroll+Inbox47.Count)%Inbox47.Count];
@@ -25,12 +83,15 @@ else
         }
         else if(Trigger)
         {
+            Hush54();
+            Phone3D.JulesAnswer=-1;
+            Phone3D.JulesLine.Reset();
             const int32 Clip=Phone3D.SelectedCall;
             if(Phone3D.Incoming==Clip) Phone3D.Incoming=0;
             const auto* Take=Vectra::StudioMaster(*FString::Printf(TEXT("Report%d"),Clip));
             if(Phone3D.CallPlaying) Phone3D.CallPlaying=0;
             else if(!Take) Feedback(TEXT("Transcript only"));
-            else if(bMuted || Vectra::NoticeGain(GetWorld())<=0.f) Feedback(TEXT("Phone audio muted"));
+            else if(bMuted || Vectra::DialogueGain54(GetWorld())<=0.f) Feedback(TEXT("Phone audio muted"));
             else
             {
                 Phone3D.CallPlaying=Clip;

@@ -164,8 +164,55 @@ namespace Vectra
             if(!D.bThermalPasteApplied || D.ThermalPasteCoverage<.80f) return "Clean the die. Spread fresh paste across at least 90%.";
             if(State==Throttled40) return "Try stock clocks and more fan cooling, then retest.";
             if(State==Unstable40) return "Restore stock clocks and voltage, then retest.";
-            if(!(Marks&Craft::Prep)) return "Earn an assembly mark, e.g. 95% on each pad. Retest.";
+            if(!(Marks&Craft::Prep)) return "For an assembly mark, cover 90% of the die with paste. Retest.";
             return "Run Relay again to check the assembled card.";
+        }
+        // Snapshot the live invoice, not the best or pinned run. Challenge
+        // cash was already paid. An edited tune has no value until tested.
+        struct FShipment53
+        {
+            int Pickup=0, Parts=0, Stars=0, Turn=0, Prep=0;
+            bool Certified=false, Priority=false;
+            const char* Advice="";
+            int Net() const { return Pickup-Parts; }
+        };
+        FShipment53 Shipment53(const FCompanySimulation& S) const
+        {
+            if(S.IsRunning() || !S.MeetsSpec() || S.GetOrder().Lab.Selection()!=S.Tier() ||
+               (S.Dispatch()!=EDispatch::Bench && S.Dispatch()!=EDispatch::Carrying)) return {};
+            const int Job=S.JobIndex(), Marks=S.CraftMarksForJob(Job);
+            FShipment53 Sale;
+            Sale.Pickup=S.PriceFor(Job)+S.CertifiedPremium();
+            Sale.Parts=S.PartsCost();
+            Sale.Turn=PreviewTurn50(S);
+            Sale.Stars=S.RatingFor(Job,Sale.Turn);
+            Sale.Prep=Craft::GradeCount(Marks&Craft::Prep);
+            Sale.Certified=(Marks&Craft::Stable)!=0;
+            Sale.Priority=S.PriorityMet(Job,Sale.Turn);
+            const bool Matched=Latest.Id && Latest.Job==Job && Latest.Passed &&
+                Latest.Score==S.GetOrder().Lab.LastScore() && Latest.Spec==S.BoardAt(S.Tier()) &&
+                SameDesign40(Latest.Product,S.BuildSpec());
+            if(!Sale.Certified)
+            {
+                Sale.Advice=Matched ? Remedy50(Latest.Defects,Marks,static_cast<EQuality40>(LastState40)) :
+                    "Run Relay again for a complete reading.";
+            }
+            else if(Sale.Prep<3)
+            {
+                if(!(Marks&Craft::Contact)) Sale.Advice="Cover 90% of the die with paste. Retest.";
+                else if(!(Marks&Craft::Pads)) Sale.Advice="Center each pad at 95% or better. Retest.";
+                else Sale.Advice="Reflow all joints at 215-235 C. Retest.";
+            }
+            else if(!Sale.Priority)
+            {
+                const int Buyer=S.BuildSpec().Buyer;
+                if(Buyer==1 && S.Capacity(Job)<8) Sale.Advice="4 GB limits this turn. Try more VRAM next order.";
+                else if(Buyer==1) Sale.Advice="Tune for a faster hairpin and retest.";
+                else if(!Buyer && S.JobBoard(Job).MemoryGB>=8) Sale.Advice="Increase cooling. Retest below 72 C.";
+                else Sale.Advice=S.BuyerGoal(Job,Buyer);
+            }
+            else Sale.Advice="Buyer goal met. Ready to ship.";
+            return Sale;
         }
         // Only these recent run IDs carry an award breakdown. Migrated runs
         // may have a total without any marks. Never infer an item from a total.

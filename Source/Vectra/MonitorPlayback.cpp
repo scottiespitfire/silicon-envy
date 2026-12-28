@@ -78,9 +78,13 @@ void AVectraLab::TestMonitorPilot()
     Shot(5.15f,TEXT("SidePanel.png"));
     At(5.6f,[Aim](){Aim(-75.,391.);});
     Key(6.05f,EKeys::E);
-    Verify(7.f,TEXT("enter focused screen"),[this](){return View==EView::Test && Mode->Simulation.IsRunning();});
+    Verify(7.f,TEXT("enter focused screen"),[this,Pilot](){
+        return View==EView::Test && Mode->Simulation.IsRunning() &&
+            (!Pilot || (BenchWidget && BenchWidget->IsVisible() && BenchWidget->GetRenderTarget()));
+    });
     Shot(7.45f,TEXT("FocusPanel.png"));
     Key(8.20f,EKeys::Escape);
+    Shot(8.40f,TEXT("RetreatPanel.png"));
     Verify(9.f,TEXT("leave once"),[this](){return !bSettings && View==EView::Walk && Mode->Simulation.IsRunning();});
     Verify(13.10f,TEXT("unchanged sample"),[this](){
         return Mode->Simulation.MeetsSpec() && Mode->Simulation.ChipsFitted()==4 &&

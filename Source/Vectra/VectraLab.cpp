@@ -156,7 +156,8 @@ void AVectraLab::BeginPlay()
 #endif
         const bool RestoreDisplay=bAutomated && FParse::Param(FCommandLine::Get(),TEXT("VectraGraphicsRestart"));
         if(RestoreDisplay) Graphics.Read(GGameUserSettingsIni);
-        bRouteAudio=bAutomated && FParse::Param(FCommandLine::Get(),TEXT("VectraOutdoor")) &&
+        bRouteAudio=bAutomated && (FParse::Param(FCommandLine::Get(),TEXT("VectraOutdoor")) ||
+            FParse::Param(FCommandLine::Get(),TEXT("VectraFilm51"))) &&
             !FParse::Param(FCommandLine::Get(),TEXT("nosound"));
         Graphics.Configure(!bAutomated || FParse::Param(FCommandLine::Get(),TEXT("VectraGraphicsTest")));
         CreateStage();
@@ -284,8 +285,26 @@ void AVectraLab::BeginPlay()
             FPlatformMisc::RequestExit(false);
         });
     }
+    if (bAutomated && FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51")) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("VectraFilm51")))
+    {
+        float Start51=0.f,Span51=0.f;
+        FParse::Value(FCommandLine::Get(),TEXT("FilmStart="),Start51);
+        FParse::Value(FCommandLine::Get(),TEXT("FilmSeconds="),Span51);
+        if(Start51>0.f && Span51>=1.f && Span51<=25.f)
+        {
+            FTimerHandle Begin51,End51;
+            GetWorld()->GetTimerManager().SetTimer(Begin51,FTimerDelegate::CreateWeakLambda(this,[this](){
+                PlayerOwner->ConsoleCommand(TEXT("csvprofile start"));
+            }),Start51,false);
+            GetWorld()->GetTimerManager().SetTimer(End51,FTimerDelegate::CreateWeakLambda(this,[this](){
+                PlayerOwner->ConsoleCommand(TEXT("csvprofile stop"));
+            }),Start51+Span51,false);
+        }
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("VectraAudio")) ||
-        FParse::Param(FCommandLine::Get(), TEXT("VectraListen49"))) TestWorkshopMix();
+        FParse::Param(FCommandLine::Get(), TEXT("VectraListen49")) ||
+        (bAutomated && FParse::Param(FCommandLine::Get(), TEXT("VectraFilm51")))) TestWorkshopMix();
     if (FParse::Param(FCommandLine::Get(), TEXT("VectraSmoke")))
     {
         if (Walker && Office && ViewCamera && Surface && Pivot)
@@ -472,8 +491,14 @@ void AVectraLab::CreateStage()
     auto Light = [World, this](const FVector& Location, const FLinearColor& Tint, float Intensity)
     {
         AActor* Stand = World->SpawnActor<AActor>();
+        // Preserve the physical socket while the task circuit changes
+        // the local centre of its light. The socket follows bench yaw.
+        auto* Socket=NewObject<USceneComponent>(Stand);
+        Socket->SetMobility(EComponentMobility::Movable);
+        Stand->SetRootComponent(Socket);
+        Socket->RegisterComponent();
         UPointLightComponent* Lamp = NewObject<UPointLightComponent>(Stand);
-        Stand->SetRootComponent(Lamp);
+        Lamp->SetupAttachment(Socket);
         Lamp->SetMobility(EComponentMobility::Movable);
         Lamp->SetCastShadows(false);
         Lamp->bUseInverseSquaredFalloff = false;
@@ -490,6 +515,7 @@ void AVectraLab::CreateStage()
     Light(FVector(22, 7, 20), FLinearColor(0.80f, 0.91f, 1.0f), 1.85f);
     // Focused warm-neutral overhead bench task light for crisp PCB/copper/gold specular highlights.
     Light(FVector(4, 0, 52), FLinearColor(1.0f, 0.96f, 0.90f), 4.6f);
+    Home.BindInspectionLights(BayLights);
     // Dedicated blue-white electric spark flash light for short-circuit & VRM failure events.
     {
         AActor* SparkActor = World->SpawnActor<AActor>();
@@ -528,13 +554,7 @@ void AVectraLab::ApplyVisualPolish()
         P.bOverride_AmbientOcclusionRadius = true;
         P.AmbientOcclusionRadius = ApartmentAORadius;
     }
-    TInlineComponentArray<UPointLightComponent*> Lights(Office);
-    for (auto* Lamp : Lights)
-    {
-        if (!Lamp || !Lamp->ComponentHasTag(TEXT("ApartmentBounceLight"))) continue;
-        const bool IsCounter = Lamp->GetRelativeLocation().Y > 0.;
-        Lamp->SetIntensity((IsCounter ? 0.62f : 0.55f) * BounceLightMultiplier);
-    }
+    Home.SetBounce51(BounceLightMultiplier);
 }
 
 FVector AVectraLab::MemoryPad(int32 Index)
@@ -1371,7 +1391,7 @@ void AVectraLab::TickLiveBenchmarkSafety()
 
 void AVectraLab::UpdateFans()
 {
-    float TargetRPM = 0.f, AudioUsage=0.f;
+    float TargetRPM = 0.f, AudioUsage=0.f, Drive54=0.f;
     Vectra::EBenchCue47 Cue47{};
     const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
     if (!bTitle && Mode)
@@ -1384,12 +1404,14 @@ void AVectraLab::UpdateFans()
                 Sim.GetOrder().Lab.Board(), Sim.Progress(), LastTestedTuning, CurrentSiliconQuality(), GetBenchTuningConfig(), Defects);
             TargetRPM=FanSample.Reading.FanRPM;
             AudioUsage=FanSample.Reading.Usage;
+        Drive54=Vectra::ElectricDrive54(Runs37.Active.Id ? Runs37.Active.Tune : LastTestedTuning);
             Cue47=Vectra::BenchCue47(FanSample,Defects,Runs37.Active.Id ? Runs37.Active.Tune : LastTestedTuning);
         }
         else if (View==EView::Test && RelayPanel39.Running)
         {
             TargetRPM=RelayPanel39.FanRPM;
             AudioUsage=RelayPanel39.Load;
+        Drive54=Vectra::ElectricDrive54(ActiveTuning);
             Cue47=Vectra::BenchCue47(RelayPanel39.Data.Last,CurrentAssemblyDefects(),ActiveTuning);
         }
         else if (Sim.HasResult() && Sim.Assembled() && bRigConnected && BenchFailState == Vectra::EBenchFailReason::None)
@@ -1430,7 +1452,7 @@ void AVectraLab::UpdateFans()
                 FRotator(0., Base.Z, 0.).RotateVector(Home.ToolDelta(Home.Seats, Vectra::EquipMat));
         }
         Vectra::UpdateBenchFan(GetWorld(), Voice, Source,
-            bMuted || bSettings ? 0.f : AudioRPM,AudioUsage,Mode ? Mode->Simulation.BuildSpec().Cooler : 0,Cue47);
+            bMuted || bSettings ? 0.f : AudioRPM,AudioUsage,Mode ? Mode->Simulation.BuildSpec().Cooler : 0,Cue47,Drive54);
         BenchVoice = Voice;
     }
 }

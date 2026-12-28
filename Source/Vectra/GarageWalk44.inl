@@ -77,6 +77,7 @@ void Vectra::FGarageAudio49::Technician(UWorld* World,FVector Origin,const FGara
 
 void AVectraLab::ReturnHome44()
 {
+    if(Speaking54()) Hush54();
     GarageAudio49.Reset();
     GaragePreview45=INDEX_NONE;
     GarageTalkUntil48=-1.;
@@ -126,6 +127,8 @@ void AVectraLab::UpdateGarageRoute49()
     if(bAtGarage44!=InRoom)
     {
         bAtGarage44=InRoom;
+        if(!InRoom && Speaking54()) Hush54();
+        GarageAudio49.Shift.Previous=-1;
         GarageTalkUntil48=-1.;
         GarageReply48.Reset();
         GaragePreview45=Confirm44=Quote43=Action45=INDEX_NONE;
@@ -218,13 +221,32 @@ void AVectraLab::WalkGarage44()
     auto Sam48=Hired44 ? FShift48::GiveWay(FShift48::Sample(Lot44,Now44,bReducedMotion),
         Here.X,Here.Y,Walker->GarageCart45) : FShift48::Mat;
     const double Speaking48=GarageTalkUntil48-RoomTime48;
-    if(Hired44 && Speaking48>0. && !bReducedMotion && Sam48.Task==FShift48::ETask::Stand &&
+    const FVector Voice54=AWorkshopPawn::GarageOrigin44()+FVector(Sam48.X,Sam48.Y,133.);
+    if(!bReducedMotion && Speaking48>0.)
+        Sam48.Talking=FMath::SmoothStep(0.,.26,5.5-Speaking48)*FMath::SmoothStep(0.,.45,Speaking48);
+    if(Speaking54())
+    {
+        if(!Hired44 || bMuted) Hush54();
+        else
+        {
+            Move54(Voice54);
+            if(!bReducedMotion) Sam48.Mouth=Mouth54();
+        }
+    }
+    if(Hired44 && Speaking48>0. && !bReducedMotion && !Sam48.Yielding &&
+       (Sam48.Task==FShift48::ETask::Stand || Sam48.Task==FShift48::ETask::Assemble ||
+        Sam48.Task==FShift48::ETask::Qualify) &&
        Sam48.AlongX==0. && Sam48.AlongY==0.)
     {
         const double Angle48=FMath::RadiansToDegrees(FMath::Atan2(Here.Y-Sam48.Y,Here.X-Sam48.X));
         const double Turn48=std::remainder(Angle48-Sam48.Yaw,360.);
-        const double Blend48=FShift48::Clamp(FMath::Min(Speaking48,5.5-Speaking48)*3.);
-        Sam48.Glance=FMath::Clamp(Turn48< -150. ? Turn48+360. : Turn48,-46.,39.)*Blend48;
+        const double Age53=5.5-Speaking48;
+        const double Focus53=FMath::SmoothStep(0.,.34,Age53)*(1.-FMath::SmoothStep(1.1,1.85,Age53));
+        // Return attention to the work before the subtitle fades. A second
+        // shorter glance acknowledges the owner at the end of the line.
+        const double Again53=FMath::SmoothStep(3.8,4.35,Age53)*FMath::SmoothStep(0.,.77,Speaking48);
+        Sam48.Attention=(Focus53+.58*Again53)*(1.-FMath::SmoothStep(180.,265.,FVector::Dist2D(Here,FVector(Sam48.X,Sam48.Y,0.))));
+        Sam48.Glance=FMath::Clamp(Turn48< -150. ? Turn48+360. : Turn48,-46.,45.)*Sam48.Attention;
     }
     Vectra::UpdateGarageArt45(GarageSpace44,Surface,Lot44,Now44,Hired44,bReducedMotion,Sam48);
     const bool Quick=PlayerOwner->IsInputKeyDown(Walker->Bindings.Key(EKeys::LeftShift));
@@ -257,9 +279,9 @@ void AVectraLab::WalkGarage44()
     const float Size44=FMath::Min(Canvas->SizeX/1600.f,Canvas->SizeY/900.f);
     const float LeftPanel44=Canvas->SizeX*.5f-800*Size44, TopPanel44=Canvas->SizeY*.5f-450*Size44;
     const FStudioUI Panel44(Canvas,LeftPanel44,TopPanel44,Size44);
-    Panel44.Chip(49,48,397,65,StudioInk.CopyWithNewOpacity(.87f));
+    Panel44.Chip(49,48,454,65,StudioInk.CopyWithNewOpacity(.87f));
     Panel44.Type(Leased44?TEXT("CHERRY HILL   /   GARAGE"):TEXT("CHERRY HILL   /   TOUR"),71,81,19,StudioLime);
-    Panel44.Type(Money(Sim.Cash()),425,81,21,StudioWhite,600,1,103);
+    Panel44.Type(Money(Sim.Cash()),482,81,21,StudioWhite,600,1,115);
     const auto Press44=[&](const FKey& Key44){return PlayerOwner->WasInputKeyJustPressed(Key44);};
     const FKey& Build44=Walker->Bindings.Key(EKeys::B);
     const bool Setup44=Press44(EKeys::Tab) || Press44(Build44);
@@ -267,6 +289,8 @@ void AVectraLab::WalkGarage44()
         GetWorld()->GetTimeSeconds()>=StationReadyAt;
     if(Open44)
     {
+        if(LineKey54.StartsWith(TEXT("Sam"))) Hush54();
+        GarageTalkUntil48=-1.;
         GaragePreview45=GarageStyle45;
         Walker->SetWalking(false);
         PlayerOwner->bShowMouseCursor=true;
@@ -420,54 +444,93 @@ void AVectraLab::WalkGarage44()
     const double Reach48=Toward48|View44.Vector();
     const bool NearSam48=Hired44 && Reach48>0. && Reach48<=175. &&
         (Toward48-Reach48*View44.Vector()).SizeSquared()<27.*27.;
-    if(NearSam48 && RoomTime48>=StationReadyAt && Press44(Walker->Bindings.Key(EKeys::E)))
+    auto& Shift54=GarageAudio49.Shift;
+    using ERemark54=Vectra::FSamShift54::ERemark;
+    const bool Asked54=NearSam48 && RoomTime48>=StationReadyAt && Press44(Walker->Bindings.Key(EKeys::E));
+    const bool CanTalk54=Hired44 && !bSaveFailed && !Speaking54() && !Asked54 &&
+        !Press44(Walker->Bindings.Key(EKeys::E)) && RoomTime48>=StationReadyAt &&
+        RoomTime48>=GarageTalkUntil48 && !Sam48.Yielding &&
+        Sam48.Task==FShift48::ETask::Stand && !Sam48.AlongX && !Sam48.AlongY &&
+        Toward48.SizeSquared()<215.*215. && Reach48>0.;
+    const double Hour54=CanTalk54 ? Vectra::WorldTime(Now44).Hour : 12.;
+    const auto Remark54=Shift54.Observe(RoomTime48,Stage44,Hired44,CanTalk54,Hour54>=23. || Hour54<4.);
+    const bool Intro54=Remark54==ERemark54::Introduction ||
+        (Asked54 && Shift54.JustHired && Stage44==FRun44::Idle);
+    if(Asked54 || Remark54!=ERemark54::None)
     {
+        const Vectra::FSamHistory54 History54(Sim);
+        const bool Recall54=History54.Customer() && Stage44==FRun44::Idle && !Shift54.Remembered &&
+            Sam48.Task!=FShift48::ETask::Coffee && Remark54==ERemark54::None;
+        const TCHAR* Main54=nullptr;
+        const TCHAR* Extra54=nullptr;
+        const TCHAR* Memory54=nullptr;
         FString Answer48,Extra48;
         if(Sam48.Task==FShift48::ETask::Coffee)
         {
-            Answer48=TEXT("I left you the last clean mug. Yours is the one without solder on the handle.");
-            Extra48=TEXT("A few sips of coffee and I can hear which fan needs oil again.");
+            Main54=TEXT("SamCoffee"); Extra54=TEXT("SamMug");
+            Answer48=TEXT("Your clean mug is on the shelf. I left mine by the soldering iron.");
+            Extra48=TEXT("You can tell which mug is mine by the solder on the handle.");
         }
         else if(Lot44.Active>=0)
         {
             const FString Customer48=UTF8_TO_TCHAR(FRun44::Buyer(Lot44.Active));
+            // Quote the accepted revision and installed tools of this lot.
+            // A later upgrade cannot change the work already under way.
+            const int Units53=FRun44::Qty(Lot44.Active);
+            const FString Cards53=Units53==1 ? FString(TEXT("one card")) : FString::Printf(TEXT("%d cards"),Units53);
+            const TCHAR* Goal53=Lot44.Design==1 ? TEXT("power draw") : Lot44.Design==2 ? TEXT("cooling") :
+                Lot44.Design==3 ? TEXT("throughput") : TEXT("stability");
             switch(Stage44)
             {
                 case FRun44::Ready:
+                    Main54=TEXT("SamReady"); Extra54=TEXT("SamWage");
                     Answer48=Customer48+TEXT(" is on the board. Want me to take this one?");
                     Extra48=FString::Printf(TEXT("Assembly and test come to $%d. You still sign off on shipping."),
                         FRun44::Qty(Lot44.Active)*FRun44::Wage);
                     break;
                 case FRun44::Assembling:
                 case FRun44::Built:
-                    Answer48=Lot44.Auto ? TEXT("The little sleeves keep the contacts clean on the walk to the rig.") :
-                        TEXT("Leave the clamps loose until the board sits flat. Learned that one the hard way.");
-                    Extra48=Customer48+TEXT(" gets a full load test before we box anything up.");
+                    Main54=Lot44.Auto ? TEXT("SamAuto") : TEXT("SamManual"); Extra54=TEXT("SamDrift");
+                    Answer48=FString::Printf(TEXT("%s needs %s. The rig takes %d seconds for this run."),
+                        *Customer48,*Cards53,Lot44.TestSeconds());
+                    Extra48=Lot44.Auto ? FString::Printf(TEXT("I'll watch %s when I get this to the rig."),Goal53) :
+                        FString::Printf(TEXT("Keep an eye on %s when you start the test at the rig."),Goal53);
                     break;
                 case FRun44::Testing:
-                    Answer48=TEXT("The first few seconds are easy. I want to see how it behaves once the heat builds.");
-                    Extra48=TEXT("I'll take a steady reading over a flashy peak every time.");
+                    Main54=Lot44.Design==1 ? TEXT("SamPower") : Lot44.Design==2 ? TEXT("SamCool") :
+                        Lot44.Design==3 ? TEXT("SamSpeed") : TEXT("SamStable");
+                    Extra54=TEXT("SamDrift");
+                    Answer48=Lot44.Auto ? FString::Printf(TEXT("%s is on the rig. I'm checking %s under load."),*Customer48,Goal53) :
+                        FString::Printf(TEXT("For %s, I'd watch %s as the load builds."),*Customer48,Goal53);
+                    Extra48=FString::Printf(TEXT("That's %s in %d seconds. %s"),*Cards53,Lot44.TestSeconds(),
+                        (Lot44.Tools&2) ? TEXT("The upgraded rig earns its keep.") : TEXT("I watch for drift as the boards warm up."));
                     break;
                 case FRun44::Tested:
-                    Answer48=Customer48+TEXT(" passed. The parcel is on the scale for your signature.");
+                    Main54=TEXT("SamPass"); Extra54=TEXT("SamShip");
+                    Answer48=FString::Printf(TEXT("%s passed the %d-second run. You can sign off at dispatch."),
+                        *Customer48,Lot44.TestSeconds());
                     Extra48=TEXT("Shipping is yours. I'll keep the aisle clear.");
                     break;
                 case FRun44::Shipping:
+                    Main54=TEXT("SamRoad"); Extra54=TEXT("SamFirst");
                     Answer48=TEXT("It's on the road. We can collect at dispatch when the buyer has it.");
-                    Extra48=TEXT("That gap on the scale always makes me want to start another batch.");
+                    Extra48=TEXT("While we wait, look for your first approved model on the wall by the door.");
                     break;
                 default:
+                    Main54=TEXT("SamPaid"); Extra54=TEXT("SamFirst");
                     Answer48=Customer48+TEXT(" has the order. Their payment is waiting at dispatch.");
-                    Extra48=TEXT("Save the first receipt. You'll want to see it when this place fills up.");
+                    Extra48=TEXT("Your first model is on the wall by the door. We should frame its receipt.");
                     break;
             }
         }
         else
         {
+            Main54=Lot44.Stock ? TEXT("SamKits") : TEXT("SamEmpty");
+            Extra54=History54.Customer() ? TEXT("SamRig") : TEXT("SamFirst");
             Answer48=Lot44.Stock ? TEXT("Kits are on the trolley. Pick a buyer and I'll pull the sleeves.") :
                 TEXT("We're out of kits. Check the trolley before you promise anyone a delivery.");
-            Extra48=Lot44.Units()>1 ? FString::Printf(TEXT("%d cards out of this room already. Remember when it was just one bench?"),
-                Lot44.Units()) : TEXT("I still look at the first cards by the door when I come in.");
+            Extra48=History54.Customer() ? TEXT("I used to sit through every export. I'd rather be here building cards.") :
+                TEXT("Your first approval deserves a frame. It's on the wall by the door.");
         }
         // The history already survives a save and reload. Sam can remember
         // the actual customer, first approved model or a paid shift.
@@ -485,26 +548,81 @@ void AVectraLab::WalkGarage44()
         else if(Helped49>=15)
             Memory49=FString::Printf(TEXT("%d cards through my gloves. I'm keeping the old driver when we replace it."),Helped49);
         else if(Regular49>=0)
-            Memory49=FString::Printf(TEXT("That %s run is in our books. I still have the test notes by the lamp."),
+            Memory49=FString::Printf(TEXT("I still have the test notes for %s by the lamp."),
                 UTF8_TO_TCHAR(FRun44::Buyer(Regular49)));
         else if(First49.ApprovedAt>=0. && First49.Model[0])
             Memory49=FString::Printf(TEXT("The %s by the door is my favourite. Your first approval deserves a frame."),
                 UTF8_TO_TCHAR(First49.Model));
-        if(Stage44==FRun44::Idle && Regular49>=0 && Sam48.Task!=FShift48::ETask::Coffee)
-            Swap(Answer48,Memory49);
-        GarageReply48=GarageReply48==Answer48 ? Extra48 :
-            GarageReply48==Extra48 && !Memory49.IsEmpty() ? Memory49 : Answer48;
+        if(Lot44.Active>=0 && Lot44.Assisted[Lot44.Active]) Memory54=TEXT("SamAgain");
+        else if(Helped49>=15) Memory54=TEXT("SamGloves");
+        else if(Regular49>=0) Memory54=TEXT("SamAgain");
+        else Memory54=TEXT("SamFirst");
+
+        const TCHAR* Take54=Main54;
+        if(Intro54 || Recall54)
+        {
+            if(History54.Customer())
+            {
+                const auto Prior54=Sim.ApprovalFor47(History54.First);
+                GarageReply48=FString::Printf(TEXT("My %s, %d GB. Look for my name under it on the wall by the door."),
+                    UTF8_TO_TCHAR(Prior54.Model),Prior54.GB);
+                Take54=TEXT("SamHire");
+            }
+            else
+            {
+                GarageReply48=History54.Referred ? TEXT("Jules gave me your number. Now we share a bench.") :
+                    TEXT("I edit video for Night Drive. I'm here to help with assembly and testing.");
+                Take54=TEXT("SamNew");
+            }
+            Shift54.Remembered=true;
+        }
+        else if(Remark54==ERemark54::Late)
+        {
+            Take54=TEXT("SamLate");
+            GarageReply48=TEXT("These cards will still be here tomorrow.");
+        }
+        else if(GarageReply48==Answer48 && Remark54!=ERemark54::Pass)
+        {
+            GarageReply48=Extra48;
+            Take54=Extra54;
+        }
+        else if(GarageReply48==Extra48 && !Memory49.IsEmpty() && Remark54!=ERemark54::Pass)
+        {
+            GarageReply48=Memory49;
+            Take54=Memory54;
+        }
+        else GarageReply48=Answer48;
+        Shift54.Replied(RoomTime48,Remark54);
         GarageTalkUntil48=RoomTime48+5.5;
-        StationReadyAt=RoomTime48+.24;
-        Cue(Vectra::UiOpen);
+        if(Asked54)
+        {
+            StationReadyAt=RoomTime48+.50;
+        }
+        if(Take54 && (!bAutomated || bRouteAudio)) Speak54(Take54,Voice54);
     }
     if(RoomTime48<GarageTalkUntil48)
     {
         Panel44.Chip(340,652,920,76,StudioInk.CopyWithNewOpacity(.94f));
-        Panel44.Type(TEXT("SAM"),363,674,16,StudioLime,700);
+        // Use one transcript. Put exact, changing order information below
+        // the recording instead of showing two near-identical subtitles.
+        const bool Caption54=LineKey54.StartsWith(TEXT("Sam"));
+        Panel44.Type(Caption54 ? TEXT("GARAGE   /   SHIFT NOTES") : TEXT("SAM RIVERA"),363,674,16,StudioLime,700);
         if(NearSam48)
             Panel44.Type(Walker->Bindings.Label(EKeys::E)+TEXT("   Ask again"),1237,674,16,StudioBody,500,1,260);
-        Panel44.Type(GarageReply48,363,704,19,StudioWhite,500,0,874);
+        if(Caption54 && LineKey54!=TEXT("SamHire") && LineKey54!=TEXT("SamNew"))
+        {
+            const FString Role54=Lot44.Auto ? FString(TEXT("Delegated to Sam")) : Stage44==FRun44::Ready ?
+                FString::Printf(TEXT("Delegate for $%d"),FRun44::Qty(Lot44.Active)*FRun44::Wage) : FString(TEXT("Owner run"));
+            const FString Notes54=Lot44.Active<0 ?
+                FString::Printf(TEXT("Kits on trolley    %d      /      Cards settled    %d      /      Sam's wages    $%d"),
+                    int(Lot44.Stock),Lot44.Units(),Lot44.Wages()) :
+                FString::Printf(TEXT("%s    /    %d %s    /    %d s test    /    %s"),
+                    UTF8_TO_TCHAR(FRun44::Buyer(Lot44.Active)),FRun44::Qty(Lot44.Active),
+                    FRun44::Qty(Lot44.Active)==1 ? TEXT("card") : TEXT("cards"),Lot44.TestSeconds(),
+                    *Role54);
+            Panel44.Type(Notes54,363,704,19,StudioWhite,500,0,874);
+        }
+        else Panel44.Type(GarageReply48,363,704,19,StudioWhite,500,0,874);
     }
     else if(NearSam48)
     {
@@ -535,6 +653,8 @@ void AVectraLab::WalkGarage44()
     }
     Panel44.Type(Walker->Bindings.Label(EKeys::E)+TEXT("    ")+Names44[Zone44],800,780,22,StudioWhite,600,.5f,455);
     if(GetWorld()->GetTimeSeconds()<StationReadyAt || !PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::E))) return;
+    if(Speaking54()) Hush54();
+    GarageTalkUntil48=-1.;
     SetView(EView::Desk);
     bDesktop=false; bBrandView=false; bCalendar=false;
     CompanyPage42=Production44 ? 3 : Preview44 ? 1 : 2;

@@ -17,6 +17,15 @@ if(Invite46)
 {
     Goal46=HasReply ? TEXT("Open Mail for feedback") : TEXT("Open Mail for the request");
     Detail46=HasReply ? OrderNotice : Name46+TEXT("   /   Draft");
+    if(HasReply && Sim.CanBeginNextOrder())
+    {
+        const int32 Offers51=1+int32(Sim.JulesAvailable47())+int32(Sim.JulesLead47(2))+int32(Sim.JulesLead47(3));
+        if(Offers51>1)
+        {
+            Goal46=TEXT("Compare ")+Digits(Offers51)+TEXT(" offers in Mail");
+            Detail46=DeskRecipient+TEXT(" approved   /   ")+GB(Sim.Capacity(Sim.JobIndex()+1))+TEXT(" next");
+        }
+    }
 }
 if(Setup46 && (!Invite46 || Page==8))
 {

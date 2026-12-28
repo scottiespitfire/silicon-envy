@@ -32,6 +32,101 @@ const auto Prepare50=[this,&Sim](int Case50)
     SetView(Reflow50 ? EView::Lab : EView::Test);
     return Walker->bHasBench && (Reflow50 ? Sim.Fitted()==2 && !NeedsStencil() : ReadyRig37());
 };
+if(FParse::Param(FCommandLine::Get(),TEXT("VectraRepair52")))
+{
+    // Start with a real passing lap. Push the memory slider with the +
+    // button, then compare a protected scan without replacing the lap.
+    const auto Lap52=MakeShared<FRun37>();
+    const auto Cash52=MakeShared<int>(0);
+    Look(.35f,-175.,460.,0.f,-28.f);
+    Check(.75f,TEXT("repair rig ready"),[Prepare50](){return Prepare50(2);});
+    Key(1.70f,EKeys::SpaceBar);
+    Check(2.23f,TEXT("repair baseline running"),[this,&Sim](){
+        if(!Sim.IsRunning() || !Runs37.Active.Id) return false;
+        Sim.Advance(FCompanySimulation::BenchmarkSeconds-1.2f);
+        return Sim.IsRunning();
+    });
+    Check(3.68f,TEXT("capture certified baseline"),[this,&Sim,Lap52,Cash52](){
+        *Lap52=Runs37.Latest;
+        *Cash52=Sim.Cash();
+        return View==EView::Test && Runs37.BestCertified50() && Lap52->Passed && ActiveTuning.IsStock();
+    });
+    for(int I52=0;I52<10;++I52) Click(4.f+.30f*I52,982.,594.);
+    Check(7.f,TEXT("memory slider reaches +500"),[this](){return ActiveTuning.MemClockSteps==10;});
+    Key(7.25f,EKeys::D);
+    Key(7.65f,EKeys::Two);
+    Key(8.05f,EKeys::SpaceBar);
+    Key(9.25f,EKeys::C);
+    Check(9.61f,TEXT("cannot compare incomplete check"),[this](){
+        return RelayPanel39.Page==2 && RelayPanel39.Running && !RelayPanel39.Comparison52.Ticks;
+    });
+    Check(14.48f,TEXT("tuned scan has timing errors"),[this](){
+        const auto& Scan52=RelayPanel39.Data;
+        return !RelayPanel39.Running && Scan52.Finished52(2) && Scan52.TimingErrors52 && Scan52.Errors>0;
+    });
+    Key(14.75f,EKeys::C);
+    Check(15.12f,TEXT("stock comparison preserves tuning and certified lap"),[this,&Sim,Lap52,Cash52](){
+        const auto& Stock52=RelayPanel39.Comparison52;
+        UE_LOG(LogTemp,Display,TEXT("REPAIR52 errors=%d stock=%d ticks=%d retained=%d"),
+            RelayPanel39.Data.Errors,Stock52.Errors,Stock52.Ticks,int(Runs37.Latest==*Lap52));
+        return Stock52.Clear(2) && RelayPanel39.Data.Errors>0 && ActiveTuning.MemClockSteps==10 &&
+            Runs37.Latest==*Lap52 && Runs37.BestCertified50() && Sim.Cash()==*Cash52 && Sim.MeetsSpec();
+    });
+    Shot(15.22f,TEXT("Repair52Stock.png"));
+    Click(16.55f,1060.,797.);
+    Check(16.89f,TEXT("hide comparison by pointer"),[this](){
+        return !RelayPanel39.Comparison52.Ticks && RelayPanel39.Data.Errors>0;
+    });
+    Key(17.10f,EKeys::D);
+    Key(17.52f,EKeys::Escape);
+    Look(18.10f,-175.,460.,0.f,-28.f);
+
+    // Finish a real sweep early. Both banks are cold, the GPU is set.
+    // Fit pads before repair to prove that only the selected pad lifts.
+    Check(18.60f,TEXT("fresh two-bank reflow"),[Prepare50](){return Prepare50(3);});
+    Key(19.65f,EKeys::Enter,2.98f);
+    Click(23.06f,1345.,400.);
+    Check(23.62f,TEXT("two open joints after early finish"),[this](){
+        return Prep[0]==1 && AssemblyDefects[0].EffectiveColdMask()==6 &&
+            Bench39::Joint(ChipReflowTempC[0][0])==Bench39::EHeat::Target;
+    });
+    Key(23.94f,EKeys::Enter);
+    Key(24.40f,EKeys::Enter);
+    Key(24.90f,EKeys::Tab);
+    Check(25.20f,TEXT("Tab highlights M01 without lifting"),[this](){
+        return Prep[0]==2 && Gesture40.RepairFocus52==1 && PlacedPads[0].Count()==2;
+    });
+    Key(25.44f,EKeys::Tab);
+    Check(25.74f,TEXT("Tab highlights M02 without lifting"),[this](){
+        return Gesture40.RepairFocus52==2 && PlacedPads[0].Count()==2 && !BenchRepairSlot[0];
+    });
+    Shot(25.85f,TEXT("Repair52Focus.png"));
+    Key(27.22f,EKeys::J);
+    Check(27.55f,TEXT("only M02 pad lifts"),[this](){
+        return !Prep[0] && BenchRepairSlot[0]==3 && PlacedPads[0].Has(0) && !PlacedPads[0].Has(1) &&
+            ChipReflowTempC[0][2]==25.f && AssemblyDefects[0].EffectiveColdMask()==6;
+    });
+    Key(27.86f,EKeys::Enter,3.15f);
+    Check(31.42f,TEXT("M02 conducts while M01 still needs repair"),[this,&Sim](){
+        UE_LOG(LogTemp,Display,TEXT("REPAIR52 remaining=%d pads=%d M02=%.1f"),
+            int(AssemblyDefects[0].EffectiveColdMask()),PlacedPads[0].Count(),double(ChipReflowTempC[0][2]));
+        return Prep[0]==1 && !BenchRepairSlot[0] && AssemblyDefects[0].EffectiveColdMask()==2 &&
+            PlacedPads[0].Count()==1 && PlacedPads[0].Has(0) && !(Sim.CraftMarksForJob(0)&Craft::Joints) &&
+            Bench39::Joint(ChipReflowTempC[0][2])==Bench39::EHeat::Target;
+    });
+    Key(31.76f,EKeys::J);
+    Key(32.25f,EKeys::Enter,3.15f);
+    Check(35.88f,TEXT("second repair restores joint mark only"),[this,&Sim](){
+        return Prep[0]==1 && !BenchRepairSlot[0] && !AssemblyDefects[0].EffectiveColdMask() &&
+            !PlacedPads[0].Count() && (Sim.CraftMarksForJob(0)&(Craft::Joints|Craft::Pads))==Craft::Joints;
+    });
+    At(36.25f,[Passed](){
+        if(*Passed) { UE_LOG(LogTemp,Display,TEXT("VECTRA_REPAIR52_PASS")); }
+        else { UE_LOG(LogTemp,Error,TEXT("Starter path failed at Repair52")); }
+        FPlatformMisc::RequestExit(false);
+    });
+    return;
+}
 for(int Case50=0;Case50<3;++Case50)
 {
     const float T50=.75f+7.f*Case50;

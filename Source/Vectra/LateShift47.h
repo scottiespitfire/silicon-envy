@@ -56,6 +56,22 @@ namespace Vectra::LateShift47
         }
     };
 
+    // Only link recordings that the company has actually unlocked. For a
+    // repeat buyer, inbox order puts the most recent response first.
+    inline int Related54(const FInbox& Box,int Clip)
+    {
+        if(Clip<95 || Clip>106) return 0;
+        constexpr int Requests[]={95,95,97,97,99,100,99,100,99,100,97,95};
+        const int Request=Requests[Clip-95];
+        for(int I=0;I<Box.Count;++I)
+        {
+            const int Other=Box.Items[I];
+            if(Other>=95 && Other<=106 && Other!=Clip && Requests[Other-95]==Request &&
+                (Clip==Request || Other==Request)) return Other;
+        }
+        return 0;
+    }
+
     // Rebuild from signed sales and the current draft. Replaying a message
     // never makes a new offer, grants reputation or alters company history.
     inline FInbox Inbox(const FCompanySimulation& Sim,double Air)

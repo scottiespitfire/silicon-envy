@@ -64,7 +64,7 @@ namespace Vectra::Yard
         float LastDepth=-1.f,LastShower=-1.f;
         int LastTier=-1;
         TArray<FTransform> Drops;
-        struct FColumn { FVector Ground; double Speed, Phase, Width; };
+        struct FColumn { FVector Ground; double Speed, Phase, Width; bool Soft; };
         TArray<FColumn> Columns;
         int64 LastRain=-1;
         TArray<FTransform> Flakes;
@@ -244,10 +244,22 @@ namespace Vectra::Yard
                     Patio ? Seeds.FRandRange(314.f,723.f) : Seeds.FRandRange(-776.f,765.f);
                 const bool Deck=X<322. && Y>275. && Y<735.;
                 const bool Court=X>422. && X<1158. && Y>290. && Y<796.;
-                const bool Slab=X<662. || (X>=1058. && Y>=-206.);
-                const double Floor=Deck ? .08 : Court ? -13. : Garden || !Slab ? -15. : -14.;
-                const FVector Ground=I<Hits && Contacts.IsValidIndex(I) ? Contacts[I].Point : FVector(X,Y,Floor);
-                Columns.Add(FColumn{Ground,Seeds.FRandRange(.96f,1.44f),Seeds.FRand(),Seeds.FRandRange(.19f,.36f)});
+                // Resolve the principal exposed surfaces in WorkshopYard
+                // once. A soil splash used to start below the flower bed and
+                // rain passed straight through the garden bench and steps.
+                const bool Slab=X<662. || (X>=1058. && (X<1256. ? Y>=-206. : Y>=0.));
+                const bool Bed=(X>=335. && X<=410. && Y>=-415. && Y<=400.) ||
+                    (X>410. && X<=474. && Y>=-303. && Y<=-167.);
+                const bool Stone=Garden && ((X>=-690. && X<=2. && Y>=959.5 && Y<=1050.5) ||
+                    (X>=-74.5 && X<=16.5 && Y<=958.5));
+                const bool Seat=Garden && X>=-319. && X<=-155. && Y>=1077. && Y<=1120.;
+                const bool Step=X>322. && X<352. && Y>556. && Y<676.;
+                const double Floor=Seat ? 32.5 : Stone ? -11. : Step ? -7. : Deck ? .075 :
+                    Court || Bed ? -13. : Garden || !Slab ? -15. : -14.;
+                const bool Pool=I<Hits && Contacts.IsValidIndex(I);
+                const FVector Ground=Pool ? Contacts[I].Point : FVector(X,Y,Floor);
+                const bool Soft=!Pool && (Bed || (Garden && !Stone && !Seat));
+                Columns.Add(FColumn{Ground,Seeds.FRandRange(.96f,1.44f),Seeds.FRand(),Seeds.FRandRange(.19f,.36f),Soft});
                 Drops.Emplace(FQuat::Identity,FVector(X,Y,-150.),FVector(.001));
             }
             // Reuse 120 of the original 1060 streaks as short ripple arcs.
@@ -357,7 +369,8 @@ namespace Vectra::Yard
             const bool Visible=Time.Rain>.02f;
             if(Rain->IsVisible()!=Visible) Rain->SetVisibility(Visible);
             const int64 Frame=int64(Time.Seconds*50.);
-            if(!Visible || Frame==LastRain) return;
+            if(!Visible) { LastRain=-1; return; }
+            if(Frame==LastRain) return;
             LastRain=Frame;
             const int32 Count=FMath::RoundToInt(Columns.Num()*Time.Rain*(ReducedMotion ? .58f : 1.f));
             // Shared gusts give nearby streaks one consistent direction. Use
@@ -384,7 +397,15 @@ namespace Vectra::Yard
                 constexpr double Impact=.865;
                 if(U>=Impact)
                 {
-                    const double Life=(U-Impact)/(1.-Impact);
+                    // Soil catches most of the drop. Shorten both the
+                    // ballistic flight and the travel along the surface.
+                    const double Bounce=C.Soft ? .42 : 1.;
+                    const double Life=(U-Impact)/((1.-Impact)*Bounce);
+                    if(Life>=1. || ReducedMotion)
+                    {
+                        Drops[I].SetTranslation({C.Ground.X,C.Ground.Y,-150.});
+                        continue;
+                    }
                     if(I<Hits && ShowRings && !ReducedMotion && LastTier>=2 && Contacts.IsValidIndex(I) &&
                         Contacts[I].Depth-Sink>.048)
                     {
@@ -399,9 +420,9 @@ namespace Vectra::Yard
                                 FVector(Width,Radius*.632,Width*.49)*.01);
                         }
                     }
-                    const double Rise=490.5*FMath::Square((1.-Impact)/C.Speed)*Life*(1.-Life);
+                    const double Rise=490.5*FMath::Square((1.-Impact)*Bounce/C.Speed)*Life*(1.-Life);
                     const double Side=I%2 ? -1. : 1.;
-                    const FVector Offset(2.1*Side*Life,-1.5*Life,.24+Rise);
+                    const FVector Offset(2.1*Side*Life*Bounce,-1.5*Life*Bounce,.24+Rise);
                     const double Width=C.Width*2.45*(1.-.76*Life);
                     Drops[I]=FTransform(FQuat::Identity,C.Ground+Offset,FVector(Width,Width,Width*1.15)*.01);
                     continue;

@@ -2,6 +2,7 @@
 from pathlib import Path
 import array
 import math
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,12 @@ import Vectra
 
 ART = ROOT / "Saved/Listen49"
 SCENES = {
+    "air": ("-VectraAudio -ListenAir54", "VECTRA_LISTEN49_PASS", 34),
+    "cast": ("-VectraAudio -ListenCast54", "VECTRA_LISTEN49_PASS", 25),
+    "house": ("-VectraAudio -ListenHouse54", "VECTRA_LISTEN49_PASS", 39),
+    "jules": ("-VectraStarterTest -VectraFounderTest -VectraNightDrive47 -JulesStudio52 -CastCheck54 -JulesReceipt53", "VECTRA_JULES52_PASS", 15.9),
+    "sam": ("-VectraFounderTest -VectraStarterTest -VectraCraftRoute -VectraPower37 -VectraResume38=approval -VectraSam54",
+            "QA39 sam_interrupt ok=1", 6.6),
     "room": ("-VectraAudio", "VECTRA_LISTEN49_PASS", 72),
     "street": ("-VectraAudio -ListenStreet", "VECTRA_LISTEN49_PASS", 143),
     "pickup": ("-VectraAudio -ListenPickup", "VECTRA_LISTEN49_PASS", 12),
@@ -35,6 +42,20 @@ def verify_levels(mix, name):
         power = sum(x * x for x in samples) / len(samples)
         return 10 * math.log10(max(.01, power) / 32768**2)
 
+    if name == "board":
+        # The player closes the board during the request and changes tabs
+        # during the thank-you. A "started" log cannot catch either cutoff.
+        speech = [level(a,b) for a,b in ((4.7,5.8),(7.1,8.3),(14.1,15.4),(16.3,17.65))]
+        if min(speech) < -55:
+            raise ValueError(f"Interrupted neighbor request or payment {speech}")
+    if name == "air":
+        levels = [level(b, e) for b, e in ((.8,4.25),(5.5,9.5),(12,17),(20,25),(27.5,33))]
+        if min(levels)<-61 or abs(levels[0]-levels[1])>8:
+            raise ValueError(f"Quiet or unbalanced program {levels}")
+    if name == "cast":
+        levels=[level(b,e) for b,e in ((.55,3.5),(5.2,10.5),(12,14.5),(16.7,19.2),(20,23.2))]
+        if min(levels)<-52 or max(levels)-min(levels)>8 or level(4.4,4.65)>-85:
+            raise ValueError(f"Voice balance or gap failed {levels}")
     if name == "room":
         for cooler in range(3):
             t = cooler * 8
@@ -58,7 +79,7 @@ def record(engine, name):
     flags, success, duration = SCENES[name]
     run = Path(tempfile.mkdtemp(prefix=name + "-", dir=ART))
     print(run.name, flush=True)
-    if name == "garage":
+    if name in ("garage","sam"):
         slot = run / "Saved/SaveGamesQA/Company1.sav"
         slot.parent.mkdir(parents=True)
         slot.write_bytes(Vectra.verified_stage("Run-wjt4w_vh", "approval"))
@@ -73,12 +94,17 @@ def record(engine, name):
         "-NoScreenMessages", "-NoShaderWorker", "-NonRealtimeAudio", "-VectraListen49",
         "-UseFixedTimeStep", "-fps=30", "-ExecCmds=t.MaxFPS 30", "-forcelogflush", *flags.split(),
     ]
+    if name == "board" and os.environ.get("VECTRA_AUDIO_TRACE") == "1":
+        cmd.remove("-NoTrace")
+        cmd.extend(["-trace=audio,audiomixer,frame,bookmark",f"-tracefile={run/'Audio.utrace'}"])
+    if name in ("sam","jules"):
+        cmd.remove("-VectraListen49")
     with (run / "console.log").open("wb") as output:
         result = subprocess.run(cmd, cwd=ROOT, env=Vectra.tool_environment(), timeout=280,
                                 stdout=output, stderr=subprocess.STDOUT)
     report = log.read_text(encoding="utf-8-sig", errors="replace")
     for line in report.splitlines():
-        if any(key in line for key in ("LISTEN49", "neighborhood=", "Error:", "Fatal error", "Ensure condition")):
+        if any(key in line for key in ("LISTEN49", "CAST54", "house=", "QA39 sam_", "JULES52", "neighborhood=", "Error:", "Fatal error", "Ensure condition")):
             print(line.split("LogTemp: ")[-1][:178])
     if result.returncode or success not in report or any(x in report for x in
         ("LogTemp: Error:", "Fatal error", "Ensure condition", "QA39 return_to_front_door ok=0")):
@@ -87,7 +113,17 @@ def record(engine, name):
         raise ValueError("Missed a neighborhood cue")
     if name in ("pickup", "courier", "drop") and report.count("LISTEN49 chime") != (2 if name == "drop" else 1):
         raise ValueError("Wrong number of delivery chimes")
-    wav = run / "Saved/BouncedWavFiles/Listen49.wav"
+    if name == "house" and report.count("ENV_AUDIO house=")<3:
+        raise ValueError("Too few house cues")
+    if name == "sam" and any("QA39 sam_"+key+" ok=1" not in report for key in ("customer","voice","reply","interrupt")):
+        raise ValueError("Garage hiring check failed")
+    if name == "jules" and not any(f"CAST54 follow={n} selected={n}" in report for n in (96,106)):
+        raise ValueError("Related reply did not play")
+    if name == "jules" and any("CAST54 line="+key+" audible=1" not in report for key in ("JMic","JClock","JLimits","JRemember","JLead")):
+        raise ValueError("Missing spoken response")
+    if name == "board" and any(report.count("CAST54 line="+k+" audible=1") != 1 for k in ("JuneAsk","JunePaid")):
+        raise ValueError("Neighbor voice missing")
+    wav = run / "Saved/BouncedWavFiles" / {"sam":"Sam54.wav","jules":"Jules54.wav"}.get(name,"Listen49.wav")
     with wave.open(str(wav), "rb") as mix:
         if (mix.getframerate(), mix.getnchannels(), mix.getsampwidth()) != (48000, 2, 2):
             raise ValueError("Unexpected render format")

@@ -71,7 +71,7 @@ if(Stage38==TEXT("fault") || Stage38==TEXT("offers") || Stage38==TEXT("approval"
             }
             const FString Path46=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("SaveGamesQA/Company2.sav"));
             TArray<uint8> Original46;
-            constexpr int LedgerBytes=Vectra::FLiving48::Bytes+Vectra::FLiving48::ExtraBytes;
+            constexpr int LedgerBytes=Vectra::FLiving48::Bytes+Vectra::FLiving48::ExtraBytes+FWorkshopProgress::V48Bytes;
             if(!FFileHelper::LoadFileToArray(Original46,*Path46) || Original46.Num()<16+LedgerBytes ||
                Original46[4]!=FCompanySave::FileVersion || Original46[Original46.Num()-5-LedgerBytes]!=2) return false;
             auto Old46=Original46;

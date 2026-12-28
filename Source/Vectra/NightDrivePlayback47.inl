@@ -36,6 +36,11 @@ At(.85f,[Deliver47,Passed](){
 Key(1.35f,EKeys::Q);
 Key(1.85f,EKeys::One);
 Key(2.25f,EKeys::C);
+if(FParse::Param(FCommandLine::Get(),TEXT("JulesStudio52")))
+{
+#include "JulesPlayback52.inl"
+    return;
+}
 Key(2.65f,EKeys::Enter);
 Check(3.12f,TEXT("Night Drive call"),[this,&Sim](){
     UE_LOG(LogTemp,Display,TEXT("Night Drive phone open=%d tab=%d calls=%d selected=%d playing=%d"),

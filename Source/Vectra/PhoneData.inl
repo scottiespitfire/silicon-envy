@@ -13,6 +13,7 @@ if(PState.Calls)
     PState.Caller=UTF8_TO_TCHAR(Entry.Name);
     PState.Transcript=UTF8_TO_TCHAR(Entry.Transcript);
     PState.OnCall=Phone3D.CallPlaying==Clip;
+    PState.Related54=Vectra::LateShift47::Related54(Inbox47,Clip);
     PState.Incoming=Phone3D.Incoming==Clip;
     if(Clip==93 && FirstAir47>=0.)
         PState.CallHint=FString::Printf(TEXT("Night Drive   /   Day %d at 18:00, 20:00 and 22:00. Tune to preset 2."),Vectra::WorldTime(FirstAir47).Day);
@@ -23,6 +24,32 @@ if(PState.Calls)
     else if((Clip==99 || Clip==100) && Sim.JulesLead47(Clip==99 ? 2 : 3))
         PState.CallHint=TEXT("PC Mail   /   A listener inquiry is ready. Review the offer before buying parts.");
     else PState.CallHint=TEXT("Voice archive   /   Use the arrows to browse calls. Enter plays or ends a call.");
+    if(JulesOpen)
+    {
+        const auto Talk=Vectra::Jules::Recall(Sim);
+        PState.JulesClip=Clip;
+        PState.JulesReduced=bReducedMotion;
+        PState.JulesAnswer=Talk.Bit(Phone3D.JulesAnswer)==Phone3D.JulesTopic ? Phone3D.JulesAnswer : INDEX_NONE;
+        PState.JulesQuestions[0]=Talk.Ask(0);
+        PState.JulesQuestions[1]=Talk.Ask(1);
+        if(bDialogue54 && LineKey54.StartsWith(TEXT("J")) && Phone3D.JulesAnswer>=0)
+        {
+            PState.Reply54=LinePCM54;
+            PState.OnCall=true;
+        }
+        const double Age=FMath::Max(0.,WorldNow-(PState.Reply54 ? LineStart54 :
+            PState.OnCall ? Phone3D.CallStarted : Phone3D.JulesOpened));
+        // The handset redraws only when state changes. Cap idle paints at
+        // 8 Hz and lip animation at 24 Hz, independent of game framerate.
+        PState.JulesFrame=PState.OnCall ? int32(Age*24.) : bReducedMotion ? 0 : int32(Age*8.)*3;
+        PState.JulesPose=JulesBehavior.IsSpeaking() ? 2 : JulesBehavior.Lean()>.14f ? 1 : 0;
+        if(Phone3D.JulesAnswer>=0)
+        {
+            PState.JulesPose=Talk.Chapter==Vectra::Jules::EChapter::Miss ? 4 :
+                Talk.Chapter==Vectra::Jules::EChapter::Request ? 0 : 3;
+            PState.Transcript=PState.Reply54 ? FString(Vectra::Cast54::Caption(*LineKey54)) : Phone3D.JulesLine;
+        }
+    }
 }
 PState.Guided=bGuided36;
 PState.Reply=EliReply36;

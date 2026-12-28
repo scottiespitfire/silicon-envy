@@ -7,6 +7,7 @@ using uint8=std::uint8_t;
 using uint16=std::uint16_t;
 using int32=std::int32_t;
 #include "RelayDiagnostics39.h"
+#include "BenchFeel39.h"
 
 // A byte stream for the portable field-order check. Real profile migration is
 // exercised by the Unreal save route separately.
@@ -32,8 +33,58 @@ struct FArchive
 
 using namespace Vectra;
 
+static void CheckJointLabels()
+{
+    int Cases=0;
+    for(const auto& Card : {StarterBoards[0],StarterBoards[1],Boards[1],Boards[2]})
+    {
+        const int Banks=Card.ChipsRequired();
+        for(int Mask=0; Mask<(2<<Banks); ++Mask)
+        for(bool Legacy : {false,true})
+        {
+            // No slot information means one missing bank, historically M01.
+            // Any explicit mask, including a processor-only one, takes priority.
+            FRun37 Saved;
+            Saved.Id=1;
+            Saved.Spec=Card;
+            Saved.Defects.ColdMask=uint16(Mask);
+            Saved.Defects.bColdSolderJoint=Legacy;
+            FArchive Ar;
+            assert(Saved.Fields(Ar));
+            Ar.Read=true; Ar.Index=0;
+            FRun37 Restored;
+            assert(Restored.Fields(Ar) && Restored==Saved);
+            const auto& D=Restored.Defects;
+            const int Expected=Mask==0 && Legacy ? 2 : Mask;
+            assert(D.EffectiveColdMask()==Expected);
+            int Missing=0, First=0;
+            FDiagnostics39 Probe;
+            Probe.Advance(2,1,Card,{},1.f,{},D);
+            for(int Slot=1; Slot<=Banks; ++Slot)
+            {
+                const bool Offline=(Expected&(1<<Slot))!=0;
+                if(Offline && !First) First=Slot;
+                Missing+=int(Offline);
+                assert(Bench39::Service(225.f,(D.EffectiveColdMask()&(1u<<Slot))!=0)==Offline);
+                if(!Probe.Stopped) assert(Probe.Checked[Slot-1]==1 && Probe.Bad[Slot-1]==int(Offline));
+            }
+            assert(D.FirstColdBank()==First);
+            assert(Probe.Stopped==bool((Expected&1) || Missing==Banks));
+            const auto Run=ReadBenchmarkRun(Card,{},1.f,{},D);
+            const auto& M=Run.FirstFaultTick<0 ? Run.Final.Metrics : Run.Fault.Metrics;
+            assert(M.EffectiveVramGB==Card.MemoryGB-Missing*Card.PackageGB);
+            if(Expected&1) assert(M.Symptom==EBenchSymptom::ProcessorContact);
+            else if(Missing) assert(M.Symptom==EBenchSymptom::MemoryContact && Run.FirstFaultTick==(Missing==Banks ? 29 : 154));
+            else assert(Run.Stable && Run.Final.PassedSpec && Run.FirstFaultTick<0);
+            ++Cases;
+        }
+    }
+    std::printf("Relay joint labels, archive, probe and rework: %d cases passed\n",Cases);
+}
+
 int main()
 {
+    CheckJointLabels();
     constexpr auto Card=StarterBoards[1];
     const auto Clean=FAssemblyDefects::Clean();
     auto Tune=FGpuTuning::Stock();

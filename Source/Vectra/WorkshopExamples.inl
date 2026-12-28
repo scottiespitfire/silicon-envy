@@ -13,14 +13,36 @@
     for (int32 J=0;J<6;++J)
         for (int32 I=0;I<16;++I)
             WorkUI.Rect(135.f+25.f*I,284.f+25.f*J,1.5f,1.5f,DimLine);
-    if (ShopPhase==0)
+    if (GearRow==Vectra::EquipBench)
     {
-        // A separate tower on the test bench. Relay appears on its monitor.
+        // Show only the rail, work surface and frame this line actually buys.
+        WorkUI.Type(TEXT("TABLE ONLY"),151,295,16,ShopLime,600);
+        WorkUI.Body(TEXT("Test PC sold separately"),495,295,16,ShopSoft,1,218);
+        for (float X : {167.f,462.f})
+        {
+            WorkUI.Rect(X,332,14,80,CutFace);
+            WorkUI.Rect(X,352,4,60,RimFace);
+            WorkUI.Rect(X-3,410,20,4,MetalFace);
+            WorkUI.Rect(X+3,320,7,14,RimFace);
+        }
+        WorkUI.Rect(166,318,311,6,MetalFace);
+        WorkUI.Rect(170,386,298,6,CutFace);
+        WorkUI.Rect(151,332,344,17,DeskWood);
+        WorkUI.Rect(151,349,344,6,DarkWood);
+        WorkUI.Rect(151,332,344,3,ShopLime);
+        WorkUI.Rect(191,355,117,20,CutFace);
+        WorkUI.Rect(230,361,38,4,RimFace);
+        for(int32 Hole53=0;Hole53<9;++Hole53)
+            WorkUI.Rect(341.f+13.f*Hole53,340,5,3,DarkWood);
+    }
+    else if (ShopPhase==0)
+    {
+        // The tower and Relay screen are the second purchase.
         WorkUI.Rect(170,377,14,40,CutFace);
         WorkUI.Rect(462,377,14,40,CutFace);
         WorkUI.Rect(174,398,298,5,CutFace);
         WorkUI.Rect(151,369,344,13,DarkWood);
-        WorkUI.Rect(151,369,344,4,GearRow==Vectra::EquipBench ? ShopLime : WireGold);
+        WorkUI.Rect(151,369,344,4,WireGold);
         WorkUI.Rect(187,382,110,11,CutFace);
         WorkUI.Rect(227,384,28,3,RimFace);
         WorkUI.Rect(267,340,10,28,RimFace);

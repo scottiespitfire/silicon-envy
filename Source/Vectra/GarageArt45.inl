@@ -7,7 +7,7 @@ namespace Vectra::GarageArt45
     enum class EFinish { Ink,Steel,Ivory,Glove,Honey,Kraft,Green,Light,Blue,Skin,Hair,Red,Cotton,HairLight,Cheek,Iris,Count };
     enum class ERole { Fixed,Head,RightArm,LeftArm,Driver,Probe,Jig,Slider,Nozzle,Oven,Test,
         Dispatch,Pick,Assembly,Ready,Tested,Transit,Delivered,Idle,Progress,Stock,Lot,Pack,
-        Body,RightLeg,LeftLeg,CarryKit,PassSeal,Mug,Ticket,Complete };
+        Body,RightLeg,LeftLeg,CarryKit,PassSeal,Mug,Ticket,Complete,RightSleeve,LeftSleeve,Mouth };
     struct FParts
     {
         FBatch Batches[int(EFinish::Count)];
@@ -65,7 +65,8 @@ namespace Vectra::GarageArt45
             auto* Mesh=NewObject<UProceduralMeshComponent>(Garage);
             B.Configure(Mesh,Cart ? Cart : Garage->GetRootComponent(),Material(EFinish::Ink));
             Mesh->SetVisibleInRayTracing(false);
-            Mesh->SetCastShadow(Role==ERole::Body || Role==ERole::Head ||
+            const bool Sleeve=Role==ERole::RightSleeve || Role==ERole::LeftSleeve;
+            Mesh->SetCastShadow(Sleeve || Role==ERole::Body || Role==ERole::Head ||
                 Role==ERole::LeftLeg || Role==ERole::RightLeg);
             Mesh->ComponentTags.Add(FName(TEXT("GarageMotion45"),1+int(Role)));
             Mesh->ComponentTags.Add(Label);
@@ -82,7 +83,7 @@ namespace Vectra::GarageArt45
                     TArray<FColor>(),Shape.Tangents,false);
                 Mesh->SetMaterial(Section++,Material(EFinish(Index)));
             }
-            Mesh->SetVisibility(Role==ERole::Fixed || Role==ERole::Head || Role==ERole::RightArm ||
+            Mesh->SetVisibility(Sleeve || Role==ERole::Mouth || Role==ERole::Fixed || Role==ERole::Head || Role==ERole::RightArm ||
                 Role==ERole::LeftArm || Role==ERole::Body || Role==ERole::LeftLeg ||
                 Role==ERole::RightLeg || Role==ERole::Mug || Role==ERole::Slider || Role==ERole::Nozzle);
             Mesh->RegisterComponent();
@@ -340,22 +341,103 @@ namespace Vectra
         const bool MovingBoard=Sam.Load==ELoad48::Board || Sam.Load==ELoad48::Passed;
         const bool Picking=Sam.Task==ETask48::Pick && !Sam.Yielding;
         const bool BreakTime=Sam.Task==ETask48::Coffee && !Sam.Yielding;
-        const double Sip=BreakTime ? Sam.Reach : 0.;
-        const double WorkHeight=AtTester ? 14. : 0.;
-        const double CarryAngle=Picking ? 7.+21.*Sam.Reach :
-            Sam.Task==ETask48::Stage ? 28.-8.*Sam.Reach : 28.;
-        // Rotate gloved hands around the actual elbows. The probe reaches a
-        // higher tabletop than the driver. Both tools park during a carry.
-        const auto Right=About({161.91,-289.12,95.28},FRotator(0.,
-            AtJig ? -13.28+2.81*Shift : BreakTime ? -19.*Sip : Holding || Picking ? 0. : 7.+Wave,
-            AtJig ? 15.+WorkHeight+Lift*(Test ? 4. : 9.) : BreakTime ? -6.+83.*Sip :
-            Holding || Picking ? CarryAngle : 9.+1.6*Wave+Sam.Stride*4.));
-        const auto Support=About({128.09,-289.12,95.28},FRotator(0.,
-            AtJig ? 1.3 : Holding || Picking ? 0. : -8.-2.*Wave,
-            AtJig ? 1.+WorkHeight+.65*Lift : Holding || Picking ? CarryAngle : 6.-1.2*Wave-Sam.Stride*4.));
-        const auto Head=About({145.,-282.95,136.94},FRotator(0.,
-            AtJig ? 9.+4.*Shift : Sam.Yielding || Holding ? 0. : 20.+9.*Wave+Sam.Glance,
-            AtJig ? 1.5+4.*Lift : 22.+2.6*Wave+Sip*6.));
+        // The two brass inserts on SamBoard45 are 2.7 cm apart with a .99 cm
+        // offset. Break contact before traversing. Seat over the new insert
+        // before the audible click, even if a slow frame skips the lift.
+        const double CycleIndex=FMath::FloorToDouble(Cycle);
+        const double StartPad=FMath::Fmod(CycleIndex,2.)<1. ? 1. : 0.;
+        const auto PadAt=[StartPad](double T){
+            return FMath::Lerp(StartPad,1.-StartPad,FMath::SmoothStep(.34,.66,T));
+        };
+        const double Pad=PadAt(Phase);
+        const double Rise=FMath::SmoothStep(.23,.45,Phase)*(1.-FMath::SmoothStep(.55,.77,Phase));
+        const double TipZ=83.89+(AtTester ? 7.16 : 0.);
+        const FVector Tip(152.+2.7*Pad,-317.26-.99*Pad,TipZ+Rise*(Test ? 2.35 : 4.45));
+        const double Torque=Test ? 0. : (1.-Rise)*FMath::Sin(Phase*2.*UE_DOUBLE_PI);
+        // Set the mug down below the chin for a reply, keeping the
+        // supporting hand and the mug on the same analytic pose.
+        const double Sip=BreakTime ? FMath::SmoothStep(0.,1.,Sam.Reach)*(1.-.55*Sam.Talking) : 0.;
+        const bool Walking=Sam.AlongX!=0. || Sam.AlongY!=0.;
+        const double Sway=ReducedMotion ? 0. : Walking ? -.96*Sam.Lift : .39*FMath::Sin(Now*.76);
+        const double Breath=ReducedMotion ? 0. : .19*Wave;
+        const double StepUp=Walking ? .78*Sam.Lift*Sam.Lift : 0.;
+        // Rotate the shirt about the belt, keeping the hips over the stance.
+        // Move the eyes first. The shoulders follow instead of snapping with
+        // each change of pad. Glance already includes the conversation fade.
+        const auto Torso=About({145.,-282.,86.},FRotator(-Sway,
+            AtJig ? 2.7+1.4*Pad : Sam.Glance*.26+Sam.Stride*3.3,
+            AtJig ? -5.3+Rise : Picking ? -4.2 : -1.1+1.4*Sip))*
+            FTransform(FVector(.36*Sway,0.,Breath+StepUp));
+        const double LookAhead=PadAt(Phase+.085);
+        // Sam looks up between contacts. Keep the tool hand solved to the
+        // original jig target even when the owner is standing behind Sam.
+        const double Free53=AtJig ? .36+.64*Rise : 1.;
+        const double Look53=Sam.Attention*Free53;
+        const double Jaw54=ReducedMotion ? 0. : FMath::Clamp(Sam.Mouth,0.,1.);
+        const auto Head=About({145.,-282.95,136.94},FRotator(.8*Sway,
+            AtJig ? (17.+5.3*LookAhead)*(1.-Look53)+Sam.Glance*Free53 : Sam.Yielding ? 0. : Holding || Picking ? 5. :
+                Walking ? 4. : 8.+.74*Sam.Glance+3.6*Wave,
+            (AtJig ? -14.+3.4*Rise+29.*Look53 : BreakTime ? 6.+26.*Sip :
+                Picking ? -5. : Holding ? 14. : 23.+1.6*Wave)-.78*Jaw54))*Torso;
+        const FVector LoadOffset(.5*Sway,Picking ? -2.5*(1.-Sam.Reach) : 0.,
+            StepUp+Breath-(Picking ? 5.*(1.-Sam.Reach) : Sam.Task==ETask48::Stage ? 4.*Sam.Reach : 0.));
+        const FVector TableLocal(155.,-319.,76.);
+        const auto SipTurn=FRotator(0.,0.,13.*FMath::SmoothStep(.75,1.,Sip)).Quaternion();
+        const auto CoffeeBase=FMath::Lerp(TableLocal,FVector(145.,-298.8,127.5),Sip)
+            +FVector(0.,-5.5,3.5)*(4.*Sip*(1.-Sip));
+
+        // The eight source joints are already separate meshes. Solve each
+        // arm analytically in stance space. Both bones retain their imported
+        // lengths, with one elbow shared by the sleeve and glove transforms.
+        struct FArmPose51 { FTransform Sleeve,Glove; };
+        const auto SolveArm=[&](double Side){
+            const bool Active=Side>0.;
+            const FVector Shoulder(145.+Side*16.804,-282.,118.875);
+            const FVector Elbow(145.+Side*16.91,-289.12,95.28);
+            const FVector Palm(145.+Side*13.35,-318.25,88.5);
+            const FVector Pivot=Torso.TransformPosition(Shoulder);
+            FVector Goal;
+            double Twist=0.;
+            if(AtJig)
+            {
+                Goal=Active ? Tip+FVector(0.,0.,12.4-.24*FMath::Abs(Torque)) :
+                    FVector(128.1,-316.3,88.81+(AtTester ? 7.16 : 0.));
+                Twist=Active ? 10.*Torque : -4.;
+            }
+            else if(Holding || Picking)
+            {
+                Goal=FVector(145.+Side*(MovingBoard ? 15. : 15.5),-317.,103.)+LoadOffset;
+            }
+            else if(BreakTime && Active)
+            {
+                Goal=CoffeeBase+SipTurn.RotateVector({6.45,0.,5.55});
+                Twist=-9.*Sip;
+            }
+            else
+            {
+                // Relax near the trouser seams while walking. Keep both
+                // gloves above the bench edge in the neutral station pose.
+                const FVector Resting(145.+Side*19.,-313.+Side*Wave,93.+Breath);
+                const FVector Swing(145.+Side*23.,-289.-Side*Sam.Stride*14.,
+                    70.+5.*Sam.Stride*Sam.Stride+StepUp);
+                Goal=FMath::Lerp(Resting,Swing,FMath::Clamp(FMath::Abs(Sam.Stride)+FMath::Abs(Sam.Lift),0.,1.));
+            }
+            const double Upper=(Elbow-Shoulder).Size(),Lower=(Palm-Elbow).Size();
+            const FVector Axis=(Goal-Pivot).GetSafeNormal();
+            const double Span=FMath::Clamp((Goal-Pivot).Size(),FMath::Abs(Upper-Lower)+.01,Upper+Lower-.01);
+            const double Along=(Upper*Upper-Lower*Lower+Span*Span)/(2.*Span);
+            const FVector Pole(Side*9.,10.,-24.);
+            const FVector Direction=(Pole-Axis*(Axis|Pole)).GetSafeNormal();
+            const FVector Joint=Pivot+Axis*Along+Direction*FMath::Sqrt(FMath::Max(0.,Upper*Upper-Along*Along));
+            const FVector Wrist=(Pivot+Axis*Span-Joint).GetSafeNormal();
+            const FQuat UpperTurn=FQuat::FindBetweenNormals((Elbow-Shoulder).GetSafeNormal(),(Joint-Pivot).GetSafeNormal());
+            const FQuat HandTurn=FQuat(Wrist,FMath::DegreesToRadians(Twist))*
+                FQuat::FindBetweenNormals((Palm-Elbow).GetSafeNormal(),Wrist);
+            return FArmPose51{FTransform(UpperTurn,Pivot-UpperTurn.RotateVector(Shoulder)),
+                FTransform(HandTurn,Joint-HandTurn.RotateVector(Elbow))};
+        };
+        const auto Right=Hired ? SolveArm(1.) : FArmPose51{};
+        const auto Support=Hired ? SolveArm(-1.) : FArmPose51{};
         const auto Leg=[&](double Side){
             const auto Hip=About({145.+Side*9.,-282.,82.},FRotator(0.,0.,Side*Sam.Stride*20.));
             // The shoes in Cast3 have different forward offsets. Keep the
@@ -366,18 +448,16 @@ namespace Vectra
             const double Raise=FMath::Max(0.,Side*Sam.Lift)*4.-FMath::Min(Toe.Z,Heel.Z);
             return Hip*FTransform(FVector(0.,0.,Raise))*Travel;
         };
-        const auto Grip=Right.TransformPosition({160.15,-318.27,88.5});
-        const auto Tool=FTransform(FRotator(0.,Test ? 0. : 78.*FMath::Sin(Phase*2.*UE_DOUBLE_PI),0.),
-            FVector(Grip.X,Grip.Y,83.89+FMath::Max(0.,Grip.Z-96.29)))*Travel;
+        const auto Tool=FTransform(FRotator(0.,78.*Torque,0.),Tip)*Travel;
         // Rotate the tool onto the side of its handle while Sam is away.
         // Both bit tips are local origins, with the handle along local +Z.
         const FTransform Parked(FRotator(-90.,90.,0.),AtTester ? FVector(389.,118.,91.84) :
             FVector(172.,-331.,84.38));
-        const auto Carried=FTransform(FVector(0.,2.,19.44-4.*Sam.Reach))*Travel;
+        const auto Package=FTransform(LoadOffset)*Travel;
+        const auto Carried=FTransform(FVector(0.,2.,19.44))*Package;
         const auto Fixture=AtTester ? FTransform(FVector(0.,0.,7.16))*Rig : FTransform::Identity;
-        const FVector Table(-232.,-272.,76.);
-        const FVector Coffee=BreakTime ? FMath::Lerp(Table,Travel.TransformPosition(Grip)-FVector(6.,0.,5.),
-            FMath::Min(1.,Sip*5.)) : Table;
+        const auto Coffee=BreakTime ? FTransform(SipTurn,CoffeeBase)*Travel :
+            FTransform(FVector(-232.,-272.,76.));
         const double Rail=Placing && !ReducedMotion ? 14.*Shift : 0.;
         const double Feed=Placing ? 2.94*(1.-Lift) : 0.;
         const auto SetVisible=[](USceneComponent* Part,bool On){
@@ -416,19 +496,34 @@ namespace Vectra
             const ERole Role=ERole(Tags[0].GetNumber()-1);
             switch(Role)
             {
-                case ERole::Body: Pose(Part,Travel); break;
+                case ERole::Body: Pose(Part,Torso*Travel); break;
+                case ERole::RightSleeve: Pose(Part,Right.Sleeve*Travel); break;
+                case ERole::LeftSleeve: Pose(Part,Support.Sleeve*Travel); break;
                 case ERole::Head: Pose(Part,Head*Travel); break;
-                case ERole::RightArm: Pose(Part,Right*Travel); break;
-                case ERole::LeftArm: Pose(Part,Support*Travel); break;
+                case ERole::Mouth:
+                {
+                    // Existing curved lip and dark interior are baked around the
+                    // upper lip. Open the lower edge in local space. Upper teeth
+                    // stay on the head. No mesh rebuild or per-frame upload.
+                    static const FName Legacy54(TEXT("SamMouthLegacy54"));
+                    const double Top54=Part->ComponentHasTag(Legacy54) ? 130.84 : 131.64;
+                    const double Lift54=.39*Jaw54;
+                    const FTransform Lips54(FQuat::Identity,{.02*Jaw54,.12*Jaw54,-Top54*Lift54},
+                        {1.,1.,1.+Lift54});
+                    Pose(Part,Lips54*Head*Travel);
+                    break;
+                }
+                case ERole::RightArm: Pose(Part,Right.Glove*Travel); break;
+                case ERole::LeftArm: Pose(Part,Support.Glove*Travel); break;
                 case ERole::LeftLeg: Pose(Part,Leg(-1.)); break;
                 case ERole::RightLeg: Pose(Part,Leg(1.)); break;
-                case ERole::Mug: Pose(Part,FTransform(Coffee)); break;
+                case ERole::Mug: Pose(Part,Coffee); break;
                 case ERole::CarryKit:
-                    if(Holding) Pose(Part,Travel);
+                    if(Holding) Pose(Part,Package);
                     SetVisible(Part,Sam.Load==ELoad48::Kit);
                     break;
                 case ERole::PassSeal:
-                    if(MovingBoard) Pose(Part,FTransform(FVector(0.,0.,-4.*Sam.Reach))*Travel);
+                    if(MovingBoard) Pose(Part,Package);
                     SetVisible(Part,Sam.Load==ELoad48::Passed);
                     break;
                 case ERole::Driver:

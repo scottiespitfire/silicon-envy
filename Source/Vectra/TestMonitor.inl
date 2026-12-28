@@ -808,7 +808,12 @@ else if(Failed || VrmScorched)
         Tip37=TEXT("Try R for stock tuning, then Space to retest. No disassembly needed.");
     else if (Symptom37==Vectra::EBenchSymptom::CoreHeat)
         Tip37=TEXT("Try a faster fan curve or lower the power limit, then retest.");
-    Text(bRelayGuide46 ? Tip37 : FString(TEXT("D  Instruments    /    Review the trace before you retest.")),
+    const bool MemoryCheck52=Symptom37==Vectra::EBenchSymptom::MemoryContact ||
+        Symptom37==Vectra::EBenchSymptom::MemoryHeat ||
+        (Symptom37==Vectra::EBenchSymptom::ClockLimit && Run.Tune.MemClockSteps>0);
+    Text(bRelayGuide46 ? Tip37 : MemoryCheck52 && !CompanyVisit ?
+        FString(TEXT("D   Instruments    /    2   Memory check    /    Space   Start")) :
+        FString(TEXT("D  Instruments    /    Review the trace before you retest.")),
         354,807,16,ReadoutWhite,0,false,505);
 }
 else if(!Complete)
@@ -865,11 +870,12 @@ else
         QuietMet47 ? FString(TEXT("Night Drive   /   Quiet verified. Ready to ship.")) :
         !Certified46 ? FString(TEXT("No shoutout yet. Resolve the stability issue and retest.")) :
         FString::Printf(TEXT("No shoutout yet. Try Quiet and retest under %d RPM."),QuietRPM47);
-    const int Turn50=Runs37.PreviewTurn50(Sim);
-    const int Stars50=Sim.RatingFor(Sim.JobIndex(),Turn50);
+    const auto Sale53=Runs37.Shipment53(Sim);
+    const int Turn50=Sale53.Turn;
+    const int Stars50=Sale53.Stars;
     const auto Quality50=static_cast<Vectra::FRunBook37::EQuality40>(Runs37.LastState40);
     const bool JaeMiss50=Jae50 && Run.Passed && Turn50>0 && Turn50<Sim.TurnGoal41(Sim.JobIndex());
-    Text(Run.Passed && !Certified46 ? FString(UTF8_TO_TCHAR(Vectra::FRunBook37::Remedy50(Run.Defects,Runs37.Marks40,Quality50))) :
+    Text(Run.Passed && !Certified46 ? FString(UTF8_TO_TCHAR(Sale53.Advice)) :
         JaeMiss50 && Spec.MemoryGB==4 ? TEXT("4 GB limits this turn. Consider more VRAM next time.") :
         JaeMiss50 ? TEXT("Turn below goal. Try a faster tune, then retest.") :
         Jules47 ? GoalResult47 : Better40 || (CompareLast40 && Repair40) ? Recovery40 :
@@ -883,7 +889,7 @@ else
         const char* Reason46=Vectra::FRunBook37::StabilityBlock46(Run.Defects,true,Runs37.Marks40,true,Quality50);
         const FString StarsLine50=Jae50 && Turn50 ?
             FString::Printf(TEXT("Jae %d/5   /   Turn %d of %d FPS"),Stars50,Turn50,Sim.TurnGoal41(Sim.JobIndex())) :
-            FString::Printf(TEXT("Review estimate %d/5"),Stars50);
+            FString::Printf(TEXT("$%d pickup   /   $%d net   /   %d/5 est."),Sale53.Pickup,Sale53.Net(),Stars50);
         const FString Award50=Certified46 ? FString::Printf(TEXT("Automatic stability +$%d included"),Vectra::Craft::Value(Vectra::Craft::Stable)) :
             FString::Printf(TEXT("No $%d stability   /   %s"),Vectra::Craft::Value(Vectra::Craft::Stable),Reason46 ? UTF8_TO_TCHAR(Reason46) : TEXT("Retest to certify"));
         Text(StarsLine50+TEXT("   /   ")+Award50,346,837,14,Certified46 && !JaeMiss50 ? Signal : WarnAmber,0,true,689);

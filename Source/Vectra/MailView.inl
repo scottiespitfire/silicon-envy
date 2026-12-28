@@ -57,6 +57,15 @@ for(int32 Guest47=1;Guest47<=2;++Guest47)
 }
 if(FollowOn) Visible47[RowCount++]=3;
 const auto RowSlot47=[](int32 Id47){return Id47>=RadioBase47 ? Id47-RadioBase47+4 : Id47;};
+// Compare letters for the same board. Radio drafts start with a zero bid.
+// A saved bid belongs only to the active customer, never a different lead.
+const bool Compare51=RowCount>3+int32(FollowOn);
+const int32 CompareJob51=MailJob+int32(FollowOn);
+const int32 CompareCost51=FollowOn ? Sim.NextPartsCost() : Sim.ProductCost(MailJob);
+const auto Pickup51=[&](int32 Slot51)
+{
+    return Slot51>=4 ? Sim.QuoteFor(CompareJob51,Guests47[Slot51-4],0) : Sim.PriceFor(CompareJob51);
+};
 const auto VisibleRow47=[&](int32 Id47){
     for(int32 Pos47=0;Pos47<RowCount;++Pos47) if(Visible47[Pos47]==Id47) return Pos47;
     return -1;
@@ -247,12 +256,35 @@ for (int32 Pos47=0;Pos47<RowCount;++Pos47)
     Readout(MailTime(I),Split-40,NameY47,17,I>=3 ? Sage : MutedUI,1);
     if(!Dense47 || !bMailOpen)
         Text(Firms[I],184,NameY47+(Dense47 ? 25 : 27),17,Tints[I],0,false,205);
+    const bool QuoteRow51=Compare51 && (I>=3 || (I==0 && !Purchased));
+    FString Comparison51;
+    if(QuoteRow51)
+    {
+        const int32 PickupAmount51=Pickup51(I);
+        const int32 Who51=I>=4 ? Guests47[I-4] : I==0 ? CustomBuyer : 0;
+        const FString Margin51=Money(PickupAmount51-CompareCost51)+TEXT(" after parts");
+        const bool Race51=!Who51 && Sim.JobBoard(CompareJob51).MemoryGB==8 && Sim.Capacity(CompareJob51)==8;
+        if(bMailOpen)
+        {
+            const FString Hook51=Who51==Vectra::FEdition::Jules47 ? FString(TEXT("Airplay")) :
+                Race51 ? FString(TEXT("+$25 goal")) : GB(Sim.Capacity(CompareJob51));
+            Comparison51=Margin51+TEXT("   /   ")+Hook51;
+        }
+        else
+        {
+            const FString Goal51=Who51==Vectra::FEdition::Jules47 ? FString(TEXT("Meet the studio noise target for two leads")) :
+                Race51 ? FString(TEXT("Optional $25 for the efficient racing lap")) :
+                FString(UTF8_TO_TCHAR(Sim.BuyerGoal(CompareJob51,Who51)));
+            Comparison51=Money(PickupAmount51)+TEXT(" pickup   -   ")+Money(CompareCost51)+TEXT(" parts   =   ")+
+                Margin51+TEXT("     /     ")+Goal51;
+        }
+    }
     if (bMailOpen)
-        Text(Subjects[I],Dense47 ? 184 : 131,Y+(Dense47 ? 33 : Compact47 ? 62 : 76),18,I>=4 ? Sage : Fresh ? White : Type,0,Fresh,Dense47 ? 272 : 320);
+        Text(QuoteRow51 ? Comparison51 : Subjects[I],Dense47 ? 184 : 131,Y+(Dense47 ? 33 : Compact47 ? 62 : 76),18,I>=4 ? Sage : Fresh ? White : Type,0,Fresh,Dense47 ? 272 : 320);
     else
     {
         Text(Subjects[I],408,NameY47,22,I>=4 ? Sage : White,0,Fresh,838);
-        Text(Previews[I],408,NameY47+(Dense47 ? 26 : 32),19,MutedUI,0,false,870);
+        Text(QuoteRow51 ? Comparison51 : Previews[I],408,NameY47+(Dense47 ? 26 : 32),19,QuoteRow51 ? Type : MutedUI,0,false,870);
     }
 }
 // The full inbox is a product history. A saved draft belongs only to the
@@ -260,7 +292,8 @@ for (int32 Pos47=0;Pos47<RowCount;++Pos47)
 if (!bMailOpen)
 {
     Box(122,606,1356,1,Rule);
-    Text(ArchiveCount40 ? TEXT("Open an approved build to read the correspondence") : TEXT("Select a message and press Enter. Parts checkout confirms your buyer."),124,624,21,Type,0,true,1090);
+    Text(Compare51 ? TEXT("Compare offers before awards. Draft for free. Parts checkout locks your buyer.") :
+        ArchiveCount40 ? TEXT("Open an approved build to read the correspondence") : TEXT("Select a message and press Enter. Parts checkout confirms your buyer."),124,624,21,Type,0,true,1090);
     const int32 ApprovedCount=Sim.JobIndex()+(HasReply ? 1 : 0);
     Text(Digits(ApprovedCount)+TEXT(" of ")+Digits(Sim.JobCount())+TEXT(" approved"),1478,625,19,Sage,1);
     const float StepWidth=1368.f/Sim.JobCount();
@@ -343,9 +376,9 @@ const bool PreviewNext40=I>=3 && FollowOn;
 const int32 OfferJob=MailJob+int32(PreviewNext40);
 const auto& Offer=Sim.JobBoard(OfferJob);
 const int32 OfferCapacity=Sim.Capacity(OfferJob);
-const int32 OfferCost=PreviewNext40 ? Sim.NextPartsCost() : Sim.ProductCost(OfferJob);
-const int32 OfferPayment=RadioLetter47 ? Sim.QuoteFor(OfferJob,RadioBuyer47,0) :
-    Sim.PriceFor(OfferJob)+(PreviewNext40 ? 0 : Paid ? Sim.CraftPremium(OfferJob) : Sim.CertifiedPremium());
+const int32 OfferCost=PreviewNext40 ? CompareCost51 : Sim.ProductCost(OfferJob);
+const int32 OfferPayment=PreviewNext40 || RadioLetter47 ? Pickup51(I) :
+    Sim.PriceFor(OfferJob)+(Paid ? Sim.CraftPremium(OfferJob) : Sim.CertifiedPremium());
 const int OfferScore=!PreviewNext40 ? Sim.RequiredScore() : StarterJob ? (EliJob ? 11000 : 18000) :
     Sim.Tier()==0 ? 20000 : 21000;
 const FString OfferPlatform=PreviewNext40 && StarterJob && !EliJob ? FString(TEXT("VX 90")) : DeskPlatform;
@@ -369,7 +402,7 @@ if(Studio47 && !Review)
     if(!RadioLetter47) ReadMail|=CustomerBit;
     Line(0,TEXT("I host Night Drive. My mic picks up the studio PC between tracks."));
     Line(1,TEXT("Could you build me a card with ")+GB(OfferCapacity)+TEXT("? I need ")+Digits(OfferScore)+TEXT(" points in Relay."));
-    Line(2,TEXT("For airplay, earn Stable and Quiet. Finish below ")+Digits(Sim.JulesLimit47(OfferJob))+TEXT(" RPM."));
+    Line(2,TEXT("Earn Stable and Quiet. Finish below ")+Digits(Sim.JulesLimit47(OfferJob))+TEXT(" RPM for airplay and two leads."));
     Line(3,TEXT("I'll pay ")+Money(OfferPayment)+TEXT(" at pickup. Hear my call in Phone > Messages.   /   Jules"));
 }
 else if(RadioLetter47 || (I==0 && !Review && Sim.RadioReferral47(MailJob,CustomBuyer)))
@@ -379,7 +412,8 @@ else if(RadioLetter47 || (I==0 && !Review && Sim.RadioReferral47(MailJob,CustomB
     Line(1,TEXT("Can you fit ")+GB(OfferCapacity)+TEXT(" on the card and score ")+Digits(OfferScore)+TEXT(" in Relay?"));
     Line(2,TEXT("My priority   /   ")+FString(UTF8_TO_TCHAR(Sim.BuyerGoal(OfferJob,RadioBuyer47))));
     Line(3,TEXT("My offer is ")+Money(OfferPayment)+(RadioBuyer47==2 ?
-        TEXT(". My call is in Phone > Messages.   /   Sam") :
+        (Sim.Team44().Hired ? TEXT(". My edit still needs a card.   /   Sam") :
+         TEXT(". Need a hand in the garage someday?   /   Sam")) :
         TEXT(". My call is in Phone > Messages.   /   Hana")));
 }
 else if (I==0)
@@ -397,6 +431,11 @@ else if (I==0)
         Line(1,Result40(MailJob));
         if(Sim.JulesHit47(MailJob))
             Line(2,TEXT("Catch your shoutout on Night Drive the next day at 18:00, 20:00 or 22:00."));
+        else if(FollowOn && CustomBuyer==1 && Sim.TurnFPS41(MailJob)>0)
+            Line(2,FString::Printf(TEXT("Hairpin low   %d FPS   /   Target %d+   /   %s   /   $%d in awards"),
+                Sim.TurnFPS41(MailJob),Sim.TurnGoal41(MailJob),
+                (Sim.CraftMarksForJob(MailJob)&Vectra::Craft::Stable) ? TEXT("Stable") : TEXT("Missing Stable"),
+                Sim.CraftPremium(MailJob)));
         else
             Line(2,TEXT("Paid ")+Money(MailSale)+TEXT(" at pickup, including ")+Money(Sim.CraftPremium(MailJob))+
                 TEXT(" in awards. Thanks, ")+DeskRecipient);
@@ -497,6 +536,63 @@ const int32 Modules=OfferCapacity/Offer.PackageGB;
 const FString Heading=PreviewNext40 && PendingModel[0] ? TEXT("Draft  /  ")+FString(UTF8_TO_TCHAR(PendingModel)) :
     FString(PreviewNext40 ? TEXT("New offer") : Review ? TEXT("Approved") : Purchased ? TEXT("Confirmed") : TEXT("Editable draft"));
 Round(564,459,869,194,5,Paper);
+int32 PickBrief52=INDEX_NONE;
+int32 DefaultBrief53=INDEX_NONE;
+FString DraftName53;
+const bool HasBrief52=Review && Accept && Sim.Lead52(0)>=0;
+if(HasBrief52)
+{
+    // Keep the paid receipt separate from prices that have not been earned.
+    Text(TEXT("Paid   /   ")+GB(MailCapacity)+TEXT("   /   ")+Money(MailSale)+TEXT(" pickup   -   ")+
+        Money(OfferCost)+TEXT(" parts   =   ")+Money(MailSale-OfferCost)+TEXT(" profit"),585,473,21,White,0,true,820);
+    Box(585,505,824,1,Rule);
+    Text(TEXT("Choose a draft   /   Free until checkout"),585,516,18,Sage,0,true,430);
+    Text(TEXT("Quote"),1129,516,18,MutedUI,1);
+    Text(TEXT("Parts"),1240,516,18,MutedUI,1);
+    Text(TEXT("Before awards"),1409,516,18,MutedUI,1);
+    const TCHAR* const Kits52[]={TEXT("Triple fan"),TEXT("Fast core"),TEXT("Edit bay"),
+        TEXT("Efficient + 3 fans"),TEXT("+40 MHz margin"),TEXT("Reference")};
+    for(int32 Slot52=0;Slot52<2;++Slot52)
+    {
+        const auto Brief52=Sim.PreviewBrief52(Slot52);
+        const float Top52=547.f+49.f*Slot52;
+        if(Brief52.Buyer<0)
+        {
+            Text(MailRating==5 ? TEXT("Checkout locks your choice. Edit the parts and price in Foundry.") :
+                TEXT("For five stars, earn three assembly marks and meet the buyer's goal in a stable test."),
+                585,Top52+10,18,MutedUI,0,false,820);
+            break;
+        }
+        // Enter and the primary button agree with the highlighted row. Hover
+        // alone must not redirect keyboard input or bypass affordability.
+        const FString Name53(UTF8_TO_TCHAR(Sim.BuyerName(CompareJob51,Brief52.Buyer)));
+        if(Brief52.Affordable && DefaultBrief53==INDEX_NONE)
+        {
+            DefaultBrief53=Slot52;
+            DraftName53=Name53;
+        }
+        const bool Default53=DefaultBrief53==Slot52;
+        const bool Hover52=Over(576,Top52,846,43);
+        Round(576,Top52,846,43,4,Default53 || (Hover52 && Brief52.Affordable) ? Raised : MailWell);
+        if(Default53) Box(576,Top52+4,3,35,Mint);
+        const FString Label52=Digits(Slot52+1)+TEXT("   ")+Name53+
+            (Brief52.Repeat ? TEXT("   /   Repeat") : TEXT("   /   Referral"));
+        Text(Label52,586,Top52+11,19,White,0,true,230);
+        if(!Brief52.Affordable)
+        {
+            Text(TEXT("Outside parts budget"),1409,Top52+11,19,MutedUI,1,false,537);
+            continue;
+        }
+        Text(GB(Brief52.GB)+TEXT("   /   ")+Kits52[Brief52.Buyer],827,Top52+11,18,Type,0,false,216);
+        Text(Money(Brief52.Pickup),1129,Top52+11,20,White,1);
+        Text(Money(Brief52.PartsUSD),1240,Top52+11,20,Type,1);
+        Text(Money(Brief52.Margin()),1409,Top52+11,20,Sage,1,true);
+        if(!Opened40 && Clock>=AllowClickAt && ((Click && Hover52) ||
+            (!Click && DeskPress46(Slot52 ? EKeys::Two : EKeys::One)))) PickBrief52=Slot52;
+    }
+}
+else
+{
 Text(Heading+TEXT("    /    ")+OfferPlatform+TEXT("    /    ")+GB(OfferCapacity),585,478,22,Tints[I],0,true,545);
 Readout(TEXT("Parts  ")+Money(OfferCost),1409,479,21,White,1);
 Text(TEXT("1 PCB     /     1 GPU package     /     ")+Digits(Modules)+TEXT(" x ")+GB(Offer.PackageGB)+TEXT(" memory modules"),
@@ -524,6 +620,7 @@ const FString RelayStatus46=Review && Sim.JulesHit47(MailJob) ?
     FString(TEXT("Your first build   /   Set up the bench, order the parts, then test on slot power.")) :
     FString(TEXT("Relay automatically certifies eligible stable runs. No signature needed."));
 Text(RelayStatus46,585,616,18,Studio47 ? Sage : BodyText,0,Studio47,820);
+}
 // Workshop tracks equipment even after the last payment. Keep the supplier
 // tip and the desktop Browser available to anyone who wants to shop early.
 const bool FirstRequest=I==0 && !Purchased;
@@ -590,17 +687,27 @@ else if (Accept || !Purchased)
 else Text(Review ? TEXT("Find both quotes in Orders.") : TEXT("Order details"),565,692,21,Type,0,true,480);
 const bool Hot=Over(1100,675,333,57);
 Round(1100,675,333,57,5,Hot ? Bright : Mint);
-if(Accept && Review)
-    Text(TEXT("Next offer   /   No payment"),1266,657,16,MutedUI,.5f,false,310);
+if(DefaultBrief53!=INDEX_NONE)
+    Text(FString(TEXT("Standard build   /   Open "))+NextSender+TEXT("'s offer"),1266,657,16,MutedUI,.5f,false,324);
+else if(Accept && Review)
+    Text(Compare51 ? TEXT("Compare offers on the left") : TEXT("Next offer   /   No payment"),1266,657,16,MutedUI,.5f,false,310);
 const FString Action=RadioLetter47 ? TEXT("Enter   Draft for ")+FString(Names[I]) :
+    DefaultBrief53!=INDEX_NONE ? TEXT("Enter   Draft for ")+DraftName53 :
     Accept ? TEXT("Enter   Draft ")+GB(NextBoard.MemoryGB)+TEXT(" for ")+NextSender :
     ShowWorkshop ? FString(NeedsEquipment ? TEXT("Enter   Open Workshop") :
         GearAtDoor ? TEXT("Enter   View setup") : TEXT("Enter   Track equipment")) :
     FirstRequest ? FString(TEXT("Enter   Browse parts")) : TrackParts ? FString(TEXT("Enter   Track parts")) :
     Sim.PairUnlocked() ? FString(TEXT("Enter   Review buyer offers")) : Paid ? FString(TEXT("Enter   View receipt")) : Purchased ? FString(TEXT("Enter   View order")) : FString(TEXT("Enter   Review parts list"));
 Text(Action,1266,692,21,Ink,.5f,true,296);
-if (!Opened40 && ((Hot && Click) || Pressed(EKeys::Enter)))
+const bool Primary53=Click ? Hot : Pressed(EKeys::Enter);
+if (!Opened40 && (PickBrief52!=INDEX_NONE || Primary53))
 {
+    if(HasBrief52)
+    {
+        if(Clock<AllowClickAt || Pressed(EKeys::Up) || Pressed(EKeys::Down)) return;
+        if(PickBrief52==INDEX_NONE) PickBrief52=DefaultBrief53;
+        if(Pressed(EKeys::Enter) && PickBrief52!=DefaultBrief53) return;
+    }
     if(RadioLetter47)
     {
         if(!Sim.DraftMail47(RadioBuyer47,Revision))
@@ -621,7 +728,11 @@ if (!Opened40 && ((Hot && Click) || Pressed(EKeys::Enter)))
     }
     if (Accept)
     {
-        if (!RadioLetter47 && !Sim.BeginNextOrder(Revision)) return;
+        if (PickBrief52!=INDEX_NONE)
+        {
+            if(!Sim.DraftBrief52(PickBrief52,Revision)) { Cue(Vectra::UiMiss); return; }
+        }
+        else if (!RadioLetter47 && !Sim.BeginNextOrder(Revision)) return;
         ResetJobTune40();
         if(PendingModel[0])
         {

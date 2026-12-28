@@ -40,11 +40,11 @@ namespace
     // A single reusable ESD glove posed around the moulded cable boot.
     // Local +X runs from the latch out to the wrist. The middle, ring and
     // little fingers curl up behind the index so the pinching tips stay clear.
-    void BuildGrip(UProceduralMeshComponent* Mesh)
+    void BuildGrip(UProceduralMeshComponent* Mesh,UProceduralMeshComponent* ThumbMesh,UProceduralMeshComponent* IndexMesh)
     {
-        KitchenGeometry::FShape Shape;
+        KitchenGeometry::FShape Palm,Thumb,IndexFinger;
         struct FLoop { FVector At; double Width,Depth; };
-        const auto Sweep=[&](std::initializer_list<FLoop> Loops,bool Pinching=false)
+        const auto Sweep=[](KitchenGeometry::FShape& Shape,std::initializer_list<FLoop> Loops,bool Pinching=false)
         {
             constexpr int32 Sides=20;
             TArray<FLoop,TInlineAllocator<24>> Row(Loops);
@@ -83,28 +83,30 @@ namespace
                 }
             }
         };
-        Sweep({{{3.,.45,4.6},.01,.01},{{3.7,.45,4.9},2.9,1.3},{{5.4,.55,5.7},3.93,1.83},
+        Sweep(Palm,{{{3.,.45,4.6},.01,.01},{{3.7,.45,4.9},2.9,1.3},{{5.4,.55,5.7},3.93,1.83},
                {{8.,.35,6.05},4.,2.01},{{10.,.18,6.19},3.4,1.84},{{11.,.12,6.25},3.1,1.75},
                {{11.7,.04,6.38},3.07,1.86},{{12.,.04,6.43},3.20,1.98},{{12.29,.03,6.44},3.03,1.83},
                {{12.65,.01,6.46},3.17,1.97},{{13.,0.,6.5},3.,1.96},
                {{13.4,0.,6.6},3.38,2.24},{{13.54,0.,6.63},3.42,2.27},{{13.63,0.,6.65},3.35,2.2},
                {{13.72,0.,6.67},3.44,2.29},{{13.9,0.,6.7},3.43,2.28},{{14.07,0.,6.73},3.34,2.18},
                {{14.16,0.,6.745},2.86,1.78}});
-        Sweep({{{.21,-1.91,-.57},.01,.01},{{.21,-1.91,-.18},.73,.7},{{.29,-1.99,.65},.9,.88},
+        Sweep(Thumb,{{{.21,-1.91,-.57},.01,.01},{{.21,-1.91,-.18},.73,.7},{{.29,-1.99,.65},.9,.88},
                {{1.2,-2.65,2.1},.99,1.04},{{2.9,-2.94,3.21},1.08,1.15},{{5.,-2.42,4.48},1.36,1.53},
                {{7.7,-1.85,5.31},1.45,1.2},{{8.8,-1.5,5.53},.01,.01}},true);
         for (int32 I=0; I<4; ++I)
         {
             const double X=I ? .22+I*1.61 : .36, Y=I ? 2.03+I*.57 : 1.90, Z=I ? 1.+I*.27 : 0.;
             const double R=.84-I*.047;
-            Sweep({{{X,Y,Z-.59},.01,.01},{{X,Y,Z-.42},R*.60,R*.61},{{X,Y,Z-.25},R*.78,R*.81},
+            Sweep(I==0 ? IndexFinger : Palm,{{{X,Y,Z-.59},.01,.01},{{X,Y,Z-.42},R*.60,R*.61},{{X,Y,Z-.25},R*.78,R*.81},
                    {{X-.08,Y+.12,Z+.46},R,R},{{X-.06,Y+.25,Z+1.15},R*.92,R*.92},
                    {{X-.03,Y+.31,Z+1.33},R*.99,R*.99},{{X+.03,Y+.36,Z+1.7},R*.94,R*.97},
                    {{X+.54,Y+.41,Z+2.87},R*1.04,R},{{X+.68,Y+.42,Z+3.05},R*1.08,R*1.08},
                    {{X+2.,Y-.12,Z+3.94},R,R},{{4.7+I*.84,-1.32+I*1.51,5.63},R*1.15,R*1.11},
                    {{6.5+I*.58,-1.32+I*1.51,5.79},.01,.01}},I==0);
         }
-        Shape.Write(Mesh);
+        Palm.Write(Mesh);
+        Thumb.Write(ThumbMesh);
+        IndexFinger.Write(IndexMesh);
     }
 
     // Continue under the rolled hem. Both sections stay in the glove's local
@@ -151,7 +153,7 @@ namespace
                 Skin.UV.Last().Y=T;
             }
         }
-        Publish(1,Skin,{.515f,.216f,.112f},.49f,11.f);
+        Publish(0,Skin,{.515f,.216f,.112f},.49f,11.f);
 
         // Short hairs lie toward the wrist. Embed roots in the surface and
         // taper the tips. No masked cards or independent strand animation.
@@ -178,7 +180,7 @@ namespace
                 }
             }
         }
-        Publish(2,Fibres,{.108f,.05f,.028f},.63f,9.f);
+        Publish(1,Fibres,{.108f,.05f,.028f},.63f,9.f);
     }
 
     // Both the loose and latched plugs route to the same guide, strain
@@ -296,8 +298,46 @@ namespace BenchProps
 {
     void BuildCableGrip(UProceduralMeshComponent* Mesh,UMaterialInterface* Surface)
     {
-        BuildGrip(Mesh);
-        BuildForearm(Mesh,Surface);
+        // Three joints on the same glove. No mesh rebuild on movement.
+        const auto Joint=[Mesh](){
+            auto* Part=NewObject<UProceduralMeshComponent>(Mesh->GetOwner());
+            Part->SetupAttachment(Mesh);
+            Part->SetMobility(EComponentMobility::Movable);
+            Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Part->SetCanEverAffectNavigation(false);
+            Part->SetCastShadow(false);
+            Part->SetVisibleInRayTracing(false);
+            Part->SetVisibility(Mesh->IsVisible());
+            Part->RegisterComponent();
+            return Part;
+        };
+        auto* Thumb=Joint();
+        auto* Index=Joint();
+        Thumb->SetMaterial(0,Mesh->GetMaterial(0));
+        Index->SetMaterial(0,Mesh->GetMaterial(0));
+        BuildGrip(Mesh,Thumb,Index);
+        BuildForearm(Joint(),Surface);
+    }
+
+    void FlexCableGrip(USceneComponent* Palm,double Load,double Release,double Clearance)
+    {
+        if(!Palm || Palm->GetNumChildrenComponents()!=3) return;
+        // The pad axis in the mesh is rotated back by the seated wrist.
+        // Oppose pressure across the boot, then peel the thumb away just
+        // ahead of the index. Keep both roots embedded in the palm.
+        const FVector Axis=FVector::ForwardVector.RotateAngleAxis(GripAngle,FVector::UpVector);
+        const auto Flex=[Palm](int32 Child,FVector Pivot,FQuat Turn){
+            auto* Part=Palm->GetChildComponent(Child);
+            const FTransform Pose(Turn,Pivot-Turn.RotateVector(Pivot));
+            if(!Part->GetRelativeTransform().Equals(Pose,1.e-5)) Part->SetRelativeTransform(Pose);
+        };
+        const double FreeThumb=FMath::SmoothStep(0.,.7,Release);
+        const double FreeIndex=FMath::SmoothStep(.16,1.,Release);
+        Flex(0,{7.7,-1.85,5.31},FQuat(Axis,FMath::DegreesToRadians(.31*Load-8.*FreeThumb)));
+        Flex(1,{4.7,-1.32,5.63},FQuat(Axis,FMath::DegreesToRadians(5.2*FreeIndex-.26*Load)));
+        // Counter the hand's roll at the cuff. Its skin and hair move together.
+        Flex(2,{13.63,0.,6.65},FRotator(1.5*Load-5.*Clearance,-3.2*Clearance,
+            -1.4*Load+5.*Clearance).Quaternion());
     }
 }
 
@@ -517,8 +557,10 @@ void AVectraLab::UpdateHarness()
         // Centre the soft grip near the rear of the boot. The wide riser
         // body starts just ahead of the thumb, past the index pad.
         Hand->SetRelativeTransform(FTransform(Wrist,Anchor-Wrist.RotateVector(GripCentre))*Card);
+        const double Release53=FMath::SmoothStep(.239,.334,Age);
+        BenchProps::FlexCableGrip(Hand,Pressure,Release53,Away);
     }
-    if (Hand->IsVisible()!=Gripping) Hand->SetVisibility(Gripping);
+    if (Hand->IsVisible()!=Gripping) Hand->SetVisibility(Gripping,true);
     auto* Housing = CastChecked<UInstancedStaticMeshComponent>(HarnessLinks[PlugHousing].Get());
     const auto* Sleeves=CastChecked<UInstancedStaticMeshComponent>(HarnessLinks[CableSleeve].Get());
     // Both plug poses and the lead count must match. A still riser alone

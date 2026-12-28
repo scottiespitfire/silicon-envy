@@ -3,6 +3,16 @@
 
 namespace Vectra
 {
+    // Color the load-dependent coil recording, never change a reading.
+    // Undervolting quiets the upper partial only on a stable card. Clock or
+    // contact faults keep their separate (captioned) diagnostic recording.
+    inline float ElectricDrive54(const FGpuTuning& Tune)
+    {
+        const float Trim=.060f*Tune.ClockOffsetSteps+.024f*Tune.MemClockSteps
+            +.008f*(int(Tune.PowerLimitPct)-100)-.040f*Tune.UnderSteps;
+        return std::clamp(Trim,-1.f,1.f);
+    }
+
     // One dominant sound per sample. The mixer and muted/scrubbed displays
     // share this function. It never modifies the test, grade or saved card.
     enum class EBenchCue47 : uint8_t { None, Bearing, Heat, Buzz, Pulse };

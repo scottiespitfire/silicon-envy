@@ -1,4 +1,6 @@
 #include "BenchWidget.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 
 #include "VectraLab.h"
 #include "Misc/CommandLine.h"
@@ -277,10 +279,15 @@ void AVectraLab::SyncBenchWidget()
 #endif
     const auto& Company = Mode->Simulation;
     const bool HasPC = Company.Equipment().Has(Vectra::EquipComputer) && !WaitingEquipment.Has(Vectra::EquipComputer);
-    const bool Show = !bTitle && HasPC && (View == EView::Walk || View == EView::Lab || GetWorld()->GetTimeSeconds() < StationReadyAt);
+    // Keep the opaque display in front of the glass after the focus blend.
+    // Hiding it exposes an otherwise completely covered reflected surface.
+    const bool Focused = View == EView::Test && GetWorld()->GetTimeSeconds() >= StationReadyAt;
+    const bool Show = !bTitle && !bAtGarage44 && HasPC && (View == EView::Walk || View == EView::Lab ||
+        View == EView::Test || GetWorld()->GetTimeSeconds() < StationReadyAt);
     if (!Show)
     {
         if (BenchWidget && BenchWidget->IsVisible()) BenchWidget->SetVisibility(false);
+        bSampledLive53 = false;
         return;
     }
 
@@ -304,6 +311,7 @@ void AVectraLab::SyncBenchWidget()
         Screen->SetBackgroundColor(VectraUI::Graphite);
         const float Gain = FMath::Clamp(MonitorScreenBrightness, 0.12f, 1.2f);
         Screen->SetTintColorAndOpacity(FLinearColor(Gain, Gain, Gain, 1.f));
+        GlassGain53 = Gain;
         Screen->SetCastShadow(false);
         Screen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Screen->SetGenerateOverlapEvents(false);
@@ -321,15 +329,48 @@ void AVectraLab::SyncBenchWidget()
     if (BenchWidget->GetRelativeLocation() != GlassPosition || !GlassTurn.Equals(BenchWidget->GetRelativeRotation()))
         BenchWidget->SetRelativeLocationAndRotation(GlassPosition, GlassTurn);
     const float Gain = FMath::Clamp(MonitorScreenBrightness, 0.12f, 1.2f);
-    BenchWidget->SetTintColorAndOpacity(FLinearColor(Gain, Gain, Gain, 1.f));
+    if (Gain != GlassGain53)
+    {
+        BenchWidget->SetTintColorAndOpacity(FLinearColor(Gain, Gain, Gain, 1.f));
+        GlassGain53 = Gain;
+    }
     const bool Reveal = !BenchWidget->IsVisible();
     if (Reveal) BenchWidget->SetVisibility(true);
 
+    // The HUD owns the high resolution live readout while seated. Reuse the
+    // last world texture underneath and resync immediately on standing.
+    const bool Live53 = Company.IsRunning();
+    const double Now53 = GetWorld()->GetTimeSeconds();
+    if (!Reveal && BenchWidget->GetRenderTarget())
+    {
+        if (Focused)
+        {
+            bSampledLive53 = false;
+            return;
+        }
+        if (Live53 && bSampledLive53 && Now53 < NextGlassSample53 && Now53 >= NextGlassSample53 - 1.) return;
+        // Avoid copying the entire run and dirtying Slate while the glass is
+        // completely behind the viewer. Preserve the last frame for reflections.
+        if (Live53 && PlayerOwner && PlayerOwner->PlayerCameraManager)
+        {
+            const auto* Camera53 = PlayerOwner->PlayerCameraManager.Get();
+            const FVector ToScreen53 = BenchWidget->GetComponentLocation() - Camera53->GetCameraLocation();
+            if (FVector::DotProduct(ToScreen53, Camera53->GetCameraRotation().Vector()) < -26.)
+            {
+                bSampledLive53 = false;
+                return;
+            }
+        }
+    }
+    bSampledLive53 = Live53;
+    NextGlassSample53 = Now53 + 1. / 15.;
     const Vectra::FBenchFace Snapshot(Company,Runs37,bRigConnected,BenchFailDetail,bReducedMotion);
     const auto Face = StaticCastSharedPtr<Vectra::SBenchFace>(BenchWidget->GetSlateWidget());
     if (Face && (Face->UpdateFace(Snapshot) || Reveal))
     {
-        BenchWidget->SetRedrawTime(Company.IsRunning() ? 1.f / 15.f : 0.f);
+        // Throttle snapshot creation, not delivery. Final results and a return
+        // from the seated HUD must publish in the very next widget update.
+        BenchWidget->SetRedrawTime(0.f);
         BenchWidget->RequestRenderUpdate();
     }
 }

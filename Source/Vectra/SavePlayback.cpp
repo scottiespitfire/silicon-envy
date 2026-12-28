@@ -2,6 +2,7 @@
 #if !UE_BUILD_SHIPPING
 #include "WorkshopPawn.h"
 #include "AfterHoursPhoto.h"
+#include "Camera/CameraActor.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
@@ -502,11 +503,35 @@ void AVectraLab::TestCompanySaves()
         Check(T+.78f,TEXT("select QA company"),[Picking,Index](){return Picking(false,Index);});
         Hit(T+1.f,215,675);
     };
-    auto OpenStudio=[this,&LoadSlot,&Check,&Key](float T)
+    // Put the angled desk in the second company only. The first company's
+    // original rail, chair and patio checks stay independent.
+    const auto Desk54=[](WorkshopMovement::FSeats Seats){
+        Seats.CustomDesk=true;
+        Seats.DeskX=-62.;
+        Seats.DeskY=0.;
+        Seats.DeskYaw=37.;
+        WorkshopMovement::AlignChair(Seats,0.);
+        return Seats;
+    };
+    auto OpenStudio=[this,&LoadSlot,&Check,&Key,Write,Desk54](float T)
     {
         LoadSlot(T,1);
-        Check(T+1.5f,TEXT("resume Studio company"),[this](){
+        Check(T+1.5f,TEXT("resume Studio company"),[this,Write,Desk54](){
             if (ActiveSlot!=1 || bTitle || bSaveFailed || View!=EView::Walk) return false;
+            if (Write)
+            {
+                if(!Home.MoveInReady(3) || !Home.BeginDecor()) return false;
+                Home.SetBayOccupant(Walker->EyeLocation()-Office->GetActorLocation());
+                const auto Layout54=Desk54(Home.Seating());
+                Home.PlaceSeat(Layout54);
+                Home.EndDecor(true);
+                Walker->Seats=Home.Seats;
+                SyncWorkshop();
+                FCompanySave Disk54;
+                if(Home.Seats!=Layout54 || !Home.ChairTucked() || !SaveProgress(true) ||
+                   LoadCompany(1,Disk54)!=ESaveStatus::Valid || Disk54.Work.Seats!=Layout54) return false;
+                UE_LOG(LogTemp,Display,TEXT("VECTRA_DESK54_WRITE yaw=37 tucked=1"));
+            }
             SetView(EView::Desk);
             return true;
         });
@@ -705,13 +730,15 @@ void AVectraLab::TestCompanySaves()
     Hit(2.6f,215,675);
     Check(3.f,TEXT("paid company"),[this,DraftIntact](){
         auto& Sim=Mode->Simulation;
-        return DraftIntact() && !bTitle && Sim.Cash()==898 && Sim.GetOrder().HasReference() &&
+        const bool Paid54=DraftIntact() && !bTitle && Sim.Cash()==898 && Sim.GetOrder().HasReference() &&
             Sim.GetOrder().Reference().Score==18450 && ScrewCount[0]==4 && Sim.GetOrder().IsShipped() && Sim.WasTested(0) &&
             !Sim.WasTested(1) && !Sim.WasTested(2) && Sim.Tier()==0 && ReadMail==7 && bWindowOpen && !bPatioOpen &&
             InstrumentSetup==Vectra::FRailSetup{702,461,2} && WindowOpen==.5f && RailParts[0].IsValid() &&
             RailParts[0]->GetRelativeLocation().Y==214. && RailParts[1].IsValid() &&
             RailParts[1]->GetRelativeLocation().Y==461. &&
             !Sim.SchedulePickup(Sim.Revision()) && !Sim.LiftCard(Sim.Revision()) && Sim.Cash()==898;
+        if(Paid54) UE_LOG(LogTemp,Display,TEXT("VECTRA_PAYMENT54_RESTART_PASS repeatPickup=blocked balance=%d"),Sim.Cash());
+        return Paid54;
     });
     Check(3.10f,TEXT("second side resumes with saved coffee profile"),[this,DraftIntact](){
         // About half a second of actual kitchen time since loading. Allow frame
@@ -724,6 +751,48 @@ void AVectraLab::TestCompanySaves()
         Kitchen.Restore(Kitchen.Snapshot());
         return true;
     });
+    // From spawn, walk to the restored chair and use the computer via E.
+    // Check the seated camera in desk-local coordinates, then walk out via
+    // the bedroom doorway without moving the chair or resetting the pawn.
+    Check(3.25f,TEXT("angled desk and tucked chair survive process restart"),[this,Desk54](){
+        const auto& Saved=Slots[1].Work.Seats;
+        return Saved==Desk54(Saved) && Home.Seats==Saved && Walker->Seats==Saved &&
+            Home.ChairTucked() && Home.MoveInReady(3) && !Home.SpinChair(bReducedMotion) &&
+            (Walker->EyeLocation()-Office->GetActorLocation()).Equals(FVector(-295,-32,165),1.);
+    });
+    At(3.38f,[this](){Walker->SetLook(0.f,0.f);});
+    Key(3.55f,EKeys::W,.53f);
+    Check(4.38f,TEXT("reach restored chair on foot"),[this](){
+        const FVector Here=Walker->EyeLocation()-Office->GetActorLocation();
+        const FRotator To=(Home.DeskPose().TransformPosition({20.,-14.,111.})-Here).Rotation();
+        Walker->SetLook(To.Yaw,To.Pitch);
+        return View==EView::Walk && WorkshopMovement::ChairInReach(Home.Seats.Swivel(),Here.X,Here.Y) &&
+            Here.X> -205. && Here.X< -175. && !Home.Seats.Swivel().Hits(Here.X,Here.Y);
+    });
+    Key(4.60f,EKeys::E);
+    Check(5.54f,TEXT("sit at restored computer"),[this](){
+        const FTransform Desk=Home.DeskPose()*Office->GetActorTransform();
+        return View==EView::Desk && bDesktop && ViewCamera && PlayerOwner->GetViewTarget()==ViewCamera.Get() &&
+            Home.ChairTucked() && ViewCamera->GetActorLocation().Equals(Desk.TransformPosition({-42.,-14.,111.}),.1) &&
+            ViewCamera->GetActorQuat().Equals(Desk.GetRotation(),.001);
+    });
+    Escape(5.74f);
+    Check(6.43f,TEXT("stand without displacing restored chair"),[this](){
+        Walker->SetLook(0.f,0.f);
+        return View==EView::Walk && !bSettings && Walker->IsActorTickEnabled() &&
+            PlayerOwner->GetViewTarget()==Walker.Get() && Home.ChairTucked() && Home.Seats==Walker->Seats;
+    });
+    Key(6.57f,EKeys::S,.53f);
+    At(7.39f,[this](){Walker->SetLook(90.f,0.f);});
+    Key(7.55f,EKeys::W,3.75f);
+    Check(11.60f,TEXT("leave desk through bedroom doorway"),[this,DraftIntact](){
+        const FVector Here=Walker->EyeLocation()-Office->GetActorLocation();
+        if(View!=EView::Walk || !DraftIntact() || !Home.ChairTucked() || Home.Seats!=Slots[1].Work.Seats ||
+            FMath::Abs(Here.X+295.)>14. || FMath::Abs(Here.Y-647.)>2.) return false;
+        UE_LOG(LogTemp,Display,TEXT("VECTRA_DESK54_RESTART_PASS yaw=37 tucked=1 seated=1 stood=1 exit=%s"),*Here.ToString());
+        return true;
+    });
+    PhaseOffset+=8.6f;
     Escape(3.25f);
     Hit(3.7f,568,737);
     Hit(4.15f,922,524);

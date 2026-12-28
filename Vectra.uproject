@@ -11,9 +11,35 @@
         }
     ],
     "Plugins": [
-        { "Name": "ProceduralMeshComponent", "Enabled": true },
-        { "Name": "Reflex", "Enabled": true, "PlatformAllowList": ["Win64"] },
-        { "Name": "AndroidFileServer", "Enabled": false }
+        {
+            "Name": "ProceduralMeshComponent",
+            "Enabled": true
+        },
+        {
+            "Name": "SmartObjects",
+            "Enabled": true
+        },
+        {
+            "Name": "StateTree",
+            "Enabled": true
+        },
+        {
+            "Name": "PropertyBindingUtils",
+            "Enabled": true
+        },
+        {
+            "Name": "Reflex",
+            "Enabled": true,
+            "PlatformAllowList": [
+                "Win64"
+            ]
+        },
+        {
+            "Name": "AndroidFileServer",
+            "Enabled": false
+        }
     ],
-    "TargetPlatforms": ["Windows"]
+    "TargetPlatforms": [
+        "Windows"
+    ]
 }

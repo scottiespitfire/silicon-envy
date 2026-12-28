@@ -17,7 +17,7 @@ namespace
 {
     struct FStudioLevels
     {
-        float Effects=1.f, Environment=1.f, Notices=1.f;
+        float Effects=1.f, Environment=1.f, Notices=1.f, Machine=1.f, Dialogue=1.f, Media=1.f;
     };
 
     FStudioLevels& StudioMix(UWorld* World)
@@ -278,8 +278,29 @@ void Vectra::ReadStudioMix(UWorld* World)
     Levels.Effects=Read(TEXT("EffectsGain"));
     Levels.Environment=Read(TEXT("EnvironmentGain"));
     Levels.Notices=Read(TEXT("InterfaceGain"));
+    // Preserve legacy listening levels until a channel is adjusted separately.
+    auto Inherit=[&](const TCHAR* Key,float Old){
+        float Value=Old;
+        if(!GConfig->GetFloat(TEXT("Workshop"),Key,Value,GGameUserSettingsIni))
+        {
+            // Snapshot the inherited value once so changing Interface or
+            // Effects will not silently alter a different bus on restart.
+            GConfig->SetFloat(TEXT("Workshop"),Key,Old,GGameUserSettingsIni);
+            return Old;
+        }
+        return FMath::IsFinite(Value) ? FMath::Clamp(Value,0.f,1.f) : Old;
+    };
+    Levels.Machine=Inherit(TEXT("MachineryGain"),Levels.Effects);
+    Levels.Dialogue=Inherit(TEXT("DialogueGain"),Levels.Notices);
+    Levels.Media=Inherit(TEXT("EntertainmentGain"),1.f);
 }
 
+float Vectra::MachineGain54(UWorld* W){return StudioMix(W).Machine;}
+float Vectra::DialogueGain54(UWorld* W){return StudioMix(W).Dialogue;}
+float Vectra::MediaGain54(UWorld* W){return StudioMix(W).Media;}
+void Vectra::SetMachineGain54(UWorld* W,float V){SetLevel(StudioMix(W).Machine,TEXT("MachineryGain"),V);}
+void Vectra::SetDialogueGain54(UWorld* W,float V){SetLevel(StudioMix(W).Dialogue,TEXT("DialogueGain"),V);}
+void Vectra::SetMediaGain54(UWorld* W,float V){SetLevel(StudioMix(W).Media,TEXT("EntertainmentGain"),V);}
 float Vectra::FxGain(UWorld* World) { return StudioMix(World).Effects; }
 float Vectra::AmbienceGain(UWorld* World) { return StudioMix(World).Environment; }
 float Vectra::NoticeGain(UWorld* World) { return StudioMix(World).Notices; }

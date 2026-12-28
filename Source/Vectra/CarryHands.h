@@ -65,6 +65,7 @@ namespace Vectra
             USceneComponent* Root = nullptr;
             USceneComponent* ThumbPivot = nullptr;
             USceneComponent* FingersPivot = nullptr;
+            USceneComponent* SupportPivot = nullptr;
             USceneComponent* SleevePivot = nullptr;
             USceneComponent* Grips[int(EKitchenHold::Count)]{};
             EKitchenHold ActivePose=EKitchenHold::Free;

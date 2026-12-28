@@ -7,6 +7,7 @@
 #include "Serialization/MemoryReader.h"
 #include "GarageLife48.h"
 #include "CompanySimulation.h"
+#include "Sam54.h"
 
 namespace Vectra::GarageFurniture44
 {
@@ -72,8 +73,8 @@ namespace Vectra::GarageFurniture44
     inline bool Technician(GarageArt45::FMeshes& Art)
     {
         TArray<uint8> Data;
-        if(!FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Sam50.sev"))) &&
-           !FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Cast3.sev"))))
+        const bool Older54=!FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Sam50.sev")));
+        if(Older54 && !FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Cast3.sev"))))
             return false;
         FMemoryReader Stream(Data);
         uint32 Magic=0,Sections=0;
@@ -96,7 +97,8 @@ namespace Vectra::GarageFurniture44
             Joints[Arm+1]=Pivot({-1.,24.43*Build*Side,99.6},FRotator(43.,0.,0.))*Joints[Arm];
         }
         const FTransform Station(FRotator(0.,-90.,0.),FVector(145.,-282.,0.),FVector(Height));
-        GarageArt45::FParts Pieces[8];
+        GarageArt45::FParts Pieces[8],Lips54;
+        bool HasMouth54=false;
         for(uint32 I=0;I<Sections;++I)
         {
             uint8 Joint=0,Kind=0,R=0,G=0,B=0;
@@ -112,7 +114,12 @@ namespace Vectra::GarageFurniture44
                 Kind==2 ? (R<128 ? EFinish::Hair : R<199 ? EFinish::Cheek : EFinish::Skin) :
                 Kind==1 ? EFinish::Honey : R>220 ? EFinish::Ivory : Kind==5 || R<50 ? EFinish::Ink :
                 B>R ? EFinish::Blue : EFinish::Cotton;
-            FBatch& Mesh=Pieces[Joint][Colour];
+            // Both installed meshes carry independent curves for the dark
+            // interior and lower lip. Leave all other skin on the head.
+            const bool Jaw54=Joint==1 && Kind==2 &&
+                ((R==85 && G==41 && B==48) || (R==185 && G==102 && B==81));
+            HasMouth54|=Jaw54;
+            FBatch& Mesh=Jaw54 ? Lips54[Colour] : Pieces[Joint][Colour];
             const FTransform Pose=Joints[Joint]*Station;
             const int32 First=Mesh.Points.Num();
             for(uint32 V=0;V<N;++V)
@@ -156,9 +163,10 @@ namespace Vectra::GarageFurniture44
         using GarageArt45::ERole;
         Art.Mount(Pieces[0],ERole::Body,TEXT("SamBody48"));
         Art.Mount(Pieces[1],ERole::Head,TEXT("SamHead45"));
-        Art.Mount(Pieces[2],ERole::Body,TEXT("SamSleeve48"));
+        if(HasMouth54) Art.Mount(Lips54,ERole::Mouth,Older54 ? TEXT("SamMouthLegacy54") : TEXT("SamMouth54"));
+        Art.Mount(Pieces[2],ERole::RightSleeve,TEXT("SamSleeve48"));
         Art.Mount(Pieces[3],ERole::RightArm,TEXT("SamGlove45"));
-        Art.Mount(Pieces[4],ERole::Body,TEXT("SamSleeve48"));
+        Art.Mount(Pieces[4],ERole::LeftSleeve,TEXT("SamSleeve48"));
         Art.Mount(Pieces[5],ERole::LeftArm,TEXT("SamSupport45"));
         Art.Mount(Pieces[6],ERole::LeftLeg,TEXT("SamLeft48"));
         Art.Mount(Pieces[7],ERole::RightLeg,TEXT("SamRight48"));
@@ -480,7 +488,7 @@ namespace Vectra
             for(double S:{-1.,1.})
                 Steel.Block({145.+S*12.7,-317.3,83.56},{2.8,8.,.26});
             Frame.Block({224.,-272.,76.7},{40.,4.,10.});
-            Legend(White,{224.,-269.88,76.7},X,4.7,"SAM");
+            Legend(White,{224.,-269.88,76.7},X,3.95,"SAM RIVERA");
             if(!GarageFurniture44::Technician(Art))
                 UE_LOG(LogTemp,Warning,TEXT("Garage technician mesh missing or invalid: Founders/Cast3.sev"));
         }

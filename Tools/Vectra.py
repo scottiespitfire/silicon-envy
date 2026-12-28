@@ -895,8 +895,9 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
         settings = "t.MaxFPS 0,r.VSync 0" if profiling else "t.MaxFPS 45"
         if arrival or mode=="craft":
             settings="t.MaxFPS 0"
-        if mode=="outdoorprofile":
+        if profiling:
             settings+=",r.DynamicRes.OperationMode"
+        if mode=="outdoorprofile":
             if quality_ssr:
                 print("Custom comparison: Quality with screen-space reflections only")
         if mode.startswith("graphics"):
@@ -957,7 +958,7 @@ def test_lab(base, mode, uhd=False, save_profile=None, preset=1, scale=100, res=
             (ROOT / "Content/WorkshopAudio/Airwaves.pcm").exists() else "Court recording ready (24000 Hz)") not in report:
         print("Court recording was not loaded")
         return 1
-    if mode=="acoustics" and any(key not in report for key in ("VECTRA_CONTACT_PAUSE_PASS", "VECTRA_PRINTER_PAUSE_PASS", "VECTRA_BITE_PAUSE_PASS", "VECTRA_FILL_PAUSE_PASS")):
+    if mode=="acoustics" and any(key not in report for key in ("VECTRA_LABEL_PRESS_PASS", "VECTRA_CONTACT_PAUSE_PASS", "VECTRA_PRINTER_PAUSE_PASS", "VECTRA_BITE_PAUSE_PASS", "VECTRA_FILL_PAUSE_PASS")):
         raise SystemExit("Missing interrupted contact playback checks")
     if mode=="acoustics" and "VECTRA_WORKTOP_AUDIO_PASS" not in report:
         raise SystemExit("Worktop contact playback was not verified")

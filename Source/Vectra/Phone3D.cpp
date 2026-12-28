@@ -1,4 +1,5 @@
 #include "Phone3D.h"
+#include "JulesPortrait.h"
 #include "IdentityResources.h"
 #include "InteriorJoinery.h"
 #include "Kitchen.h"
@@ -425,9 +426,9 @@ namespace Vectra
         {
             struct FSection { FVector At; double W, H; };
             KitchenGeometry::FShape Skin, Joints, Nail, Sleeve;
+            constexpr int32 Sides = 22;
             auto Sweep = [](KitchenGeometry::FShape& Shape, std::initializer_list<FSection> Rows)
             {
-                constexpr int32 Sides = 22;
                 const int32 Last = int32(Rows.size()) - 1;
                 const FSection* Row = Rows.begin();
                 FVector Axis = FVector::RightVector, Wide = FVector::ForwardVector;
@@ -481,55 +482,84 @@ namespace Vectra
                 {{3.05, 4.65, -16.8}, 2.95, 3.95},
                 {{3.65, 5.95, -22.8}, 3.45, 4.45}
             });
-            // Smooth anatomical thumb resting neatly on the right titanium rail.
+            // The thumb opposes the middle two pads along the side rail.
+            const int32 ThumbStart = Skin.Points.Num();
             Sweep(Skin, {
-                {{0.05, 4.10, -2.55}, .16, .16},
-                {{0.02, 4.22, -2.88}, .64, .56},
-                {{0.15, 4.46, -3.45}, .76, .66},
-                {{0.35, 4.62, -4.05}, .72, .64},
-                {{0.62, 4.78, -4.75}, .86, .76},
-                {{1.10, 4.74, -5.55}, 1.02, .90},
-                {{1.72, 4.30, -6.40}, 1.22, 1.08}
+                {{-.26, 4.04, -1.17}, .03, .04},
+                {{-.29, 4.10, -1.24}, .28, .28},
+                {{-.30, 4.19, -1.39}, .46, .43},
+                {{-.30, 4.28, -1.64}, .55, .55},
+                {{-.27, 4.37, -1.97}, .58, .61},
+                {{-.19, 4.46, -2.27}, .58, .63},
+                {{-.10, 4.54, -2.51}, .60, .65},
+                {{ .00, 4.60, -2.73}, .61, .66},
+                {{ .12, 4.65, -2.97}, .60, .63},
+                {{ .30, 4.72, -3.39}, .66, .69},
+                {{ .48, 4.78, -3.95}, .75, .73},
+                {{ .72, 4.79, -4.55}, .88, .82},
+                {{1.10, 4.66, -5.37}, 1.04, .98},
+                {{1.72, 4.23, -6.40}, 1.22, 1.08}
             });
-            Sweep(Nail, {
-                {{-0.52, 4.14, -2.56}, .05, .06},
-                {{-0.50, 4.26, -2.84}, .11, .34},
-                {{-0.44, 4.36, -3.12}, .09, .30},
-                {{-0.32, 4.42, -3.32}, .04, .10}
-            });
-            // Four smoothly tapered fingers with subtle knuckle swells cradling the left rail (-Y).
+            // Sample the exact swept triangles to fit a thin nail and crease
+            // to the visible thumb. The other four nails face away.
+            const auto ThumbPatch = [&](KitchenGeometry::FShape& Patch, int32 Row,
+                                        double Along, double Width, double Lift)
+            {
+                constexpr int32 Steps = 10;
+                const int32 Band = FMath::FloorToInt(Along);
+                const double V = Along - Band;
+                for (int32 J = 0; J <= Steps; ++J)
+                {
+                    const double Around = 11.6 + Width * (2. * J / Steps - 1.);
+                    const int32 Side = FMath::FloorToInt(Around);
+                    const double U = Around - Side;
+                    const int32 A = ThumbStart + Band * (Sides + 1) + Side;
+                    const int32 B = A + Sides + 1;
+                    const auto Sample = [&](const TArray<FVector>& Grid)
+                    {
+                        return U + V <= 1. ? Grid[A]*(1.-U-V) + Grid[A+1]*U + Grid[B]*V :
+                            Grid[B+1]*(U+V-1.) + Grid[A+1]*(1.-V) + Grid[B]*(1.-U);
+                    };
+                    const FVector N = Sample(Skin.Normals).GetSafeNormal();
+                    const FVector T = (Skin.Points[A+1] - Skin.Points[A]).GetSafeNormal();
+                    Patch.Vertex(Sample(Skin.Points) + N*Lift,N,T,J,Steps,Row);
+                }
+            };
+            ThumbPatch(Nail,0,1.92,1.18,.016);
+            ThumbPatch(Nail,1,2.00,2.02,.017);
+            ThumbPatch(Nail,2,2.34,2.52,.018);
+            ThumbPatch(Nail,3,3.00,2.52,.020);
+            ThumbPatch(Nail,4,4.00,2.32,.020);
+            ThumbPatch(Nail,5,4.36,2.03,.018);
+            ThumbPatch(Nail,6,4.58,1.47,.017);
+            ThumbPatch(Nail,7,4.68,.62,.016);
+            ThumbPatch(Joints,0,6.28,1.74,.015);
+            ThumbPatch(Joints,1,6.42,1.69,.015);
+
+            // Stagger and adduct the fingers as they curl around the left
+            // edge. The middle pair share a broad contact, the pinky tucks in.
+            constexpr double Heights[] = {1.36, -.12, -1.53, -2.82};
+            constexpr double Pads[] = {.76, .79, .73, .63};
+            constexpr double Reaches[] = {.10, .24, .13, -.09};
             for (int32 F = 0; F < 4; ++F)
             {
-                const double Z = 1.45 - F * 1.76;
-                const double R = 0.73 - F * 0.04;
-                constexpr double Lengths[]={.13,.32,.18,-.04};
-                const double Reach=Lengths[F];
+                const double Z = Heights[F], R = Pads[F], Reach = Reaches[F];
+                const double Bend = .24 - .11 * F;
                 Sweep(Skin, {
-                    {{-.12-Reach, -3.79, Z - 0.06}, .065, .08},
-                    {{-.07-Reach, -3.93, Z - .035}, R*.52, R*.44},
-                    {{-.015-Reach*.66, -4.04, Z}, R * .81, R * .73},
-                    {{0.42, -4.12, Z}, R * .92, R * .82},
-                    {{0.95, -4.02, Z}, R * .84, R * .76},
-                    {{1.48, -3.52, Z}, R * .98, R * .88},
-                    {{1.92, -1.55, Z}, R * 1.02, R * .92},
-                    {{2.04, 1.15, Z - 0.28}, R * 1.08, R * .98},
-                    {{1.92, 3.05, Z - 0.65}, .22, .22}
-                });
-                // Subtle knuckle/joint crease bands for anatomical depth.
-                Sweep(Joints, {
-                    {{0.35, -4.13, Z}, R * .93, R * .83},
-                    {{0.49, -4.12, Z}, R * .94, R * .84}
-                });
-                Sweep(Joints, {
-                    {{1.38, -3.60, Z}, R * .99, R * .89},
-                    {{1.54, -3.45, Z}, R * 1.00, R * .90}
+                    {{-.40-Reach, -3.63, Z+Bend}, .04, .06},
+                    {{-.37-Reach, -3.78, Z+Bend*.92}, R*.48, R*.65},
+                    {{-.28-Reach, -3.98, Z+Bend*.70}, R*.71, R*.86},
+                    {{-.06-Reach, -4.16, Z+Bend*.45}, R*.83, R*.95},
+                    {{ .30-Reach, -4.26, Z+Bend*.20}, R*.88, R*1.01},
+                    {{ .69, -4.23, Z}, R*.84, R*.98},
+                    {{1.04, -4.10, Z-.06}, R*.80, R*.91},
+                    {{1.39, -3.82, Z-.12}, R*.91, R*.97},
+                    {{1.65, -3.27, Z-.18}, R*.97, R*.98},
+                    {{1.92, -1.55, Z-.38}, R*1.02, R*.92},
+                    {{2.04, 1.15, Z-.84}, R*1.08, R*.98},
+                    {{1.92, 3.05, Z-1.50}, .22, .22}
                 });
             }
-            // Subtle thumb IP joint crease band.
-            Sweep(Joints, {
-                {{0.28, 4.58, -3.94}, .74, .66},
-                {{0.42, 4.66, -4.16}, .75, .67}
-            });
 
             // Guarantee zero skin/sleeve vertices cross into the OLED screen footprint.
             for (FVector& P : Skin.Points)

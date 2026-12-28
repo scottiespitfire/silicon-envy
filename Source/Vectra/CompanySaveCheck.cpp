@@ -83,9 +83,20 @@ namespace Vectra
             VECTRA_SAVE_REQUIRE(Existing.Work.Founder==FFounderProfile{} &&
                 FFileHelper::LoadFileToArray(Legacy33,*InboundPath) &&
                 Legacy33.Num()>FWorkshopProgress::V34Bytes+16 && Legacy33[4]==FCompanySave::FileVersion);
+            // A pre-conversation file starts with no questions. A new answer
+            // must survive a disk round trip without changing the company.
+            TArray<uint8> Legacy47=Legacy33;
+            Legacy47.SetNum(Legacy47.Num()-FWorkshopProgress::V48Bytes);
+            Legacy47[4]=47;
+            RefreshCrc(Legacy47);
+            FCompanySave Talk52=Existing;
+            Talk52.Work.JulesTopics=0x95;
+            VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy47,*InboundPath) &&
+                Expect(Delivery,ESaveStatus::Valid,Existing) && SaveCompany(Delivery,Talk52) &&
+                Expect(Delivery,ESaveStatus::Valid,Talk52));
             // The 0.21.47 wire format ended after the wall print options.
             TArray<uint8> Legacy45=Legacy33;
-            Legacy45.SetNum(Legacy45.Num()-FLiving48::Bytes-FLiving48::ExtraBytes);
+            Legacy45.SetNum(Legacy45.Num()-FLiving48::Bytes-FLiving48::ExtraBytes-FWorkshopProgress::V48Bytes);
             Legacy45[4]=45;
             RefreshCrc(Legacy45);
             VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Legacy45,*InboundPath) &&
@@ -97,7 +108,7 @@ namespace Vectra
             // Existing in-progress v46 jobs keep their rack and agreed price.
             TArray<uint8> Legacy46;
             VECTRA_SAVE_REQUIRE(FFileHelper::LoadFileToArray(Legacy46,*InboundPath));
-            Legacy46.SetNum(Legacy46.Num()-FLiving48::ExtraBytes);
+            Legacy46.SetNum(Legacy46.Num()-FLiving48::ExtraBytes-FWorkshopProgress::V48Bytes);
             Legacy46[4]=46;
             RefreshCrc(Legacy46);
             Local48.Work.Living48.Migrate48();

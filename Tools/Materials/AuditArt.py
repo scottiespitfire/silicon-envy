@@ -75,6 +75,15 @@ def describe(path, sha, surfaces, banks):
     scans = ("Poly Haven and ambientCG", "CC0 1.0 scans and project processing",
              "No source credit required", "Commercial use and redistribution of scans",
              "Design/SurfaceAssets.csv | Tools/Materials/PackScans.py")
+    if key == "Content/JulesBehavior/Call.uasset":
+        graph = path.read_bytes()
+        required = (b"/Game/JulesBehavior/Call", b"/Script/StateTreeModule",
+                    b"JulesCallSchema", b"JulesMicPosture",
+                    b"NightDrive.Call.Listen", b"NightDrive.Call.Reply")
+        if any(marker not in graph for marker in required):
+            raise ValueError("Review the Jules StateTree against AuthorJulesTree")
+        return ("StateTree", "Night Drive studio microphone", *studio[:-1],
+                "Source/Vectra/JulesBehavior.cpp | AuthorJulesTree")
     if key == "Content/Founders/Sam50.sev":
         return ("Character mesh", "Sam at Garage 03", "Silicon Envy", "Project work", "Internal record", "Project use", "Tools/Blender/Sam50.py | Tools/Blender/VisitCast.py")
     if key.startswith("Content/Founders/") and path.suffix == ".sev":
@@ -146,7 +155,7 @@ def describe(path, sha, surfaces, banks):
         if sha != item["master_sha256"]:
             raise ValueError("Bank differs from Design/AudioAssets.csv " + key)
         return ("Audio bank", item["usage"], item["creator"], item["rights"], item["attribution"],
-                "Embedded game only" if name.startswith("Airwaves") or name in ("Rooms.pcm", "Craft.pcm", "Rewards.pcm") else "Commercial use and redistribution", "Design/AudioAssets.csv " + item["id"] + " | " + item["evidence"])
+                "Embedded game only" if name.startswith(("Airwaves", "Cast")) or name in ("Rooms.pcm", "Craft.pcm", "Rewards.pcm") else "Commercial use and redistribution", "Design/AudioAssets.csv " + item["id"] + " | " + item["evidence"])
     if key.startswith("Content/Vectra/Art/") and path.suffix == ".uasset":
         if stem == "M_Envy":
             graph = path.read_bytes().replace(b"\r\n", b"\n")

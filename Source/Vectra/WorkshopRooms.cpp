@@ -199,6 +199,13 @@ namespace
                 Lamp->SetLightingChannels(false,true,false);
                 Lamp->SetLightFalloffExponent(2.f);
                 Lamp->SetIndirectLightingIntensity(0.f);
+                // These are channel-one opaque wall bounces. Translucent glass
+                // and the atmosphere already receive the real sun and task keys.
+                if(!Shadows)
+                {
+                    Lamp->SetAffectTranslucentLighting(false);
+                    Lamp->SetVolumetricScatteringIntensity(0.f);
+                }
             }
             Lamp->SetLightColor(Color);
             Lamp->SetSourceRadius(SourceRadius);
@@ -1877,6 +1884,21 @@ namespace
             Part(Casement,{-193,706,187},{6,5,39});
             for(double Z : {140.,152.}) Part(Pull,{-193,693,Z},{2,8,2});
             Part(Pull,{-193,689,146},{2.6,2.6,14});
+            // Recessed sash guides, rubber seals and a stepped sill. Keep the
+            // brass pull and its fixing plates on the moving leaf.
+            for(double Side : {-1.,1.})
+            {
+                const double X=-193.+Side*109.45;
+                Part(Slate,{X,696.3,166.},{.68,.65,87.});
+                Part(Casement,{X+Side*1.53,695.2,166.},{1.52,1.62,88.});
+                Part(Lower,{-193.,696.27,145.+Side*18.92},{209.,.58,.63});
+                Part(Pull,{-193.,696.12,146.+Side*6.},{4.65,.83,4.15});
+                for(double Offset : {-1.58,1.58})
+                    Part(Pull,{-193.+Offset,695.55,146.+Side*6.},{.59,.45,.59});
+            }
+            Part(Casement,{-193.,692.45,118.15},{235.8,1.65,1.35});
+            Part(Putty,{-193.,695.9,116.6},{229.,2.15,2.02});
+            Part(Casement,{-193.,696.,114.7},{228.,2.45,2.2});
             // A gathered roman shade leaves daylight above the radiator.
             Part(Wood,{-193,691,218},{240,7,5});
             auto* Valance=Slider(TEXT("HomeSashLinen"));
@@ -1898,6 +1920,32 @@ namespace
             for(double X : {-249.,-137.})
                 Part(Plaster,{X,686,12},{5,7,23});
             Rod(Black,{-115,687,70},{-115,687,78},5);
+            // Supply union, thermostatic head with knurled enamel grip and
+            // a separate return valve. Shared batches, no new shadow light.
+            for(double Z : {27.,70.})
+            {
+                Rod(Hub,{-129.,687.,Z},{-126.,687.,Z},5.75);
+                Rod(Black,{-125.98,687.,Z},{-125.36,687.,Z},4.86);
+                Rod(Hub,{-125.3,687.,Z},{-122.7,687.,Z},5.33);
+                Rod(Hub,{-115.,687.,Z-3.5},{-115.,687.,Z+3.5},6.45);
+                Rod(Hub,{-367.,687.,Z-3.1},{-367.,687.,Z+3.1},5.64);
+            }
+            Rod(Hub,{-115.,687.,78.},{-115.,687.,79.2},6.45);
+            Rod(Black,{-115.,687.,79.2},{-115.,687.,85.},6.2);
+            for(int I=0; I<20; ++I)
+            {
+                const double A=I*UE_DOUBLE_PI/10.;
+                Part(Putty,{-115.+3.08*FMath::Cos(A),687.+3.08*FMath::Sin(A),82.4},
+                     {.58,.54,4.85},{0.,18.*I,0.});
+            }
+            Rod(Hub,{-115.,687.,85.},{-115.,687.,85.42},6.5);
+            Part(Handle,{-115.,684.36,85.62},{.67,.67,.42});
+            Rod(Black,{-115.,687.,30.5},{-115.,687.,34.8},4.76);
+            for(double Z : {104.,199.,269.})
+            {
+                Rod(Hub,{-367.,687.,Z-1.1},{-367.,687.,Z+1.1},5.9);
+                Part(Steel,{-367.,692.,Z},{2.8,6.,1.8});
+            }
         }
 
         void Lab()
@@ -1993,11 +2041,12 @@ namespace
             // Subtle warm bounce fills around PC desk and kitchen under-cabinet counter.
             Light({-8,-28,112},{1.f,.85f,.68f},.55f,210.f,false,true,42.f)->ComponentTags.Add(TEXT("ApartmentBounceLight"));
             Light({-47,174,146},{1.f,.84f,.64f},.62f,150.f,false,true,36.f)->ComponentTags.Add(TEXT("ApartmentBounceLight"));
-            Light({-211,472,194},{1,.91f,.79f},1.96f,415,false,true);
             Light({-188,674,172},{.71f,.84f,1},1.51f,315,false,true);
             // Soft unswitched moonlight floor so rooms stay readable with wall switches off.
-            Light({-196,-18,196},{.48f,.62f,.88f},.52f,420,false,true);
-            Light({-211,472,190},{.48f,.62f,.88f},.48f,400,false,true);
+            Light({-196,-18,196},{.48f,.62f,.88f},.52f,420,false,true,64.f)->ComponentTags.Add(TEXT("LoungeSkylight51"));
+            // The ceiling wash and sky bounced from the same ceiling patch,
+            // 4 cm apart. HomeControls combines their linear RGB contributions.
+            Light({-211,472,193},{.94f,.86f,.82f},2.44f,412,false,true,22.f)->ComponentTags.Add(TEXT("BedroomSkylight51"));
             auto* BenchKey=Light({-81,424,152},{1,.91f,.81f},3.64f,268,true,false,17.f);
             // Restrict the screen-space contact pass to the existing shadowed key light.
             BenchKey->ContactShadowLengthInWS=true;

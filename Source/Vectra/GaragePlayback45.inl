@@ -102,8 +102,11 @@ Shot(76.33f,TEXT("Kit48.png"));
 ReadbackDelay+=2.5f;
 Shot(76.18f,TEXT("Work45.png"));
 Key(76.26f,EKeys::E);
-Check39(76.49f,TEXT("ask_sam"),[this](){
-    return bAtGarage44 && View==EView::Walk && !GarageReply48.IsEmpty() &&
+Check39(76.49f,TEXT("ask_sam"),[this,&Sim](){
+    const auto& Active53=Sim.Line45();
+    return bAtGarage44 && View==EView::Walk && GarageReply48.Contains(TEXT("Cecil Tutors")) &&
+           GarageReply48.Contains(TEXT("2 cards")) &&
+           GarageReply48.Contains(FString::Printf(TEXT("%d seconds"),Active53.TestSeconds())) &&
            GarageTalkUntil48>GetWorld()->GetTimeSeconds();
 });
 Shot(76.58f,TEXT("AskSam48.png"));
@@ -154,12 +157,51 @@ Check39(78.66f,TEXT("style_reload"),[this,&Sim](){
     ActiveSlot=INDEX_NONE;
     return OK45;
 });
-// A restored lease is immediately walkable. Stay in first person and use
-// reverse movement to walk out through the same opening without a camera cut.
+// The earlier setup fixture starts outside. On this restored lease start from
+// the real apartment spawn. Only steer the view and send controller input.
+const auto WalkPoint54=[this,&Sim](double X,double Y,double Z,bool Slider,bool Gate,double Tolerance){
+    const FVector Eye=Walker->EyeLocation()-Office->GetActorLocation();
+    UE_LOG(LogTemp,Display,TEXT("GARAGE54 eye=%s slider=%d gate=%d"),*Eye.ToString(),int(bPatioOpen),int(Court.GateOpen()));
+    return !bTitle && !bSettings && !bAtGarage44 && !Walker->bGarage44 && View==EView::Walk &&
+        PlayerOwner->GetViewTarget()==Walker.Get() && PlayerOwner->GetPawn()==Walker.Get() &&
+        Walker->IsActorTickEnabled() && Sim.Cash()==598 && bPatioOpen==Slider &&
+        Walker->bBalconyAccess==Slider && Court.GateOpen()==Gate && Walker->bCourtAccess==Gate &&
+        FMath::Abs(Eye.X-X)<=Tolerance && FMath::Abs(Eye.Y-Y)<18. && FMath::Abs(Eye.Z-Z)<1.;
+};
+const auto Aim54=[this,&At](float Time,FVector Target){
+    At(Time,[this,Target](){
+        const FRotator To=(Office->GetActorLocation()+Target-Walker->EyeLocation()).Rotation();
+        Walker->SetLook(To.Yaw,To.Pitch);
+    });
+};
+Check39(78.78f,TEXT("lease_spawn"),[WalkPoint54](){return WalkPoint54(-295,-32,165,false,false,2.);});
+At(78.88f,[this](){Walker->SetLook(90.f,0.f);});
+Key(79.02f,EKeys::W,3.75f);
+Check39(83.02f,TEXT("lease_bedroom"),[WalkPoint54](){return WalkPoint54(-295,647,165,false,false,2.);});
+At(83.13f,[this](){Walker->SetLook(-17.5f,0.f);});
+Key(83.28f,EKeys::W,.56f);
+At(84.08f,[this](){Walker->SetLook(0.f,0.f);});
+Key(84.23f,EKeys::W,1.27f);
+Check39(85.78f,TEXT("lease_slider_blocked"),[WalkPoint54](){return WalkPoint54(7,614,165,false,false,2.);});
+Aim54(85.91f,{65.,623.,108.});
+Key(86.08f,EKeys::E);
+At(86.93f,[this](){Walker->SetLook(0.f,-5.f);});
+Key(87.06f,EKeys::W,2.1f);
+Check39(89.39f,TEXT("lease_gate_blocked"),[WalkPoint54](){return WalkPoint54(292,614,165,true,false,2.);});
+Aim54(89.51f,{333.,616.,96.});
+Key(89.71f,EKeys::E);
+Check39(90.56f,TEXT("lease_gate_open"),[WalkPoint54](){return WalkPoint54(292,614,165,true,true,2.);});
+At(90.69f,[this](){Walker->SetLook(0.f,-5.f);});
+Key(90.83f,EKeys::W,3.08f);
+Check39(94.12f,TEXT("lease_cross_court"),[WalkPoint54](){return WalkPoint54(920,614,151,true,true,14.);});
+Key(94.23f,EKeys::A,5.06f);
+Check39(99.62f,TEXT("lease_approach"),[WalkPoint54](){
+    return WalkPoint54(920,Vectra::FGarageRoute49::CenterY,151,true,true,14.);
+});
+// Preserve the same audio window from the last straight to the return.
+ReadbackDelay+=21.f;
 const bool Listen49=FParse::Param(FCommandLine::Get(),TEXT("VectraListen49"));
 if(Listen49) At(78.81f,[this](){ UAudioMixerBlueprintLibrary::StartRecordingOutput(this,20.f); });
-At(78.84f,[this](){ Court.SetGate(true); });
-Look(78.88f,920.,Vectra::FGarageRoute49::CenterY,0.f,-5.f);
 Key(79.29f,EKeys::W,2.95f);
 ReadbackDelay+=6.26f;
 Check39(76.5f,TEXT("front_door_to_garage"),[this,&Sim](){
@@ -175,9 +217,79 @@ ReadbackDelay+=8.75f;
 Check39(78.18f,TEXT("return_to_front_door"),[this,&Sim](){
     const FVector P=Walker->GetActorLocation()-Office->GetActorLocation();
     return !bAtGarage44 && !Walker->bGarage44 && GarageSpace44 && Sim.Cash()==598 &&
+           View==EView::Walk && PlayerOwner->GetViewTarget()==Walker.Get() && Court.GateOpen() && bPatioOpen &&
            P.X>120. && P.X<245. && P.Y>590. && P.Y<646. && FMath::Abs(PlayerOwner->GetControlRotation().Yaw)<1.;
 });
 if(Listen49) At(78.29f,[this](){
     UAudioMixerBlueprintLibrary::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("Listen49"),FString());
 });
+// Optional isolated audio pass on an approved, expanded editing card.
+// Replace only the in-memory fixture after the normal walk, when no QA
+// slot is selected. The original courier/return route resumes afterwards.
+if(FParse::Param(FCommandLine::Get(),TEXT("VectraSam54")))
+{
+    using FMix54=UAudioMixerBlueprintLibrary;
+    Check39(78.62f,TEXT("sam_customer"),[this,&Sim](){
+        if(ActiveSlot!=INDEX_NONE || FMix54::GetAudioDeviceRenderMode(this)!=EAudioDeviceRenderMode::NonRealtime)
+            return false;
+        auto Employee54=FCompanySimulation::NewCompany(true);
+        auto& S54=Employee54;
+        if(!S54.Offer(2,0,false,S54.Revision()) || !S54.SetCapacity(true,S54.Revision())) return false;
+        for(int Index54=0;Index54<S54.JobCount();++Index54)
+        {
+            if(Index54 && !S54.BeginNextOrder(S54.Revision())) return false;
+            if(!S54.BuyKit(S54.Revision())) return false;
+            S54.Advance(16.f);
+            if(!S54.Unpack(S54.Revision()) || !S54.TakeKit(S54.Revision()) || !S54.SetDown(S54.Revision())) return false;
+            for(int Part54=0;Part54<S54.Required(MemoryItem)+3;++Part54)
+                if(!S54.FitNext(S54.Revision())) return false;
+            if(!S54.StartBenchmark(S54.Revision())) return false;
+            S54.Advance(13.f);
+            if(!S54.SetCraft(Craft::All,S54.Revision()) || !S54.LiftCard(S54.Revision()) ||
+               !S54.PackCard(S54.Revision()) || !S54.PrintLabel(S54.Revision()) || !S54.TakeLabel(S54.Revision()) ||
+               !S54.ApplyLabel(S54.Revision()) || !S54.TakeParcel(S54.Revision()) ||
+               !S54.StageBox(S54.Revision()) || !S54.SchedulePickup(S54.Revision())) return false;
+            S54.Advance(131.f);
+        }
+        if(!S54.Buy43(1,S54.Revision()) || !S54.Lease44(S54.Revision()) || !S54.Hire44(S54.Revision())) return false;
+        S54.Advance(float(90.-std::fmod(S54.ElapsedSeconds(),90.)));
+        if(!Sim.Restore(S54.Snapshot()) || !Sim.Team44().Hired || FSamHistory54(Sim).First!=0 ||
+            !Sim.PriorityMet(0) || Sim.ApprovalFor47(0).GB!=8) return false;
+        GarageAudio49.Reset();
+        GarageAudio49.Shift.JustHired=true;
+        bRouteAudio=true;
+        FMix54::StartRecordingOutput(this,8.f);
+        Walker->SetActorLocation(AWorkshopPawn::GarageOrigin44()+FVector(244.,-217.,84.));
+        Walker->SetLook(-146.,-16.);
+        return true;
+    });
+    const auto Jaw54=MakeShared<double>(0.);
+    for(int I54=0;I54<22;++I54)
+        At(79.05f+.09f*I54,[this,Jaw54](){
+            if(!GarageSpace44) return;
+            for(auto* Piece54:GarageSpace44->GetComponentsByTag(USceneComponent::StaticClass(),TEXT("SamMouth54")))
+                *Jaw54=FMath::Max(*Jaw54,double(CastChecked<USceneComponent>(Piece54)->GetRelativeScale3D().Z));
+        });
+    Shot(80.02f,TEXT("RememberSam54.png"));
+    Check39(81.34f,TEXT("sam_voice"),[this,Jaw54](){
+        UE_LOG(LogTemp,Display,TEXT("SAM54 jawPeak=%.3f"),*Jaw54);
+        return bAtGarage44 && GarageReply48.Contains(TEXT("8 GB")) && Speaking54() &&
+           LineKey54==TEXT("SamHire") && (bReducedMotion || *Jaw54>1.02);
+    });
+    Key(83.35f,EKeys::E);
+    Check39(83.85f,TEXT("sam_reply"),[this](){
+        return Speaking54() && LineKey54==TEXT("SamEmpty") && GarageReply48.Contains(TEXT("kits"));
+    });
+    Key(84.79f,EKeys::Tab);
+    Check39(85.14f,TEXT("sam_interrupt"),[this](){
+        return GaragePreview45!=INDEX_NONE && !Speaking54() && LineKey54.IsEmpty();
+    });
+    Key(85.24f,EKeys::Escape);
+    At(85.52f,[this](){
+        FMix54::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("Sam54"),FString());
+        bRouteAudio=false;
+    });
+    Look(85.62f,190.,610.,0.f,-5.f);
+    ReadbackDelay+=7.52f;
+}
 #include "ReturnsPlayback45.inl"

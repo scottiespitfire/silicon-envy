@@ -16,6 +16,12 @@ namespace Vectra
     // A moving fixture can fade its previous take when travel reverses.
     UAudioComponent* PlayFixture(UWorld* World,const TCHAR* Name,FVector Location,float Gain=.25f,float Speed=1.f);
     void ReadStudioMix(UWorld* World);
+    float MachineGain54(UWorld* World);
+    float DialogueGain54(UWorld* World);
+    float MediaGain54(UWorld* World);
+    void SetMachineGain54(UWorld* World,float Level);
+    void SetDialogueGain54(UWorld* World,float Level);
+    void SetMediaGain54(UWorld* World,float Level);
     float FxGain(UWorld* World);
     float AmbienceGain(UWorld* World);
     float NoticeGain(UWorld* World);

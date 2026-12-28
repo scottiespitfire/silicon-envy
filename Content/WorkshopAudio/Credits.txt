@@ -156,3 +156,6 @@ Silicon Envy via ElevenLabs | SFX v3 plcR6wJ41UduaFiCBszN | https://elevenlabs.i
 Silicon Envy via ElevenLabs | SFX v3 41ZTjKWH3SvxJJJmYAdf | https://elevenlabs.io/sound-effects/game
 Silicon Envy via ElevenLabs | SFX v3 VnkeMLVpDuh4GpUBO99i | https://elevenlabs.io/sound-effects/game
 Silicon Envy via ElevenLabs | SFX v3 FjAFSX9G4Lk1Mp5TR6Lc | https://elevenlabs.io/sound-effects/game
+
+Silicon Envy | Voice cast and new radio programs
+Original scripts and direction by Silicon Envy. Speech and three original instrumental programs generated with ElevenLabs, then edited and mixed for in-game playback. Licensed for integration in the Silicon Envy game playtest only. No standalone redistribution.

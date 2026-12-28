@@ -1,3 +1,12 @@
+# 0.21.54 | Performance, Immersion & Player Experience | Windows solo
+
+- Improved character conversations and local broadcasts; material-specific rain and wet footsteps.
+- Improved assembly, diagnostics, buyer referrals and benchmark progress feedback.
+- Verified payment persistence, rotated placement and garage entry/return with scripted routes.
+- Workbench lighting preserves the sampled die highlight; native 4K performance target remains open.
+
+Use New Game or disposable profiles. Independent playtesting remains pending. Co-op and Android remain on hold. See [release notes](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.54) and [acceptance tests](Acceptance.md). Private studio records and audio sources remain local.
+
 # 0.21.50 | Every Decision Matters | Windows solo
 
 - Simpler startup, keybinds and progressive desktop apps; clearer order goals and customer ratings.

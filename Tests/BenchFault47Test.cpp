@@ -17,6 +17,10 @@ int main()
     constexpr auto Card=StarterBoards[1];
     constexpr auto Clean=FAssemblyDefects::Clean();
     constexpr auto Stock=FGpuTuning::Stock();
+    auto Low=Stock,High=Stock;
+    Low.UnderSteps=2;
+    High.ClockOffsetSteps=2;
+    assert(ElectricDrive54(Stock)==0 && ElectricDrive54(Low)<0 && ElectricDrive54(High)>0);
     auto Check=[](const FTunedBenchResult& Sample,const FAssemblyDefects& D,const FGpuTuning& Tune,
                   Cue Expected,const char* Word)
     {

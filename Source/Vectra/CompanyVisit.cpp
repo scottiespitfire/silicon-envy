@@ -130,6 +130,19 @@ struct FCompanyVisit
     bool SawFounder=false,VisualError=false;
     bool PrivateLink=false, Printing=false, DropSample=false;
     static constexpr int PartBytes=1000;
+    // A view is a live summary. Keep the host's two 256x256 paste canvases
+    // out of the datagrams, retaining coverage, material mix and contacts.
+    // This copy is never used to write a slot or to modify the host's board.
+    static constexpr int ViewBytes=8*PartBytes; // FPartial::Mask has eight bits.
+    static bool LiveView(Vectra::FCompanySave View,TArray<uint8>& Bytes)
+    {
+        for(auto& Sample:View.Work.Board37.Samples)
+        {
+            Sample.Alpha.Empty();
+            Sample.Material.Empty();
+        }
+        return Vectra::EncodeVisit(MoveTemp(View),Bytes) && !Bytes.IsEmpty() && Bytes.Num()<=ViewBytes;
+    }
     struct FPartial
     {
         uint32 Frame=0;
@@ -158,7 +171,7 @@ struct FCompanyVisit
         }
         return Read(TEXT("ENVY_VISIT_PEER"),PeerIP) && PeerIP!=BindIP;
     }
-    bool Watch=false, Ended=false, Repeat=false;
+    bool Watch=false, Ended=false, Repeat=false, BenchTest=false;
     FVector Steering=FVector::ZeroVector;
     bool Probed=false, SawRoom=false, SawLamp=false;
     double NextCable=0.;
@@ -390,6 +403,7 @@ struct FCompanyVisit
     {
         const TCHAR* Args=FCommandLine::Get();
         Testing=FParse::Param(Args,TEXT("VectraVisitTest"));
+        BenchTest=Testing && FParse::Param(Args,TEXT("VisitBench"));
         Repeat=Testing && FParse::Param(Args,TEXT("VisitRepeat"));
         Watch=Testing && FParse::Param(Args,TEXT("VisitWatch"));
         Reload=Testing && FParse::Param(Args,TEXT("VisitReload"));
@@ -666,12 +680,16 @@ struct FCompanyVisit
         else if(Host)
         {
             TArray<uint8> Snapshot;
-            if(!Vectra::EncodeVisit(H.CaptureCompany(),Snapshot)) return;
+            if(!LiveView(H.CaptureCompany(),Snapshot))
+            {
+                if(Testing) Finish(false,TEXT("live view cannot fit"));
+                return;
+            }
             const bool RoomBlocked=H.bTitle || H.bSettings || H.bSaveFailed || H.Home.Decorating();
             uint8 Flags=uint8(Owns) | (Busy() ? 2 : 0) | (H.PrintProgress()<1.f ? 4 : 0) |
                 (RoomBlocked ? 16 : 0) | (H.bOnSofa ? 32 : 0) | (H.Court.GateOpen() ? 64 : 0);
             uint8 Channel=uint8(H.Home.TVChannel());
-            if(Snapshot.IsEmpty() || Snapshot.Num()>4096 || W.IsError()) return;
+            if(W.IsError()) return;
             uint16 Length=uint16(Snapshot.Num());
             FVector Facing=H.PlayerOwner->GetControlRotation().Vector();
             uint8 Activity=uint8(H.View==AVectraLab::EView::Lab || H.View==AVectraLab::EView::Test);
@@ -905,7 +923,7 @@ struct FCompanyVisit
                 uint16 Length=0;
                 uint8 Index=0;
                 R<<Length<<Index;
-                if(R.IsError() || !Length || Length>4096 || Ack>Sequence) continue;
+                if(R.IsError() || !Length || Length>ViewBytes || Ack>Sequence) continue;
                 const int Parts=(Length+PartBytes-1)/PartBytes;
                 const int Offset=Index*PartBytes;
                 if(Index>=Parts || N-R.Tell()!=FMath::Min(PartBytes,int(Length)-Offset)) continue;
@@ -1116,8 +1134,12 @@ struct FCompanyVisit
             return;
         }
         const FVector Ground=H.Office->GetActorLocation()+Partner-FVector(0,0,165);
+        // Only the observer sees this stance. Partner remains the reported
+        // eye position for all interaction, reach and lease checks.
+        const FTransform MatFrame(H.Home.BayTurn(),H.LabCenter);
         Founder.Pose(Ground,OtherLook,H.Walker->EyeLocation(),H.GetWorld()->GetDeltaSeconds(),Now,
-            Holding(Sim) && (Host ? Owns : !Owns),GestureUntil>Now,H.bReducedMotion);
+            Holding(Sim) && (Host ? Owns : !Owns),GestureUntil>Now || (Host && BenchLease),H.bReducedMotion,
+            0,Host && BenchLease,MatFrame);
         if(Testing && Watch && Founder.Visible && !SawFounder && Now-Start>1.)
         {
             H.Walker->SetLook((Ground-H.Walker->EyeLocation()).Rotation().Yaw,-23.);
@@ -1127,6 +1149,28 @@ struct FCompanyVisit
             SawFounder=true;
             UE_LOG(LogTemp,Display,TEXT("VISIT_VISIBLE_PASS style=%d"),int(Founder.Style));
         }
+    }
+    FString PartnerStatus() const
+    {
+        if(Owns)
+        {
+            if(Sim.Kit()==Kit::Carried) return TEXT("Partner bringing the tray to the mat");
+            if(Sim.Dispatch()==Ship::Carrying) return TEXT("Partner packing the tested card");
+            if(Sim.Dispatch()==Ship::LabelInHand) return TEXT("Partner labelling the parcel");
+            return TEXT("Partner taking the parcel to the door");
+        }
+        if(!BenchLease) return TEXT("Partner connected");
+        if(Sim.IsRunning()) return TEXT("Partner running the benchmark");
+        const int D=Sim.GetOrder().Lab.Selection();
+        if(H.ReflowDesign==D) return TEXT("Partner reflowing the board");
+        if(Sim.Fitted()==0) return H.bStenciled[D] ? TEXT("Partner seating the GPU") : TEXT("Partner preparing the PCB");
+        if(Sim.Fitted()==1) return FString::Printf(TEXT("Partner fitting memory   /   %d of %d"),Sim.ChipsFitted(),Sim.ChipsRequired());
+        if(Sim.Fitted()==2 && H.Prep[D]==1)
+            return FString::Printf(TEXT("Partner placing pads   /   %d of %d"),H.PlacedPads[D].Count(),Sim.ChipsRequired());
+        if(Sim.Fitted()==2 && H.Prep[D]==2) return TEXT("Partner applying thermal paste");
+        if(!Sim.Assembled()) return TEXT("Partner assembling the card");
+        if(!H.IsSecured()) return FString::Printf(TEXT("Partner tightening screws   /   %d of 4"),int(H.ScrewCount[D]));
+        return TEXT("Partner at the test rig");
     }
     void Notice(const FString& Label)
     {
@@ -1189,6 +1233,9 @@ struct FCompanyVisit
         FVector Eye=Point+FVector(-103,0,0);
         if(A==Open || A==Unpack || A==Take || A==Stage) Eye=Point+FVector(0,102,0);
         if(A==Peel || A==Box || A==Seal || A==Carry) Eye=H.Home.DeskPose().TransformPosition({-135.,24.,0.});
+        // The visitor is directly in front of the mat. Watch from the
+        // aisle so their body is in view and the host can still try the mat.
+        if(BenchTest && (A==Lift || A==Chip)) Eye=Point+FVector(-145.,-105.,0.);
         Eye.Z=165.;
         H.Walker->SetActorLocation(H.Office->GetActorLocation()+Eye-FVector(0.,0.,75.));
         const auto Look=(Point-Eye).Rotation();
@@ -1223,6 +1270,34 @@ struct FCompanyVisit
         const auto K=H.Walker->Bindings.Key(EKeys::E);
         H.PlayerOwner->InputKey(FInputKeyEventArgs::CreateSimulated(K,IE_Pressed,1.f));
         H.PlayerOwner->InputKey(FInputKeyEventArgs::CreateSimulated(K,IE_Released,0.f));
+    }
+    // Verify the two independent actions survived a disk read, then
+    // exercise a painted copy without changing either player's work.
+    bool CheckHandoff()
+    {
+        using namespace Vectra;
+        if(Joins!=1 || Leaves!=1 || H.bRemoteHands || BenchLease || !H.SaveProgress(true)) return false;
+        FCompanySave Saved;
+        FCompanySimulation Restored;
+        if(LoadCompany(0,Saved)!=ESaveStatus::Valid || !Restored.Restore(Saved.State) ||
+           Restored.Snapshot()!=Sim.Snapshot() || Restored.ChipsFitted()!=2) return false;
+        auto& Samples=Saved.Work.Board37.Samples;
+        if(Samples.IsEmpty()) Samples.AddDefaulted();
+        auto& Board=Samples[0];
+        Board.Initialized=true;
+        Board.Chips=uint8(Restored.ChipsRequired());
+        Board.Defects.ThermalPasteCoverage=.72f;
+        Board.Alpha.Init(184,FBoardState37::Pixels);
+        Board.Material.Init(1,FBoardState37::Pixels);
+        TArray<uint8> Bytes;
+        FCompanySave Received;
+        if(!LiveView(Saved,Bytes) || !DecodeVisit(Bytes,Received) || Saved.State!=Received.State ||
+           Board.Alpha.Num()!=FBoardState37::Pixels || Board.Material.Num()!=FBoardState37::Pixels ||
+           Received.Work.Board37.Samples.Num()!=1) return false;
+        const auto& Copy=Received.Work.Board37.Samples[0];
+        if(!Copy.Alpha.IsEmpty() || !Copy.Material.IsEmpty() || Copy.Defects!=Board.Defects) return false;
+        UE_LOG(LogTemp,Display,TEXT("VISIT_PAINT_VIEW_PASS bytes=%d"),Bytes.Num());
+        return true;
     }
     void HostRoute()
     {
@@ -1262,11 +1337,35 @@ struct FCompanyVisit
                 return;
             }
             if(Repeat) return;
+            if(BenchTest)
+            {
+                // This visit starts in a moved-in apartment, not at the key handoff.
+                H.MoveInBits=0x7F;
+                H.Home.SetMoveIn(H.MoveInBits);
+                H.MoveInProps.Sync(H.MoveInBits);
+                H.Walker->MoveInBits=H.MoveInBits;
+                H.ArrivalKeys.Show(false);
+                H.bDeskVisited=true;
+            }
             for(int I=0;I<EquipmentCount;++I)
                 if(!Sim.PurchaseEquipment(I,Sim.Revision())) return Finish(false,TEXT("equipment"));
-            if(!Sim.BuyKit(Sim.Revision()) || Sim.Cash()!=435) return Finish(false,TEXT("checkout"));
+            if(!Sim.BuyKit(Sim.Revision()) || (!BenchTest && Sim.Cash()!=435)) return Finish(false,TEXT("checkout"));
             Sim.Advance(FCompanySimulation::DeliverySeconds);
             if(!H.SaveProgress(true)) return Finish(false,TEXT("checkout save"));
+            Phase=BenchTest ? 101 : 1;
+            if(BenchTest)
+            {
+                H.Walker->SetActorLocation(H.Office->GetActorLocation()+FVector(-220.,-112.,90.));
+                H.Walker->SetLook(-90.,-26.);
+            }
+        }
+        if(BenchTest && Phase==101)
+        {
+            if(!H.Block48.Accessible()) return;
+            if(!H.Block48.Hall.Active() || !H.Parcel || Sim.Kit()!=Kit::Delivered ||
+                !(H.Parcel->GetActorLocation()-H.Office->GetActorLocation()).Equals({-234.,-273.,17.28},.05))
+                return Finish(false,TEXT("landing"));
+            UE_LOG(LogTemp,Display,TEXT("VISIT_LANDING_PASS"));
             Phase=1;
         }
         if(Repeat)
@@ -1353,6 +1452,7 @@ struct FCompanyVisit
                 H.VisitBlocksWork() || !Sim.FitNext(Sim.Revision()) || Sim.ChipsFitted()!=2)
                 return Finish(false,TEXT("chip recovery"));
             UE_LOG(LogTemp,Display,TEXT("VISIT_BENCH_PASS"));
+            if(BenchTest) return Finish(CheckHandoff(),TEXT("BENCH_HANDOFF"));
             Phase=22;
         }
         if(Phase==22 && Live && Joins==2)
@@ -1746,7 +1846,7 @@ struct FCompanyVisit
             if(!Live && PrivateLink && !Testing && !H.bSettings && H.View==AVectraLab::EView::Walk &&
                H.PlayerOwner->WasInputKeyJustPressed(EKeys::F5)) Reinvite();
             if(Live)
-                Notice(BenchLease ? TEXT("Partner at workbench") : Owns ? TEXT("Partner carrying order") : TEXT("Partner connected"));
+                Notice(PartnerStatus());
             else if(Now<InviteMessageUntil)
                 Notice(InviteCopied ? TEXT("New invite copied (3 min)   /   Old code replaced") : TEXT("Copy failed   /   F5 to try again"));
             else if(PrivateLink && Now<Invites.Expires && !Invites.Keys.IsEmpty() && !Invites.Keys[0].IsEmpty())

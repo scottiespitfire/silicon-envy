@@ -310,11 +310,11 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     Set(TEXT("r.TSR.RejectionAntiAliasingQuality"),SparseGather ? 1 : 2);
     // UE 5.9 rounds tracing resolution * sqrt(final gather quality) up
     // to a power of two. The apartment's 2x quality turns 8 into 16x16
-    // directions. Use 5 for an 8x8 trace and spend some of the saving on
-    // closer spatial samples (24 px vs 32) near small contacts. This keeps
-    // the full-resolution viewport, short-range AO and reflection settings.
+    // directions. Use 5 for an 8x8 trace. At native Quality, sample diffuse
+    // lighting on a wider grid while retaining short-range AO for the fine
+    // details around the hardware and a full-resolution primary viewport.
     Set(TEXT("r.Lumen.ScreenProbeGather.TracingOctahedronResolution"),NativeQuality ? 5 : 8);
-    Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),NativeQuality ? 24 : ReducedGI ? 32 : 16);
+    Set(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),SparseGather ? 32 : 16);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),SparseGather ? 16 : 32);
     Set(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),SparseGather ? 100 : 150);
     Set(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),SparseGather ? 2 : 1);
@@ -326,13 +326,13 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     Set(TEXT("r.Lumen.ScreenProbeGather.StochasticInterpolation"),SparseGather ? 1 : 0);
     Set(TEXT("r.LumenScene.Radiosity.ProbeSpacing"),SparseGather ? 8 : 4);
     Set(TEXT("r.LumenScene.Radiosity.HemisphereProbeResolution"),ReducedGI ? 3 : 4);
-    Set(TEXT("r.VolumetricFog.GridPixelSize"),ReducedGI ? 16 : NativeQuality ? 12 : 8);
-    Set(TEXT("r.VolumetricFog.GridSizeZ"),ReducedGI ? 64 : NativeQuality ? 96 : 128);
+    Set(TEXT("r.VolumetricFog.GridPixelSize"),SparseGather ? 16 : 8);
+    Set(TEXT("r.VolumetricFog.GridSizeZ"),ReducedGI ? 64 : NativeQuality ? 72 : 128);
     Set(TEXT("r.Lumen.Reflections.DownsampleFactor"),(ReducedReflections || NativeQuality) ? 2 : 1);
     // Reserve dedicated reflection rays for glass, metal and wet pavement.
-    Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),(ReducedReflections || NativeQuality) ? .32f : -1.f);
-    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),(ReducedReflections || NativeQuality) ? 3 : 5);
-    // At native 4K, reject near-zero contributions in the three-tap specular gather.
+    Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),NativeQuality ? .26f : ReducedReflections ? .32f : -1.f);
+    Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),NativeQuality ? 2 : ReducedReflections ? 3 : 5);
+    // At native 4K, reject near-zero contributions in the specular gather.
     Set(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.MinWeight"),(ReducedReflections || NativeQuality) ? 1 : 0);
     Set(TEXT("r.DynamicGlobalIlluminationMethod"),Lumen ? 1 : 0);
     Set(TEXT("r.Lumen.DiffuseIndirect.Allow"),Lumen ? 1 : 0);
@@ -340,7 +340,7 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     Set(TEXT("r.ReflectionMethod"),Trace ? 1 : Reflections==1 ? 2 : 0);
     Set(TEXT("r.Lumen.Reflections.Allow"),Trace ? 1 : 0);
     Set(TEXT("r.SSR.Quality"),Trace ? 3 : Reflections==1 ? 2 : 0);
-    Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),High ? (NativeQuality ? 4 : 6) : Fast ? 0 : 2);
+    Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),High ? (NativeQuality ? 3 : 6) : Fast ? 0 : 2);
     // Keep soft penumbra filtering and sharp local VSM resolution even on Fast
     // so interior point lights (e.g. living room pendant) never show stair-stepped blocks.
     Set(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"),High ? (NativeQuality ? 2 : 4) : 2);
@@ -349,7 +349,7 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     // Use fewer samples per soft-shadow ray at native Quality. Preserve the
     // number of independent rays and directional map detail at the bench.
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayLocal"),NativeQuality ? 2 : 4);
-    // The close bench is primarily covered by the directional map. Keep four
+    // The close bench is primarily covered by the directional map. Keep three
     // independent soft-shadow rays and full tile resolution, with two taps per ray.
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),NativeQuality ? 2 : 4);
     Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),NativeQuality ? .5f : 0.f);

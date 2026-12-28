@@ -1,6 +1,7 @@
 // Reviewing the route never confirms a pending purchase.
 constexpr int LeaseCost44=Vectra::FTeam44::Lease, HireCost44=Vectra::FTeam44::Onboard;
 const auto& Crew44=Sim.Team44();
+const Vectra::FSamHistory54 History54(Sim);
 const auto& Equipment44=Sim.Expansion43();
 const bool TravelAllowed44=bAtGarage44 || !bSaveFailed;
 const auto CanHire44=[&](){return Crew44.Leased && !Crew44.Hired && Sim.GroceryBudget()>=HireCost44;};
@@ -50,9 +51,11 @@ if(bAcceptKeys)
             Confirm44=INDEX_NONE;
             const bool Changed44=SelectHire44 ? Sim.Hire44(Rev44) : Sim.Lease44(Rev44);
             const bool Saved44=Changed44 && SaveProgress(true);
+            if(Changed44 && SelectHire44) GarageAudio49.Shift.JustHired=true;
             Note44=!Changed44 ? TEXT("Payment declined. Review the cost again.") :
                 !Saved44 ? TEXT("Payment applied. Retry saving before leaving.") :
-                SelectHire44 ? TEXT("Sam joined the team. Allocate a lot in Production, then press D to review wages.") :
+                SelectHire44 ? (History54.Customer() ? TEXT("Your customer Sam Rivera joined the team. Say hello by the garage bench.") :
+                    TEXT("Sam Rivera joined the team. Say hello by the garage bench.")) :
                     bAtGarage44 ? TEXT("Lease signed. Press Esc to see your installed equipment.") :
                     TEXT("Lease signed. Take the patio gate, then turn left before the hoop.");
             Cue(Saved44 ? Vectra::UiCheckout : Vectra::UiMiss);
@@ -133,9 +136,24 @@ Vectra::FFounderProfile Sam44;
 Sam44.Skin=3; Sam44.Hair=3; Sam44.Shirt=1;
 Co42.Chip(840,353,140,140,Swatch(0x365253),8);
 DrawFounderPortrait(Canvas,Left+840*Scale,Top+353*Scale,140*Scale,Sam44);
-Co42.Type(TEXT("Sam"),1010,382,32,StudioWhite,700);
-Co42.Type(TEXT("Production technician"),1010,425,21,StudioBody,600,0,448);
-Co42.Body(TEXT("Works at the bench next to the garage PC."),1010,468,20,StudioMuted,0,447);
+Co42.Type(TEXT("Sam Rivera"),1010,382,32,StudioWhite,700);
+Co42.Type(History54.Customer() ? TEXT("Production technician   /   Past customer") :
+    TEXT("Production technician   /   Night Drive editor"),1010,422,21,StudioBody,600,0,448);
+if(History54.Customer())
+{
+    const auto Rig54=Sim.ApprovalFor47(History54.First);
+    const FString Credit54=FString::Printf(TEXT("Editing rig   /   %s   /   %d GB"),UTF8_TO_TCHAR(Rig54.Model),Rig54.GB);
+    Co42.Type(Credit54,1010,455,19,StudioMuted,500,0,446);
+    const auto Status54=Sim.ServiceStage41(History54.Last);
+    const TCHAR* StatusText54=Status54==Vectra::EService41::Repaired ? TEXT("Last card repaired") :
+        Status54==Vectra::EService41::Exchange ? TEXT("Last card exchanged") :
+        Sim.ServicePenalty41(History54.Last)>0 ? TEXT("Open service request") :
+        Sim.PriorityMet(History54.Last) ? TEXT("Met the editing brief") : TEXT("Missed the editing brief");
+    Co42.Type(FString::Printf(TEXT("%d %s   /   %s"),History54.Orders,History54.Orders==1 ? TEXT("order") :
+        TEXT("orders"),StatusText54),1010,483,18,StudioBody,500,0,446);
+}
+else Co42.Type(History54.Referred ? TEXT("Referred by Jules at Night Drive.") :
+    TEXT("Builds and tests cards between edits."),1010,468,20,StudioMuted,500,0,447);
 Co42.Body(Hired44 ? TEXT("Onboarding paid") : TEXT("One-time onboarding"),840,530,21,StudioBody);
 Co42.Type(Money(HireCost44),1458,530,22,StudioWhite,600,1);
 Co42.Body(TEXT("Per card delegated to Sam"),840,566,21,StudioBody);
@@ -147,7 +165,8 @@ if(Hired44) HireReason44=TEXT("Allocate kits, then press D to review wages.");
 else if(!Leased44) HireReason44=TEXT("Lease the garage to open the technician position.");
 else if(Available44<HireCost44) HireReason44=Money(HireCost44-Available44)+TEXT(" more needed after reserves.");
 else if(Confirm44==1) HireReason44=TEXT("After hiring you'll have ")+Money(Available44-HireCost44)+TEXT(" available.");
-else HireReason44=TEXT("Hire Sam now or keep working on your own.");
+else HireReason44=History54.Customer() ? TEXT("Your customer wants to build the next card with you.") :
+    TEXT("Hire Sam now or keep working on your own.");
 Co42.Body(HireReason44,840,674,22,Confirm44==1 ? Amber44 : StudioBody,0,618);
 Button44(1025,HireHot44,!bSaveFailed && CanHire44(),Hired44 ? TEXT("Sam hired") : !CanHire44() ? TEXT("Hiring unavailable") :
     Confirm44==1 ? FString(TEXT("H  Pay "))+Money(HireCost44)+TEXT(" & hire") : FString(TEXT("H  Review hire")));

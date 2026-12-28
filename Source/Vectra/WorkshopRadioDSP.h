@@ -1,4 +1,5 @@
 #pragma once
+#include "StudioMic53.h"
 #include <cmath>
 #include <cstdint>
 
@@ -91,6 +92,7 @@ namespace Vectra::Radio
         {
             FSegment Parts[64]{};
             int Count=0, Part=0, Head=0, LastContext=-1;
+            bool Started=false;
         };
         FTrack Tracks[3]{};
         struct FHost { const std::int16_t* Mono=nullptr; int Length=0; };
@@ -316,7 +318,7 @@ namespace Vectra::Radio
             if (Station==0)
             {
                 for (auto& Program : Programs) Program=FProgram{};
-                for (auto& Track : Tracks) { Track.Part=Track.Head=0; Track.LastContext=-1; }
+                for (auto& Track : Tracks) { Track.Part=Track.Head=0; Track.LastContext=-1; Track.Started=false; }
             }
             Tap=0;
             for (float& V : Room) V=0.f;
@@ -355,7 +357,7 @@ namespace Vectra::Radio
                 Hosts[Station-1][Spot]={Samples,Frames};
         }
 
-        void Render(float* Output,int Frames,int Station,float Gain,bool Intro=false,bool AllowHosts=true,int Context=-1)
+        void Render(float* Output,int Frames,int Station,float Gain,bool Intro=false,bool AllowHosts=true,int Context=-1,int Day=1)
         {
             // Preset 4 carries captions and chimes but no score. Keeping it
             // distinct from power-off preserves the other presets.
@@ -405,6 +407,14 @@ namespace Vectra::Radio
                     // Station IDs ride the music clock. Skip a missed break entirely
                     // when another receiver is speaking or the player has muted it.
                     const bool CanSpeak=AllowHosts && !Intro && Station==Current && Gain>0.f;
+                    // Choose an opening cut only on the first actual tune.
+                    // Day one preserves the studio mix, day two premieres
+                    // the newest master. A retune keeps the exact bookmark.
+                    if(!Track.Started)
+                    {
+                        Track.Started=true;
+                        if(Day>1) Track.Part=(Track.Count-(Day-1)%Track.Count)%Track.Count;
+                    }
                     const auto& Segment=Track.Parts[Track.Part];
                     const int Spot=Track.Head==9*SampleRate ? 0 : Track.Head==102*SampleRate ? 1 :
                         Track.Head==329*SampleRate ? 2 : -1;
@@ -460,6 +470,7 @@ namespace Vectra::Radio
     // the local sample clock rather than the less precise game tick.
     class FNewsVoice
     {
+        Foley53::FStudioMic Mic;
         std::uint64_t Playing=0;
         int Cursor=0;
         float ReadGain=0.f,Side=0.f,Low=0.f,Duck=1.f,Previous=0.f,Tail=0.f;
@@ -476,6 +487,7 @@ namespace Vectra::Radio
                 Release=192;
                 Tail=Previous;
                 Playing=Key;
+                Mic={};
                 Cursor=Seek;
                 ReadGain=Low=0.f;
             }
@@ -489,7 +501,13 @@ namespace Vectra::Radio
                 if(Floor==1.f && Duck>.9997f) Duck=1.f;
                 Side+=.001f*(Target-Side);
                 ReadGain+=.0025f*((Live ? Level : 0.f)-ReadGain);
-                const float X=Live ? Take[Cursor++]*(.21f/32768.f) : 0.f;
+                float X=0.f;
+                if(Live)
+                {
+                    const float Spoken=Take[Cursor]*(1.f/32768.f);
+                    X=.21f*(Spoken+Mic.Room(int(Key&127u),Cursor,Length,Spoken));
+                    ++Cursor;
+                }
                 Low+=Pole*(X-Low);
                 if(!Live && std::abs(Low)<1.e-12f) Low=0.f;
                 Previous=Low*ReadGain;

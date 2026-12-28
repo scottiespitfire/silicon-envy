@@ -37,6 +37,7 @@ namespace Vectra
         struct FFinish { UMaterialInstanceDynamic* Material; FLinearColor Color; float Roughness; };
         TArray<FFinish> Leaves, Paving, GroundCover, Windows, Hills;
         FFinish Rooms[8]{};
+        FFinish Pot{}, Soil{};
         bool LastReduced=false;
         float LastFlash=0.f;
         double LastLight = -2.;
@@ -98,6 +99,15 @@ namespace Vectra
             Porch->RegisterComponent();
 
             TArray<UInstancedStaticMeshComponent*> YardBatches;
+            auto FinishFor=[Home](FName Tag)->FFinish
+            {
+                if(auto* Part=Home->FindComponentByTag<UProceduralMeshComponent>(Tag))
+                    if(auto* M=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0)))
+                        return {M,M->K2_GetVectorParameterValue(TEXT("Color")),M->K2_GetScalarParameterValue(TEXT("Roughness"))};
+                return {};
+            };
+            Pot=FinishFor(TEXT("YardClay"));
+            Soil=FinishFor(TEXT("YardPotSoil"));
             Home->GetComponents(YardBatches);
             for(auto* Mesh:YardBatches)
             {
@@ -234,6 +244,18 @@ namespace Vectra
                 Room.Material->SetScalarParameterValue(TEXT("Emission"),On*(.91f+Film));
             }
             Weather.WetSpots(Wet,Time.Rain,DetailLevel);
+            // Porous clay and the potting mix stay damp after the film
+            // on the paving recedes. Soil retains a coarse, matte finish.
+            const float Soaked=FMath::Sqrt(Wet);
+            for(const auto* Finish:{&Pot,&Soil})
+            {
+                if(!Finish->Material) continue;
+                const bool Clay=Finish==&Pot;
+                Finish->Material->SetVectorParameterValue(TEXT("Color"),Finish->Color*(1.f-(Clay ? .31f : .52f)*Soaked));
+                Finish->Material->SetScalarParameterValue(TEXT("Roughness"),
+                    FMath::Lerp(Finish->Roughness,Clay ? .56f : .79f,Soaked));
+                Finish->Material->SetScalarParameterValue(TEXT("Moisture"),(Clay ? .43f : .16f)*Soaked);
+            }
             for(const auto& Finish:Paving)
             {
                 Finish.Material->SetVectorParameterValue(TEXT("Color"),Finish.Color*(1.f-.36f*Wet));

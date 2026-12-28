@@ -133,7 +133,7 @@ void AVectraLab::TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<
     };
     const bool bProfile=FParse::Param(FCommandLine::Get(),TEXT("VectraProfile"));
     auto Shot=[&At,bProfile](float Time,FString Name){
-        if (!bProfile) At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
+        if (!bProfile && !FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51"))) At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
     };
     const auto& Sim=Mode->Simulation;
     const auto& Order=Sim.GetOrder();
@@ -239,13 +239,24 @@ void AVectraLab::TestDispatch(float Start, bool bPinned, bool bSkip, TSharedRef<
     Shot(7.23f,TEXT("Printed.png"));
     // Pick the paper off the printer, attach it to the open carton, then
     // lift the sealed box. No single interaction can skip a handoff.
+    const auto SheetMoving=[this](){
+        return bReducedMotion || (Shipping.TransferAt>=0. && Shipping.Label.IsValid() &&
+            !Shipping.Label->IsHidden() && CarryHands.Right.Actor && !CarryHands.Right.Actor->IsHidden() &&
+            Shipping.Label->GetAttachParentActor()==Walker.Get() &&
+            !Shipping.Label->GetActorLocation().Equals(Shipping.TransferFrom.GetLocation(),.1));
+    };
     Key(7.76f,EKeys::E);
+    Check(7.92f,TEXT("lift label with right hand"),SheetMoving);
     Check(8.06f,TEXT("hold just the printed label"),[this,Matches](){
         return View==EView::Walk && Matches(EDispatch::LabelInHand);
     });
     Shot(8.17f,TEXT("LabelInHand.png"));
     Aim(8.65f,Table);
-    Key(8.82f,EKeys::E);
+    Key(8.82f,EKeys::E,.065f);
+    // Repeat the tap while the same paper is still in flight. The sealed box
+    // must remain on the desk. With reduced motion it can be lifted at once.
+    if(!bReducedMotion) Key(8.95f,EKeys::E,.05f);
+    Check(8.98f,TEXT("press label with right hand"),SheetMoving);
     Check(9.13f,TEXT("sealed parcel rests on the table"),[this,Matches](){
         return View==EView::Walk && Matches(EDispatch::Sealed);
     });
@@ -401,7 +412,7 @@ void AVectraLab::TestOrder(bool bSkip)
         At(82.65f, [this](){ PlayerOwner->ConsoleCommand(TEXT("csvprofile stop")); });
     }
     auto Shot=[&At,bProfile](float Time,FString Name){
-        if (bProfile) { return; }
+        if (bProfile || FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51"))) { return; }
         At(Time,[Name](){ FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false); });
     };
     auto Click=[this,&At](float Time,double X,double Y,float Hold=0.16f){
@@ -459,7 +470,7 @@ void AVectraLab::TestOrder(bool bSkip)
             const int Stage=Step<=Required ? 1 : Step-Required+1;
             if (Stage==3)
             {
-                if (bSkip) Click(Time,1340,550); else Key(Time,EKeys::F);
+                if (bSkip) Click(Time,1345,480); else Key(Time,EKeys::F);
                 Check(Time+.25f,TEXT("reflow in progress before cooler"),[this,&Sim](){
                     return ReflowDesign==Sim.GetOrder().Lab.Selection() && Sim.Fitted()==2 && !Cooler->IsVisible();
                 });
@@ -619,19 +630,19 @@ void AVectraLab::TestOrder(bool bSkip)
     // Connecting the completed card is a separate action. The automated
     // clock advances a full load test in 1.8 seconds of world time.
     auto Fasten=[this,&Click,&Key,&Check,&Sim,bSkip](float Time){
-        if (bSkip) { Click(Time,1345,555); } else { Key(Time,EKeys::F); }
+        if (bSkip) { Click(Time,1345,462); } else { Key(Time,EKeys::F); }
         Check(Time+0.33f,TEXT("fastening does not connect the rig"),[this,&Sim](){
             return View==EView::Lab && Sim.Assembled() && !bRigConnected && !Sim.IsRunning() && !Sim.HasResult();
         });
     };
     auto Connect=[this,&Click,&Key,&Check,&Sim,bSkip](float Time){
-        if (bSkip) { Click(Time,1345,555); } else { Key(Time,EKeys::F); }
+        if (bSkip) { Click(Time,1345,460); } else { Key(Time,EKeys::F); }
         Check(Time+0.27f,TEXT("connect test rig"),[this,&Sim](){
             return View==EView::Lab && IsSecured() && bRigConnected && Sim.Assembled() && !Sim.IsRunning() && !Sim.HasResult();
         });
     };
     auto StartRun=[this,&Click,&Key,&Check,&Sim,bSkip](float Time){
-        if (bSkip) { Click(Time,1345,555); } else { Key(Time,EKeys::SpaceBar); }
+        if (bSkip) { Click(Time,1345,460); } else { Key(Time,EKeys::SpaceBar); }
         Check(Time+0.70f,TEXT("monitor under load"),[this,&Sim](){
             return View==EView::Test && GetWorld()->GetTimeSeconds()>=StationReadyAt &&
                 Sim.IsRunning() && Sim.Progress()>0.f && !Sim.HasResult();
@@ -666,7 +677,7 @@ void AVectraLab::TestOrder(bool bSkip)
         Key(26.42f,EKeys::B);
     }
     Check(27.15f,TEXT("bench with reference"),[AtBench,Mounted](){return AtBench() && Mounted();});
-    Click(27.30f,1474,164);
+    Click(27.30f,1474,125);
     if (!bSkip)
     {
         Check(27.60f,TEXT("32 GB still locked on second job"),[&Sim,&Order,Mounted](){
@@ -694,7 +705,8 @@ void AVectraLab::TestOrder(bool bSkip)
                 FVector::Dist2D(BenchDriver->GetRelativeLocation(),ScrewPosition(Corner))<.1 && Sim.Fitted()==4;
         };
         Check(32.61f,TEXT("back out the near corner first"),[Removing](){return Removing(0,2);});
-        Check(32.83f,TEXT("finish on the chosen first screw"),[Removing](){return Removing(1,1);});
+        // Sample the settled second contact, after the .31 phase travel and one HUD frame.
+        Check(32.86f,TEXT("finish on the chosen first screw"),[Removing](){return Removing(1,1);});
         Check(33.04f,TEXT("fans stay seated after releasing both screws"),[this,&Sim](){
             return !ScrewCount[0] && DriverStart<0. && Sim.Fitted()==4;
         });
@@ -805,16 +817,23 @@ void AVectraLab::TestOrder(bool bSkip)
         if (WithFans ? Offset>=0.1 : Offset<=20.) return false;
         return Sim.ChipsRequired()==Chips && Sim.ChipsFitted()==Chips && MemoryMatches(Chips,false);
     };
-    auto Complete16=[AtBench,&Sim,&Order,PartsMatch,Balance,bSkip](){
-        return AtBench() && PartsMatch(4,true) && Sim.Fitted()==4 && Sim.HasResult() &&
-            Sim.WasTested(0) && Order.Lab.Board().MemoryGB==16 && Order.Lab.LastScore()==18450 &&
-            !Sim.MeetsSpec() && Sim.Cash()==Balance && Sim.CompanyValue()==(bSkip ? 1082 : 898) &&
-            Order.UnitPrice(Order.Lab.LastScore())==660 && Sim.ProjectedProfit(0)==(bSkip ? 60 : 104);
+    // Unplugging preserves the live result. Starting a reverse stroke breaks
+    // the seal in either motion mode, retaining only the historical score.
+    const auto Sample16=[AtBench,&Sim,&Order,PartsMatch,Mounted,Balance,bSkip](bool Sealed){
+        const auto Record=Sim.Snapshot();
+        return AtBench() && PartsMatch(4,true) && Sim.Fitted()==4 && !Sim.IsRunning() &&
+            Order.Lab.Selection()==0 && Order.Lab.Board().MemoryGB==16 && Sim.WasTested(0) &&
+            Record.Scores[0]==18450 && Record.ResultValid[0]==Sealed && Sim.HasResult()==Sealed &&
+            Order.Lab.LastScore()==(Sealed ? 18450 : 0) && !Sim.MeetsSpec() && !Sim.CertifiedPremium() &&
+            Mounted() && Record.Scores[1]==20160 && Record.ResultValid[1] &&
+            Sim.Cash()==Balance && Sim.CompanyValue()==(bSkip ? 1082 : 898) &&
+            Order.UnitPrice(Record.Scores[0])==660 && Sim.ProjectedProfit(0)==(bSkip ? 60 : 104);
     };
+    const auto Complete16=[Sample16](){return Sample16(true);};
     // Returning from the monitor leaves the rig attached. Reselecting an
     // earlier sample does not. Neither path may remove fans with screws in.
-    const auto Loose16=[this,Complete16](){
-        return Complete16() && !bRigConnected && !IsSecured() && !ScrewCount[0] &&
+    const auto Loose16=[this,Sample16](){
+        return Sample16(false) && !bRigConnected && !IsSecured() && !ScrewCount[0] &&
             DriverStart<0. && ScrewCount[1]==4;
     };
     if (bSkip)
@@ -828,8 +847,8 @@ void AVectraLab::TestOrder(bool bSkip)
         });
         Click(49.73f,538,824);
         Click(50.07f,538,824); // Another undo during travel must not lift the shroud.
-        Check(50.26f,TEXT("back out opposite pairs with fans seated"),[this,Complete16](){
-            return Complete16() && !bRigConnected && DriverStart>=0. && ScrewCount[0]==2 &&
+        Check(50.26f,TEXT("back out opposite pairs with fans seated"),[this,Sample16](){
+            return Sample16(false) && !bRigConnected && DriverStart>=0. && ScrewCount[0]==2 &&
                 BenchDriver && BenchDriver->IsVisible();
         });
         Check(50.78f,TEXT("all four fasteners released before removal"),Loose16);
@@ -846,11 +865,13 @@ void AVectraLab::TestOrder(bool bSkip)
             return Complete16() && bReducedMotion && !bRigConnected && IsSecured() && DriverStart<0.;
         });
         Key(47.79f,EKeys::U);
-        Check(48.01f,TEXT("reduced motion releases screws without removing fans"),Loose16);
+        Check(48.01f,TEXT("reduced motion releases screws without removing fans"),[this,Loose16](){
+            return bReducedMotion && Loose16();
+        });
         Key(48.14f,EKeys::F10);
         Key(48.49f,EKeys::R);
         Key(48.84f,EKeys::F10);
-        Check(49.06f,TEXT("restore motion with 16 GB result intact"),[this,Loose16](){
+        Check(49.06f,TEXT("restore motion with 16 GB history intact and retest required"),[this,Loose16](){
             return !bReducedMotion && Loose16();
         });
     }

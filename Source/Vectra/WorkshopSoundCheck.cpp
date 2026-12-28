@@ -5,9 +5,11 @@
 #include "KitchenAudio.h"
 #include "StudioCues.h"
 #include "StudioRecordings.h"
+#include "Cast54.h"
 #include "WorldClock.h"
 #include "LocalNews.h"
 #include "WorkshopAudio.h"
+#include "WorkshopShipping.h"
 #include "WorkshopPawn.h"
 #include "Components/SceneComponent.h"
 #include "BenchFanAudio.h"
@@ -39,6 +41,20 @@ void AVectraLab::TestWorkshopMix()
         FTimerHandle Handle;
         GetWorld()->GetTimerManager().SetTimer(Handle,FTimerDelegate::CreateWeakLambda(this,MoveTemp(Fn)),T,false);
     };
+if(FParse::Param(FCommandLine::Get(),TEXT("VectraFilm51")))
+    {
+        float FilmStart51=0.f,FilmSeconds51=0.f;
+        FParse::Value(FCommandLine::Get(),TEXT("FilmStart="),FilmStart51);
+        FParse::Value(FCommandLine::Get(),TEXT("FilmSeconds="),FilmSeconds51);
+        if(FilmStart51>0.f && FilmSeconds51>0.f && FilmSeconds51<=25.f)
+        {
+            At(FilmStart51,[this,FilmSeconds51](){Mixer::StartRecordingOutput(this,FilmSeconds51+.5f);});
+            At(FilmStart51+FilmSeconds51,[this](){
+                Mixer::StopRecordingOutput(this,EAudioRecordingExportType::WavFile,TEXT("StudioMix51"),FString());
+            });
+        }
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraListen49")))
     {
 #include "Listening49.inl"
@@ -502,7 +518,20 @@ void AVectraLab::TestWorkshopMix()
         });
         const auto Contacts=MakeShared<Vectra::FContactAudio>();
         const auto HeldVoices=MakeShared<int32>(0);
-        At(Job+5.f,[this,Contacts](){
+        At(Job+5.f,[this,Contacts,Probe,Passed](){
+            if(!IsValid(Office.Get())) { *Passed=false; return; }
+            const auto DeskWorld=Probe->Desk[1]*Office->GetActorTransform();
+            const FVector Patch=DeskWorld.TransformPosition(FVector(9.17,57.28,84.94));
+            auto* Press=Vectra::PlayLabelPress(GetWorld(),Patch,&Contacts.Get());
+            const auto* Wave=Press ? Cast<USoundWaveProcedural>(Press->Sound) : nullptr;
+            if(!Wave || Wave->NumChannels!=1 || !Press->bAllowSpatialization ||
+               !Press->GetComponentLocation().Equals(Patch,.01) || Contacts->Voices.Num()!=1 ||
+               Contacts->Voices[0].Audio.Get()!=Press || !FMath::IsNearlyEqual(Wave->Duration,.35f,.001f))
+            {
+                *Passed=false;
+                UE_LOG(LogTemp,Error,TEXT("Shipping label lost its spatial contact on the moved desk"));
+            }
+            else { UE_LOG(LogTemp,Display,TEXT("VECTRA_LABEL_PRESS_PASS")); }
             Vectra::PlayWaterPlant(GetWorld(),&Contacts.Get());
             Vectra::PlayRatchet(GetWorld(),2,.42f,false,&Contacts.Get());
         });
@@ -512,7 +541,7 @@ void AVectraLab::TestWorkshopMix()
         });
         At(Job+7.1f,[this,Passed,Contacts,HeldVoices](){
             auto& Timers=GetWorld()->GetTimerManager();
-            bool Valid=*HeldVoices>=2 && Contacts->Voices.Num()==*HeldVoices;
+            bool Valid=*HeldVoices>=3 && Contacts->Voices.Num()==*HeldVoices;
             for(const auto& V:Contacts->Voices)
                 Valid&=V.Audio.IsValid() && V.Audio->GetPlayState()==EAudioComponentPlayState::Paused &&
                     Timers.IsTimerPaused(V.Cleanup);
@@ -524,7 +553,7 @@ void AVectraLab::TestWorkshopMix()
             if(!Valid || !Contacts->Voices.IsEmpty())
             {
                 *Passed=false;
-                UE_LOG(LogTemp,Error,TEXT("Water and ratchet pause failed, %d voices"),*HeldVoices);
+                UE_LOG(LogTemp,Error,TEXT("Label, water and ratchet pause failed, %d voices"),*HeldVoices);
             }
             else { UE_LOG(LogTemp,Display,TEXT("VECTRA_CONTACT_PAUSE_PASS")); }
         });

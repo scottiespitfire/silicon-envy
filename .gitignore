@@ -55,3 +55,6 @@ __pycache__/
 /Content/WorkshopAudio/Airwaves.pcm.tmp
 /Content/WorkshopAudio/Airwaves[0-9][0-9].pcm
 /Content/WorkshopAudio/Airwaves[0-9][0-9].pcm.tmp
+
+/Content/WorkshopAudio/Cast[0-9][0-9].pcm
+/Content/WorkshopAudio/Cast[0-9][0-9].pcm.tmp

@@ -9,6 +9,9 @@
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
@@ -65,7 +68,7 @@ void AVectraLab::TestHome()
         });
     };
     auto Shot=[&At](float Time,FString Name){
-        At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
+        if(!FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51"))) At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
     };
     auto Walking=[this](){return View==EView::Walk && PlayerOwner->GetViewTarget()==Walker.Get();};
     auto Clock=[this](){return Vectra::WorldTime(Mode->Simulation.ElapsedSeconds());};
@@ -1173,11 +1176,66 @@ void AVectraLab::TestHome()
         {-284,119,FVector(-414,91,94),4}, {-248,556,FVector(-390,558,82),8},
         {-106,520,FVector(8,520,125),16}
     };
-    auto Toggle=[this,&Look,&Key,&Check,Walking](float Time,const FSwitchTarget& Target,uint32 Bits){
+    // Inspect actual registered components, including restoration while
+    // switches are off. Reading the saved choices alone misses a glowing shade.
+    auto Powered51=[this](bool On){
+        int32 Bounce=0,Shade=0,Sky=0;
+        TInlineComponentArray<UPointLightComponent*> Lamps(Office);
+        for(auto* L:Lamps)
+        {
+            if(L->ComponentHasTag(TEXT("ApartmentBounceLight")))
+            {
+                ++Bounce;
+                if(L->IsVisible()!=On) return false;
+            }
+            if(L->ComponentHasTag(TEXT("LoungeSkylight51")) || L->ComponentHasTag(TEXT("BedroomSkylight51")))
+            {
+                ++Sky;
+                if(!L->IsVisible() || L->Intensity<=0.f) return false;
+            }
+        }
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Meshes(Office);
+        for(auto* B:Meshes)
+        {
+            if(!B->ComponentHasTag(TEXT("LivingShade"))) continue;
+            ++Shade;
+            auto* M=Cast<UMaterialInstanceDynamic>(B->GetMaterial(0));
+            if(!M || !FMath::IsNearlyEqual(M->K2_GetScalarParameterValue(TEXT("Emission")),On ? .30f : 0.f)) return false;
+        }
+        return Bounce==2 && Sky==2 && Shade>0;
+    };
+    const auto Bench54=[this](bool Powered){
+        if(BayLights.Num()!=5 || BayLights[4]!=BenchSparkLight) return false;
+        for(const auto Tag:{TEXT("WorkshopTaskLight"),TEXT("WorkshopTaskFill")})
+        {
+            const auto* Fill=Office->FindComponentByTag<UPointLightComponent>(FName(Tag));
+            if(!Fill || Fill->IsVisible()!=(Powered && Fill->ComponentHasTag(TEXT("WorkshopTaskFill")))) return false;
+        }
+        for(int32 I=0;I<4;++I)
+        {
+            const auto* Head=BayLights[I]->FindComponentByClass<UPointLightComponent>();
+            if(!Head || !Head->IsVisible() || Head->Intensity<=0 ||
+               Head->GetRelativeLocation().IsNearlyZero()==(Powered && I==1)) return false;
+        }
+        return true;
+    };
+    Check(4.71f,TEXT("power dip and actual room illumination"),[this,Powered51,Bench54](){
+        const uint32 Before=Home.Pack();
+        auto* Fill=Office->FindComponentByTag<UPointLightComponent>(TEXT("BedroomSkylight51"));
+        if(!Fill) return false;
+        const float Original=Fill->Intensity;
+        const bool Lit=Powered51(true) && Bench54(true);
+        Home.Power48(true);
+        const bool Dark=Powered51(false) && Bench54(false) && FMath::IsNearlyEqual(Original-Fill->Intensity,1.96f,.01f);
+        Home.Power48(false);
+        return Lit && Dark && Powered51(true) && Bench54(true) && Home.Pack()==Before && FMath::IsNearlyEqual(Original,Fill->Intensity,.01f);
+    });
+    auto Toggle=[this,&Look,&Key,&Check,Walking,Powered51,Bench54](float Time,const FSwitchTarget& Target,uint32 Bits){
         Look(Time-.25f,Target.X,Target.Y,Target.Point);
         Key(Time,EKeys::E);
-        Check(Time+.34f,TEXT("one light changes"),[this,Walking,Bits](){
-            return Walking() && Home.Pack()==Bits;
+        Check(Time+.34f,TEXT("one light changes"),[this,Walking,Bits,Powered51,Bench54](){
+            if(Bits==1) { Home.Power48(true); Home.Power48(false); }
+            return Walking() && Home.Pack()==Bits && Powered51((Bits&1)==0) && Bench54((Bits&16)==0);
         });
     };
     uint32 Bits=0;

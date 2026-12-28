@@ -221,6 +221,66 @@
         {
             return Who>0 && (ReferralFor(Job-1)==Who || (Job<=ApprovedCount() && RadioReferral47(Job,Who)));
         }
+        // An introduction buys access to a brief, never cash. These are editable
+        // Foundry quotes at the buyer's current ceiling, using ordinary parts.
+        struct FBrief52
+        {
+            int Buyer=-1, GB=0, Pickup=0, PartsUSD=0;
+            bool Repeat=false, Affordable=false;
+            int Margin() const { return Pickup-PartsUSD; }
+        };
+        int Lead52(int Slot) const
+        {
+            if(!CanBeginNextOrder() || Slot<0 || Slot>1) return -1;
+            const int Last=JobIndex(), Buyer=BuildSpec().Buyer;
+            if(JulesHit47(Last)) return Slot ? 3 : 2;
+            if(RepeatBuyer(Last+1,Buyer)) return Slot ? ReferralFor(Last) : Buyer;
+            return Slot ? -1 : ReferralFor(Last);
+        }
+    private:
+        FBrief52 PrepareBrief52(int Buyer)
+        {
+            const int Job=JobIndex();
+            FBrief52 Result;
+            Result.Buyer=Buyer;
+            Result.Repeat=RepeatBuyer(Job+1,Buyer);
+            if(!BeginNextOrder(Revision()) || !Offer(Buyer,PriceLimit(Buyer),false,Revision())) return Result;
+            const auto Premium=[this](int Row){return SetOption(Row,2,Revision());};
+            switch(Buyer)
+            {
+                case 0: Result.Affordable=Premium(3); break; // Northline, cooler display
+                case 1: Result.Affordable=Premium(1); break; // Jae, faster core
+                case 2: Result.Affordable=JobBoard(JobIndex()).ChipsRequired()>6 || SetCapacity(true,Revision()); break;
+                case 3: Result.Affordable=Premium(5) && Premium(3); break; // Hana, efficient and quiet
+                case 4: Result.Affordable=Premium(0) && Premium(5); break; // Quinn, +40 MHz
+                case 5: Result.Affordable=true; break; // Dev needs the reference layout
+            }
+            if(Result.Affordable)
+            {
+                Result.GB=Capacity(JobIndex());
+                Result.Pickup=PriceFor(JobIndex());
+                Result.PartsUSD=PartsCost();
+            }
+            return Result;
+        }
+    public:
+        FBrief52 PreviewBrief52(int Slot) const
+        {
+            const int Buyer=Lead52(Slot);
+            if(Buyer<0) return {};
+            auto Preview=*this;
+            return Preview.PrepareBrief52(Buyer);
+        }
+        bool DraftBrief52(int Slot,unsigned Expected)
+        {
+            if(Expected!=Version) return false;
+            const int Buyer=Lead52(Slot);
+            if(Buyer<0) return false;
+            auto Next=*this;
+            if(!Next.PrepareBrief52(Buyer).Affordable) return false;
+            *this=Next;
+            return true;
+        }
         int QuoteLimit(int I,int Who) const
         {
             if(Who==FEdition::Jules47) return 0;

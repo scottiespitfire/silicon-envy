@@ -11,7 +11,7 @@ void AVectraLab::ResetLiving48()
 void AVectraLab::UpdateLiving48()
 {
     using namespace Vectra;
-    if(!Walker || bEntry36 || CompanyVisit || bSettings || bTitle || !Surface) return;
+    if(!Walker || bEntry36 || bSettings || bTitle || !Surface) return;
     const auto& Sim=Mode->Simulation;
     auto& L=Block48;
     const auto Time=WorldTime(Sim.ElapsedSeconds());
@@ -162,6 +162,11 @@ void AVectraLab::UpdateLiving48()
     }
     else if(Parcel && (!bCartonOpen || Now-L.PullAt>=.285) && !(Parcel->GetActorLocation()-Origin).Equals({-220.,-190.,16.2},.01))
         Parcel->SetActorLocation(Origin+FVector(-220.,-190.,16.2));
+    // The landing is physical on both machines. Each camera controls its
+    // own view of the door. Orders and dispatch remain host-authoritative.
+    // Solo outages and keepsake changes stay outside the visit.
+    L.Previous=Now; L.Init=true; L.Arrived=ParcelReady; L.LastGear=ArrivedEquipment; L.Collected=Paid;
+    if(CompanyVisit) return;
     const double Strike=Yard::StrikeAge(Time);
     const bool Outage=Strike>1.85 && Strike<6.15 && int(Now/57.)%4==1 && !bReducedMotion && !bAtGarage44;
     const bool Protected=(Living48.Style()&FLiving48::Battery)!=0;
@@ -180,7 +185,6 @@ void AVectraLab::UpdateLiving48()
     L.Brownout=Outage;
     Home.Power48(Outage && !Protected);
     if(L.WorkLight.IsValid() && L.WorkLight->GetVisibleFlag()!=(!Outage || Protected)) L.WorkLight->SetVisibility(!Outage || Protected);
-    L.Previous=Now; L.Init=true; L.Arrived=ParcelReady; L.LastGear=ArrivedEquipment; L.Collected=Paid;
 
     const int Job=Living48.Piece ? Living48.Piece-1 : 0;
     const int Stamp=Sim.ApprovedCount()*256+Sim.JobIndex()*4+int(Sim.Kit()==EKit::AtBench);

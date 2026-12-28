@@ -33,6 +33,11 @@ namespace Vectra
         FString Caller, Transcript, CallHint;
         int32 CallCount=0, CallNumber=0;
         bool Calls=false, OnCall=false, Incoming=false;
+        int32 Related54=0;
+        int32 JulesClip=0, JulesFrame=0, JulesPose=0, JulesAnswer=-1;
+        TSharedPtr<const TArray<int16>> Reply54;
+        bool JulesReduced=false;
+        FString JulesQuestions[2];
         FString Housing, Sky, Forecast, SelectedDate, News;
         FString LampOrder, Outbound;
         FString LedgerLine[PhoneLayout::VisibleEntries], LedgerDetail[PhoneLayout::VisibleEntries];
@@ -90,6 +95,20 @@ namespace Vectra
         int32 SelectedCall=0, CallPlaying=0, Incoming=0;
         unsigned HeardOffers=0;
         double CallStarted=0., CallLength=0.;
+        int32 JulesAnswer=-1, JulesPage=0;
+        FString JulesLine;
+        uint8 JulesTopic=0;
+        bool JulesRepeat=false;
+        double JulesOpened=0.;
+        void ResetJules()
+        {
+            JulesAnswer=-1;
+            JulesPage=0;
+            JulesLine.Reset();
+            JulesTopic=0;
+            JulesRepeat=false;
+            JulesOpened=0.;
+        }
 
         void Build(AActor* OwnerOffice, UStaticMesh* Cube, UStaticMesh* Cylinder, UMaterialInterface* Paint);
         void Update(UCameraComponent* Eyes, bool bOpen, double Now, float Delta, bool bReducedMotion, const FPhoneScreenState& State);

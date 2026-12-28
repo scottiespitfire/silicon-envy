@@ -110,7 +110,13 @@ if (bSettings)
             {TEXT("Environment"),TEXT("Wind, rain and room ambience"),TEXT("Wind through leaves"),
                 Vectra::AmbienceGain,Vectra::SetAmbienceGain},
             {TEXT("Interface"),TEXT("Menus, build rewards, messages and doorbell"),TEXT("Menu confirmation"),
-                Vectra::NoticeGain,Vectra::SetNoticeGain}
+                Vectra::NoticeGain,Vectra::SetNoticeGain},
+            {TEXT("Dialogue"),TEXT("Characters, calls and voice messages"),TEXT("Sam in the garage"),
+                Vectra::DialogueGain54,Vectra::SetDialogueGain54},
+            {TEXT("Machinery"),TEXT("Test rig, hot air and garage equipment"),TEXT("Fan bearing"),
+                Vectra::MachineGain54,Vectra::SetMachineGain54},
+            {TEXT("Entertainment"),TEXT("Television, radio and music"),TEXT("Local radio spot"),
+                Vectra::MediaGain54,Vectra::SetMediaGain54}
         };
         constexpr int32 ChannelCount=UE_ARRAY_COUNT(Channels);
         const bool MasterHot=Over(978,248,326,58);
@@ -128,13 +134,19 @@ if (bSettings)
 #if !UE_BUILD_SHIPPING
         if (bTestPointer) AudioHeld=bTestHeld;
 #endif
-        const auto Midline=[](int32 I){return 325.f+137.f*I;};
+        const auto Midline=[](int32 I){return 325.f+137.f*(I%3);};
         constexpr float RailStart=342.f,RailWidth=496.f;
         const int32 PriorChannel=AudioRow;
+        const bool Flip54=Over(980,541,320,70);
+        if((Click && Flip54) || Pressed(EKeys::PageDown) || Pressed(EKeys::PageUp))
+        {
+            AudioRow=(AudioRow+3)%ChannelCount;
+            StopAudioPreview();
+        }
         if (Click)
         {
             AudioDrag=INDEX_NONE;
-            for (int32 I=0;I<ChannelCount;++I)
+            for (int32 I=AudioRow/3*3;I<ChannelCount && I/3==AudioRow/3;++I)
             {
                 const float Y=Midline(I);
                 if (Over(259,Y-86,662,117)) AudioRow=I;
@@ -178,7 +190,7 @@ if (bSettings)
             SavePreferences();
         }
 
-        for (int32 I=0;I<ChannelCount;++I)
+        for (int32 I=AudioRow/3*3;I<ChannelCount && I/3==AudioRow/3;++I)
         {
             const float Y=Midline(I);
             const auto& Bus=Channels[I];
@@ -231,7 +243,8 @@ if (bSettings)
             if (PreviewRunning()) StopAudioPreview();
             else if (AudioRow==0) Vectra::PlayStep(GetWorld(),Vectra::EFooting::Wood,false,0);
             else if (AudioRow==1) AudioPreview=Vectra::PlayLeafWind(GetWorld(),1.f);
-            else Vectra::PlayStudioCue(GetWorld(),true);
+            else if(AudioRow==2) Vectra::PlayStudioCue(GetWorld(),true);
+            else AudioPreview=Vectra::Cast54::SampleBus(GetWorld(),AudioRow,Channel.Read(GetWorld()));
         }
         Round(980,439,320,54,6,PreviewHot ? Lit : Raised);
         const TCHAR* Action=Audible ? (PreviewRunning() ? TEXT("Stop sample") : TEXT("Play sample")) :
@@ -240,16 +253,10 @@ if (bSettings)
         ShellUI.Type(Action,994,466,19,Audible ? StudioWhite : StudioMuted,600,0,Audible ? 203 : 290);
         if (Audible) Keycap(1212,452,75,TEXT("Space"),PreviewHot);
         ShellUI.Rect(980,521,320,1,StudioRule);
-        const bool MusicHot=Over(980,541,320,70);
-        if (MusicHot) Round(980,541,320,70,6,Raised);
-        ShellUI.Type(TEXT("Music and radio"),990,561,20,StudioWhite,600);
-        ShellUI.Body(TEXT("Open Preferences"),990,589,19,StudioMuted);
-        Keycap(1252,562,34,TEXT("P"),MusicHot);
-        if (Click && MusicHot)
-        {
-            StopAudioPreview();
-            bSettingsAudio=false;
-        }
+        Round(980,541,320,70,6,Flip54 ? Lit : Raised);
+        ShellUI.Type(AudioRow<3 ? TEXT("Voices, machines and media") : TEXT("Effects, room and interface"),
+            991,562,20,StudioWhite,600,0,290);
+        ShellUI.Body(AudioRow<3 ? TEXT("Next levels    1 / 2    >") : TEXT("<    Previous levels    2 / 2"),991,590,18,StudioLime);
         ShellUI.Body(TEXT("Up / Down selects a level. Left / Right adjusts by 5%. Shift for 1%. Home / End for 0 / 100%."),
                      273,658,18,StudioMuted,0,1040);
         const bool ToneHot46=Over(262,708,380,58);

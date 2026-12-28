@@ -7,13 +7,16 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
+class UAudioComponent;
 class UCameraComponent;
 class UMaterialInterface;
 class UStaticMesh;
+class UWorld;
 
 namespace Vectra
 {
     enum class EDispatch;
+    struct FContactAudio;
 
     // Office-local anchors remain valid when the card or parcel leaves the desk.
     struct FShippingProps
@@ -23,6 +26,9 @@ namespace Vectra
         TWeakObjectPtr<AActor> Printer;
         TWeakObjectPtr<AActor> Label;
         TWeakObjectPtr<AActor> Parcel;
+        // Transient animation only. The simulation owns the paid and packed state.
+        double TransferAt=-1.;
+        FTransform TransferFrom=FTransform::Identity;
     };
 
     void MatchOpenMailer(const FShippingProps& Props,const FString& Maker,const FString& Model,int32 MemoryGB);
@@ -58,7 +64,10 @@ namespace Vectra
     // Normalized elapsed time. A restored print or Reduced Motion uses 1.
     // The pose is relative to the printer, including its output slot angle.
     inline constexpr float LabelFeedSeconds=1.3f;
+    inline constexpr double LabelTransferSeconds=.23;
     FTransform PrintedLabelPose(float PrintProgress);
+    // Trigger at paper contact on the carton, including a reduced-motion placement.
+    UAudioComponent* PlayLabelPress(UWorld* World,const FVector& WorldPoint,FContactAudio* Contacts=nullptr);
 
     // World pose for a carried equipment carton. The stack by the door
     // stays under delivery control and never follows a desk preview.

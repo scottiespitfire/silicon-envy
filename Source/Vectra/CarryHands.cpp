@@ -160,7 +160,7 @@ namespace Vectra::CarryHandsDetail
 
         // Local space (Right hand): palm faces inward (-Y), fingers extend toward +X,
         // wrist & woven sleeve exit backward toward -X / +Y / -Z.
-        KitchenGeometry::FShape PalmSkin, Cuff, Sleeve, ThumbSkin, ThumbNail, FingerSkin, FingerNail, Creases;
+        KitchenGeometry::FShape PalmSkin, Cuff, Sleeve, ThumbSkin, ThumbNail, FingerSkin[2], FingerNail[2], Creases[2];
         const bool M = bLeft;
 
         // Sculpted anatomical palm & tapered forearm wrist.
@@ -249,6 +249,12 @@ namespace Vectra::CarryHandsDetail
         FingersPivot->SetRelativeLocation(FVector(1.5, M ? -0.10 : 0.10, 0.0));
         FingersPivot->RegisterComponent();
 
+        // Ring and little fingers share a second knuckle arc. They settle
+        // before the index and middle fingers and can support a pinch.
+        auto* SupportPivot=NewObject<USceneComponent>(Hand);
+        SupportPivot->SetupAttachment(FingersPivot);
+        SupportPivot->SetMobility(EComponentMobility::Movable);
+        SupportPivot->RegisterComponent();
         // Four tapered anatomical fingers embedded smoothly into the palm knuckle ridge.
         const double FingerLen[4] = {6.6, 7.3, 6.8, 5.5};
         for (int32 F = 0; F < 4; ++F)
@@ -257,7 +263,7 @@ namespace Vectra::CarryHandsDetail
             const double R = 0.86 - F * 0.05;
             const double L = FingerLen[F];
             const double Bend = 1.34 + .25 * F;
-            Sweep(FingerSkin, {
+            Sweep(FingerSkin[F/2], {
                 {{-1.1, 0.05, Z}, R * 1.18, R * 1.08},
                 {{0.2, 0.00, Z}, R * 1.10, R * 1.00},
                 {{L * .30, -0.24, Z}, R * 0.98, R * 0.90},
@@ -272,12 +278,12 @@ namespace Vectra::CarryHandsDetail
             }, M);
             // Low relief at the knuckle, built once in finger space. The
             // crease uses the founder's complexion, including after a change.
-            Sweep(Creases,{
+            Sweep(Creases[F/2],{
                 {{L*.523,-.51+R*.91,Z},.022,R*.15},
                 {{L*.541,-.52+R*.94,Z},.043,R*.26},
                 {{L*.552,-.54+R*.9,Z},.026,R*.16},
             },M);
-            Sweep(FingerNail, {
+            Sweep(FingerNail[F/2], {
                 {{L * .79, -Bend*.75+R*.78, Z}, .07, R*.22},
                 {{L * .84, -Bend*.81+R*.77, Z}, .11, R*.44},
                 {{L * .92, -Bend*.90+R*.71, Z}, .12, R*.44},
@@ -323,9 +329,13 @@ namespace Vectra::CarryHandsDetail
         SleevePivot->GetChildComponent(1)->SetVisibility(false);
         Mount(ThumbPivot, SkinMat, ThumbSkin);
         Mount(ThumbPivot, NailMat, ThumbNail);
-        Mount(FingersPivot, SkinMat, FingerSkin);
-        Mount(FingersPivot, CreaseMat, Creases);
-        Mount(FingersPivot, NailMat, FingerNail);
+        for(int32 Pair=0;Pair<2;++Pair)
+        {
+            auto* Joint=Pair ? SupportPivot : FingersPivot;
+            Mount(Joint,SkinMat,FingerSkin[Pair]);
+            Mount(Joint,CreaseMat,Creases[Pair]);
+            Mount(Joint,NailMat,FingerNail[Pair]);
+        }
         for(int32 I=1;I<int32(EKitchenHold::Count);++I)
         {
             const auto Pose=EKitchenHold(I);
@@ -347,6 +357,7 @@ namespace Vectra::CarryHandsDetail
         Out.Root = Root;
         Out.ThumbPivot = ThumbPivot;
         Out.FingersPivot = FingersPivot;
+        Out.SupportPivot = SupportPivot;
         Out.SleevePivot = SleevePivot;
     }
 
@@ -362,13 +373,14 @@ namespace Vectra::CarryHandsDetail
     }
 
     static void Articulate(FCarryHandsRig::FSide& Side, bool bLeft, float Openness, bool bOrganizer,
-                           float Pinch=0.f)
+                           float Pinch=0.f,float Support=0.f)
     {
         const float Sign = bLeft ? -1.f : 1.f;
         const float Open = FMath::Clamp(Openness, 0.f, 1.f);
         const float Curl = FMath::Lerp(-52.f, 6.f, Open) * Sign;
         const float Thumb = FMath::Lerp(bOrganizer ? -28.f : FMath::Lerp(-32.f, 14.f, Open),-63.f,Pinch) * Sign;
         Side.FingersPivot->SetRelativeRotation(FRotator(0., Curl, 0.));
+        Side.SupportPivot->SetRelativeRotation(FRotator(0.,-Sign*Support,0.));
         Side.ThumbPivot->SetRelativeRotation(FRotator(-8.*Pinch, Thumb, (-10.f-18.f*Pinch) * Sign));
     }
 
@@ -388,8 +400,9 @@ namespace Vectra::CarryHandsDetail
         // Keep the finger pad locked in world space, including during a pour.
         if (Side.Root->GetAttachParent())
             Side.Root->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+        if(!Side.Root->GetComponentScale().Equals(FVector::OneVector)) Side.Root->SetWorldScale3D(FVector::OneVector);
         SelectGrip(Side,Contact.Pose);
-        if(Contact.Pose==EKitchenHold::Free) Articulate(Side,bLeft,Contact.Openness,false,Contact.Pinch);
+        if(Contact.Pose==EKitchenHold::Free) Articulate(Side,bLeft,Contact.Openness,false,Contact.Pinch,6.f*Contact.Pinch);
         const double Sign = bLeft ? -1. : 1.;
         const FVector Local = View.InverseTransformPosition(Contact.Point);
         // Reach forward from the shoulder at a distant work surface. Keep
@@ -466,7 +479,8 @@ namespace Vectra::CarryHandsDetail
 
     static void UpdateSide(FCarryHandsRig::FSide& Side, UCameraComponent* Eyes, bool bShow,
                            const FVector& TargetPos, const FRotator& TargetRot, float TargetOpen,
-                           double Lens, bool bLeft, float Delta, bool bReducedMotion, bool bOrganizer)
+                           double Lens, bool bLeft, float Delta, bool bReducedMotion, bool bOrganizer,
+                           EHandGrip Grip, bool Anchored, double Projection)
     {
         if (!Side.Actor || !Eyes) return;
         const float WantRaise = bShow ? 1.f : 0.f;
@@ -480,33 +494,80 @@ namespace Vectra::CarryHandsDetail
         if (Side.Root->GetAttachParent() != Eyes)
             Side.Root->AttachToComponent(Eyes, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 
-        const FVector SafeTarget(FMath::Max(14.5, TargetPos.X), TargetPos.Y, TargetPos.Z);
-        if (!Side.bInit || bReducedMotion)
+        // Use the same near-wall projection as the parcel, including the
+        // wrist and sleeve. Otherwise the tips drift through a tucked card.
+        if(bShow && !Side.Root->GetRelativeScale3D().Equals(FVector(Projection)))
+            Side.Root->SetRelativeScale3D(FVector(Projection));
+        const FVector SafeTarget(FMath::Max(14.5*Projection, TargetPos.X), TargetPos.Y, TargetPos.Z);
+        if (!Side.bInit || bReducedMotion || (bShow && Anchored))
         {
             Side.Pos = SafeTarget;
             Side.Rot = TargetRot;
             Side.Openness = TargetOpen;
             Side.bInit = true;
         }
-        else
+        else if (bShow)
         {
             Side.Pos = FMath::VInterpTo(Side.Pos, SafeTarget, Delta, 14.f);
             Side.Rot = FMath::RInterpTo(Side.Rot, TargetRot, Delta, 14.f);
             Side.Openness = FMath::FInterpTo(Side.Openness, TargetOpen, Delta, 12.f);
         }
 
-        const float S = bReducedMotion ? Side.Raise : Side.Raise * Side.Raise * (3.f - 2.f * Side.Raise);
-        // The wide parts carrier is already at eye height during pickup.
-        // Approach the lip from outside instead of passing up through it.
-        const FVector Lowered(24.0, (bLeft ? -16.5 : 16.5) * Lens, -27.5 * Lens);
+        const float S=FMath::SmoothStep(0.f,1.f,Side.Raise);
+        const double Sign=bLeft ? -1. : 1.;
         const double Away=1.-S;
-        Side.Actor->SetActorRelativeLocation(bOrganizer ?
-            Side.Pos+FVector(-9.*Away,(bLeft ? -6. : 6.)*Away,-9.*FMath::Square(FMath::Square(Away))) :
-            FMath::Lerp(Lowered, Side.Pos, S));
-        Side.Actor->SetActorRelativeRotation(bOrganizer ? Side.Rot :
-            FMath::Lerp(FRotator(-22.f, bLeft ? 18.f : -18.f, 0.f), Side.Rot, S));
-
-        Articulate(Side,bLeft,Side.Openness,bOrganizer);
+        const bool Cradle=bOrganizer || Grip==EHandGrip::BoxCradle || Grip==EHandGrip::FlatTray;
+        // Arc around the outside of the carton. A hand that is being
+        // lowered releases in place before withdrawing, never through it.
+        const FVector Lowered(24.,Sign*16.5*Lens,-27.5*Lens);
+        const auto At=Cradle ? Side.Pos+FVector(-9.*Away,Sign*6.*Away,-12.*Away*Away) :
+            FMath::Lerp(Lowered,Side.Pos,S)+FVector(0.,Sign*2.8,-1.6)*(4.*S*Away);
+        const auto Turn=FRotator(-14.*Away,Sign*6.*Away,Sign*10.*Away).Quaternion();
+        Side.Root->SetRelativeLocationAndRotation(At,Side.Rot.Quaternion()*Turn);
+        // The support hand takes the load first. Fingers yield sooner
+        // on release so the parcel clears the knuckles as it leaves.
+        // Both fully seated poses remain exactly on their item sockets.
+        const float Anticipate=Cradle && !bReducedMotion ? (bLeft ? -.08f : .04f) : 0.f;
+        const float Settle=FMath::SmoothStep((Cradle && !bShow ? .63f : .45f)+Anticipate,1.f,Side.Raise);
+        const float LowerCurl=FMath::SmoothStep(.21f+Anticipate,.84f+Anticipate,Side.Raise);
+        const float Open=FMath::Lerp(.93f,Side.Openness,Settle);
+        const float Support=Grip==EHandGrip::KeyRing || Grip==EHandGrip::PinchRight ? 19.f :
+            Cradle ? (bOrganizer ? 0.f : 4.f) : Grip==EHandGrip::BallRight ? 6.f : 3.f;
+        Articulate(Side,bLeft,Open,bOrganizer,Grip==EHandGrip::PinchRight ? .167f : 0.f,
+            Support*LowerCurl+17.f*(LowerCurl-Settle));
+        // Keep the cuff inside the rolled seam as the palm rotates down.
+        const double Brace=Cradle ? 4.*Settle*(1.-Settle) : 0.;
+        const FRotator Sleeve(11.4+11.*Away+3.7*Brace,-Sign*(9.9+8.*Away),-Sign*(5.*Away+4.6*Brace));
+        // On a deep reach the short wrist mesh can end in midair. Bend at the
+        // cuff and elbow, with the shoulder behind the camera's near plane.
+        auto* Cloth=Side.SleevePivot->GetChildComponent(0);
+        auto* UpperCloth=Side.SleevePivot->GetChildComponent(1);
+        // Keep the arm connected until the last visible frame of the label release.
+        if(!bLeft && Grip==EHandGrip::PinchRight && (Anchored || !bShow))
+        {
+            const FTransform WristPose=Side.Root->GetRelativeTransform();
+            const FVector Joint=Side.SleevePivot->GetRelativeLocation();
+            const FVector Target=WristPose.InverseTransformPosition({-5.,Sign*29.,-36.})-Joint;
+            const double Reach=FMath::Max(1.,Target.Size());
+            const FVector Axis=Target/Reach;
+            const FVector PivotOffset=WristPose.GetRotation().UnrotateVector(FVector(0.,Sign*7.,-2.));
+            const FVector Elbow=Target*.48+PivotOffset-Axis*FVector::DotProduct(Axis,PivotOffset);
+            const auto SleeveBend=FQuat::FindBetweenNormals(-FVector::ForwardVector,Elbow.GetSafeNormal());
+            const FVector Back=SleeveBend.UnrotateVector(Target-Elbow);
+            Side.SleevePivot->SetRelativeRotation(SleeveBend);
+            Cloth->SetRelativeScale3D({Elbow.Size()/14.3,1.,1.});
+            UpperCloth->SetRelativeTransform(FTransform(
+                FQuat::FindBetweenNormals(-FVector::ForwardVector,Back.GetSafeNormal()),
+                FVector(-Elbow.Size(),0.,0.),FVector(Back.Size()/16.,1.,1.)));
+            if(!UpperCloth->IsVisible()) UpperCloth->SetVisibility(true);
+        }
+        else
+        {
+            if(UpperCloth->IsVisible()) UpperCloth->SetVisibility(false);
+            if(!Cloth->GetRelativeScale3D().Equals(FVector::OneVector)) Cloth->SetRelativeScale3D(FVector::OneVector);
+            if(!Side.SleevePivot->GetRelativeRotation().Equals(Sleeve,.001))
+                Side.SleevePivot->SetRelativeRotation(Sleeve);
+        }
 
         if (Side.Actor->IsHidden()) Side.Actor->SetActorHiddenInGame(false);
     }
@@ -554,8 +615,8 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     if (Grip != EHandGrip::None && Grip != EHandGrip::PlaceGesture) LastGrip = Grip;
 
     const double Lens = FMath::Tan(FMath::DegreesToRadians(double(Eyes->FieldOfView) * .5)) / .94896;
-    const double Sway = Input.bReducedMotion ? 0. : FMath::Sin(Now * 1.45) * .16;
-    const double Bob = Input.bReducedMotion ? 0. : FMath::Cos(Now * .95) * .12;
+    const double Sway = Input.bReducedMotion || Input.bUseItemAnchor ? 0. : FMath::Sin(Now * 1.45) * .16;
+    const double Bob = Input.bReducedMotion || Input.bUseItemAnchor ? 0. : FMath::Cos(Now * .95) * .12;
 
     bool ShowL = false, ShowR = false;
     FVector PosL(28., -13., -12.), PosR(28., 13., -12.);
@@ -585,20 +646,20 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
             OpenL=OpenR=.82f;
             break;
         }
-        const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 2.4 : 17.5, 13.0, 24.0);
-        const double HZ = FMath::Clamp(Half.Z > 0.5 ? Half.Z * 0.58 + 0.6 : 3.8, 2.0, 8.2);
-        PosL = FVector(FMath::Max(24., Anchor.X - 3.6), Anchor.Y - HY + Sway, Anchor.Z - HZ + Bob);
-        PosR = FVector(FMath::Max(24., Anchor.X - 3.6), Anchor.Y + HY + Sway, Anchor.Z - HZ + Bob);
-        RotL = FRotator(14.f, 18.f, -26.f);
-        RotR = FRotator(14.f, -18.f, 26.f);
-        OpenL = OpenR = 0.42f;
+        const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 3.15 : 17.5, 13.0, 24.0);
+        const double HZ = FMath::Clamp(Half.Z > 0.5 ? Half.Z - 1.3 : 3.8, 2.0, 10.5);
+        PosL = FVector(Anchor.X - 3.6, Anchor.Y - HY + Sway, Anchor.Z - HZ + Bob);
+        PosR = FVector(Anchor.X - 3.6, Anchor.Y + HY + Sway, Anchor.Z - HZ + Bob);
+        RotL = FRotator(-12.f, 3.f, -4.f);
+        RotR = FRotator(-12.f, -3.f, 4.f);
+        OpenL = OpenR = 0.84f;
         break;
     }
     case EHandGrip::FlatTray:
     {
         ShowL = ShowR = true;
         const double HY = FMath::Clamp(Half.Y > 1. ? Half.Y + 2.2 : 17.2, 12.8, 22.0);
-        const double HX = FMath::Clamp(Anchor.X - Half.X * 0.22, 22.0, 42.0);
+        const double HX = Anchor.X - Half.X * 0.22;
         PosL = FVector(HX, Anchor.Y - HY + Sway, Anchor.Z - 2.2 + Bob);
         PosR = FVector(HX, Anchor.Y + HY + Sway, Anchor.Z - 2.2 + Bob);
         RotL = FRotator(4.f, 10.f, -12.f);
@@ -618,9 +679,11 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
     case EHandGrip::PinchRight:
     {
         ShowR = true;
-        PosR = FVector(FMath::Max(19., Anchor.X - 1.6), Anchor.Y + FMath::Max(3.0, Half.Y * 0.72 + 1.1) + Sway, Anchor.Z - 0.8 + Bob);
-        RotR = FRotator(10.f, -26.f, 16.f);
-        OpenR = 0.22f;
+        // Grip the right edge in waybill space. The thumb rests on the
+        // printed face and the four fingers curl behind the 0.082 cm stock.
+        PosR = Anchor + FVector(-3.3, Half.Y + 3.6, .53);
+        RotR = FRotator(-35., -55., 60.);
+        OpenR = .80f;
         break;
     }
     case EHandGrip::KeyRing:
@@ -668,6 +731,23 @@ void Vectra::FCarryHandsRig::Update(UCameraComponent* Eyes, double Now, float De
         break;
     }
 
-    CarryHandsDetail::UpdateSide(Left, Eyes, ShowL, PosL, RotL, OpenL, Lens, true, Delta, Input.bReducedMotion,bOrganizer);
-    CarryHandsDetail::UpdateSide(Right, Eyes, ShowR, PosR, RotR, OpenR, Lens, false, Delta, Input.bReducedMotion || Grip==EHandGrip::KeyRing,bOrganizer);
+    const bool Anchored=Input.bUseItemAnchor && Grip!=EHandGrip::KeyRing;
+    const double Projection=Anchored ? FMath::Clamp(Input.ItemLocalToEyes.GetScale3D().X,.41,1.) : 1.;
+    if(Anchored)
+    {
+        // Contact sockets above are in item space. Align both hands with
+        // the actual item after its rotation, collision tuck and FOV fit.
+        const auto Align=[&](FVector& Pos,FRotator& Rot){
+            Pos=Input.ItemLocalToEyes.TransformPosition(Pos-Anchor);
+            Rot=(Input.ItemLocalToEyes.GetRotation()*Rot.Quaternion()).Rotator();
+        };
+        if(ShowL) Align(PosL,RotL);
+        if(ShowR) Align(PosR,RotR);
+    }
+    const auto MotionGrip=Grip==EHandGrip::None ? LastGrip : Grip;
+    CarryHandsDetail::UpdateSide(Left,Eyes,ShowL,PosL,RotL,OpenL,Lens,true,Delta,
+        Input.bReducedMotion,bOrganizer,MotionGrip,Anchored,Projection);
+    CarryHandsDetail::UpdateSide(Right,Eyes,ShowR,PosR,RotR,OpenR,Lens,false,Delta,
+        Input.bReducedMotion || Grip==EHandGrip::KeyRing || Grip==EHandGrip::PinchRight,
+        bOrganizer,MotionGrip,Anchored,Projection);
 }

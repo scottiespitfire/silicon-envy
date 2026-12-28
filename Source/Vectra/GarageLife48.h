@@ -19,6 +19,8 @@ namespace Vectra
         double Stride=0., Lift=0., Reach=0.;
         double AlongX=0., AlongY=0., Glance=0.;
         bool Yielding=false;
+        // Transient conversation weight, independent of the saved line clock.
+        double Attention=0.,Mouth=0.,Talking=0.;
     };
 
     struct FGarageLife48

@@ -28,6 +28,8 @@ void AVectraLab::OpenTitle()
     CarryHands.Hide();
     bEntry36=false;
     EliReply36=0;
+    JulesTopics=0;
+    JulesBehavior.Reset();
     bGuided36=true;
     Ledger36={};
     SettingsStart=-1.;
@@ -71,6 +73,7 @@ void AVectraLab::OpenTitle()
     WaitingEquipment={}; ArrivedEquipment=0;
     FMemory::Memzero(PendingModel); PendingFinish=0;
     for(auto& Order:ScrewOrder) Order=0xe4;
+    Shipping.TransferAt=-1.;
     PreviousDispatch=EDispatch::Bench;
     ReflowDesign=INDEX_NONE;
     ConnectAt=ReflowUntil=PrintAt=-10.;
@@ -136,6 +139,8 @@ void AVectraLab::OpenTitle()
     Phone3D.Calls=Phone3D.InboxReady=false;
     Phone3D.SelectedCall=Phone3D.CallPlaying=Phone3D.Incoming=0;
     Phone3D.HeardOffers=0;
+    Hush54();
+    Phone3D.ResetJules();
     if (PizzaBox.Actor) PizzaBox.Actor->SetActorHiddenInGame(true);
     SlidingRail=0;
     bRailUndo=bInspectWeather=false;
@@ -292,6 +297,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     bEntry36=!Visiting && Record.Work.Landing!=0;
     bGuided36=Record.Work.Guided!=0;
     EliReply36=Record.Work.Reply;
+    JulesTopics=Record.Work.JulesTopics;
     Ledger36=Record.Work.Account;
     if(!Ledger36.Count) Ledger36.Push(0,0,Record.State.Cash,WorldTime(Record.State.History.Elapsed).Day);
     CarryHands.Left.Look.Apply(FounderProfile);
@@ -439,6 +445,7 @@ void AVectraLab::EnterCompany(const Vectra::FCompanySave& Record,bool bNew,bool 
     bGroceryPending=Mode->Simulation.GroceriesOrdered() && !Mode->Simulation.GroceriesAtDoor();
     Confirm44=INDEX_NONE; Note44.Reset(); CompanyPage42=INDEX_NONE; bServiceDesk41=false; bWorkshopApp=false;
     DisplayedEquipment=-2;
+    Shipping.TransferAt=-1.;
     PreviousDispatch=Record.State.Dispatch;
     Turn=Tilt=Gap=0.f;
     ArrivedAt=GetWorld()->GetTimeSeconds();
@@ -552,6 +559,7 @@ Vectra::FCompanySave AVectraLab::CaptureCompany()
     Save.Work.Guided=bGuided36;
     Save.Work.Landing=bEntry36;
     Save.Work.Reply=EliReply36;
+    Save.Work.JulesTopics=JulesTopics;
     Save.Work.Account=Ledger36;
     if(ActiveSlot>=0) Save.Work.Account.Capture(Slots[ActiveSlot].State,Save.State,WorldTime(Sim.ElapsedSeconds()).Day);
     Save.Work.PizzaState=PizzaState;

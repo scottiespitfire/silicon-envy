@@ -75,7 +75,7 @@ void AVectraLab::TestWalk()
     }
     auto Shot = [&At,bProfile](float Time, FString Name)
     {
-        if (bProfile) return;
+        if (bProfile || FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51"))) return;
         At(Time, [Name](){ FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / Name, false, false); });
     };
     const auto Passed = MakeShared<bool>(true);

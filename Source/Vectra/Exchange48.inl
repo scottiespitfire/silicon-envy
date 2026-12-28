@@ -3,6 +3,7 @@
 // leave at any point in a diagnostic without losing a purchased card.
 void AVectraLab::CloseBoard48()
 {
+    if(!bJobMessage54) Hush54();
     auto& L=Block48;
     if(L.Peek)
     {
@@ -99,6 +100,7 @@ bool AVectraLab::LocalBoard48()
     }
     if(NextPage!=L.Page)
     {
+        if(!bJobMessage54) Hush54();
         L.Page=NextPage; L.Focus=0; L.Notice.Reset(); L.ReviewAt=-1.; L.DragPart50=-1;
     }
     UI48.Type(TEXT("LOCAL HISTORY"),220,607,16,StudioMuted,600);
@@ -143,13 +145,16 @@ bool AVectraLab::LocalBoard48()
         TEXT("The studio has 600 wedding photos to export. Can you speed up the queue?")};
     const TCHAR* Repeat[]={TEXT("The podcast sounds much cleaner. Could you tune my second rig?"),
         TEXT("We made the finals on your last fix. My teammate needs a hand."),
-        TEXT("Those prints shipped on time. Can you look at my editing station?")};
+        TEXT("Those prints shipped on time. Can you fit me in again?")};
     const TCHAR* Profiles[]={TEXT("Stock settings"),TEXT("Quiet fan curve"),TEXT("Sustained load"),TEXT("Batch throughput")};
     const TCHAR* Parts[]={TEXT("Cooler and fan"),TEXT("Memory bank B"),TEXT("Power stage")};
     const int Wanted50=FSide::Shortage(Time.Day);
     const TCHAR* Rivals[]={TEXT("Northline Systems"),TEXT("Alder Thermal"),TEXT("Portico Compute"),TEXT("Lantern Micro")};
     const int Person=W.Client();
     const auto Client=Clients[Person];
+    const TCHAR* First54[]={TEXT("JuneAsk"),TEXT("DrewAsk"),TEXT("LuisAsk")};
+    const TCHAR* Repeat54[]={TEXT("JuneBack"),TEXT("DrewBack"),TEXT("LuisBack")};
+    const TCHAR* Paid54[]={TEXT("JunePaid"),TEXT("DrewPaid"),TEXT("LuisPaid")};
     const auto Request=W.Visits(Person) ? Repeat[Person] : Requests[Person];
     const bool Installed49=Walker->bHasBench && !WaitingEquipment.Has(Vectra::EquipBench);
     if(L.Page==0)
@@ -174,8 +179,11 @@ bool AVectraLab::LocalBoard48()
         if(Choice>=0 && W.Start(Choice==3 ? 4 : 1+(Choice+Offset)%3,Time.Day,Installed49))
         {
             L.Page=1;
-            if(Saved(TEXT("Your teal sleeve is on the mat. Walk to 3B and open the door to collect it.")) && !bMuted)
-                Vectra::PlayDelivery(GetWorld(),Office.Get());
+            if(Saved(TEXT("Your teal sleeve is on the mat. Walk to 3B and open the door to collect it.")))
+            {
+                if(!bMuted) Vectra::PlayDelivery(GetWorld(),Office.Get());
+                if(Choice==3) JobMessage54(W.Visits(Person) ? Repeat54[Person] : First54[Person],.78f);
+            }
         }
     }
     else if(L.Page==1)
@@ -293,7 +301,10 @@ bool AVectraLab::LocalBoard48()
                     else Result48=W.Stage==FSide::Intake ? TEXT("Card received. Head to the bench.") : TEXT("Progress saved.");
 
                     // One gesture per change. Previewing or backing out of salvage never touches the card.
-                    if(Saved(Result48) && !bMuted)
+                    const bool Committed54=Saved(Result48);
+                    if(Committed54 && Cancel && bJobMessage54) Hush54();
+                    if(Committed54 && Customer && !Cancel && W.Stage==FSide::Free) JobMessage54(Paid54[Person],.47f);
+                    if(Committed54 && !bMuted)
                     {
                         if(Cancel) Cue(Vectra::UiBack);
                         else if(StorePart) Vectra::PlayUnpack(GetWorld(),Recovered==0 ? 4 : Recovered==1 ? 2 : 1,true);
@@ -419,7 +430,7 @@ bool AVectraLab::LocalBoard48()
     {
         const int Contact=L.Focus%3;
         const TCHAR* Trade[]={TEXT("Podcast producer   /   Quiet fan curve"),TEXT("League captain   /   Sustained load"),TEXT("Photographer   /   Batch throughput")};
-        Header(Clients[Contact],W.Visits(Contact) ? Repeat[Contact] : Requests[Contact],Trade[Contact]);
+        Header(Clients[Contact],W.Visits(Contact) ? Repeat[Contact] : Requests[Contact],FString(Trade[Contact])+TEXT("    /    Select a name to listen"));
         for(int I=0;I<3;++I)
         {
             const TCHAR* Bond=W.Trust[I]>=4 ? TEXT("Friend") : W.Trust[I]>=2 ? TEXT("Regular") : W.Trust[I] ? TEXT("Returning") : TEXT("New");
@@ -430,6 +441,7 @@ bool AVectraLab::LocalBoard48()
         else if(Choice>=0)
         {
             L.Focus=Choice;
+            Speak54(W.Visits(Choice) ? Repeat54[Choice] : First54[Choice]);
             L.Notice=TEXT("A completed repair builds trust. A matching profile earns extra trust and raises future fees.");
         }
     }

@@ -6,6 +6,8 @@ if(!PlayerOwner || !Walker || !Office || ActiveSlot!=INDEX_NONE) { FPlatformMisc
 SetFxGain(GetWorld(),.5f);
 SetAmbienceGain(GetWorld(),.5f);
 SetNoticeGain(GetWorld(),.5f);
+SetMachineGain54(GetWorld(),.5f);
+SetDialogueGain54(GetWorld(),.5f);
 MusicLevel=5;
 RadioStation=0;
 auto Capture=[this,&At](float Duration){
@@ -30,6 +32,75 @@ auto Finish=[&At](float Duration){
         FPlatformMisc::RequestExit(false);
     });
 };
+if(FParse::Param(Args49,TEXT("ListenAir54")))
+{
+    Capture(34.f);
+    At(.39f,[this](){
+        RadioChannel=StartRadio(GetWorld(),0);
+        for(const TCHAR* Program:{TEXT("Song1P03"),TEXT("Song2P03"),TEXT("Song3P03")})
+            if(StudioProgram(Program).IsEmpty()) UE_LOG(LogTemp,Error,TEXT("CAST54 missing %s"),Program);
+    });
+    for(int Frame=0;Frame<1005;++Frame)
+        At(.5f+Frame/30.f,[this,Frame](){
+            const double T=Frame/30.;
+            const FVector Seat(-365.,110.,112.);
+            const bool News=T<11.;
+            const int Station=News ? 4 : T<18.5 ? 1 : T<26. ? 2 : 3;
+            UpdateRoomRadio(RadioChannel,Station,.66f,Seat,FRotator(0.,-90.,0.),0.f,
+                4320.+T,FTransform::Identity,News ? 112 : 0,News ? 1 : 0,Seat+FVector(0.,-360.,0.),News ? .72f : 0.f);
+        });
+    At(34.04f,[this](){StopRadio(RadioChannel);RadioChannel=nullptr;});
+    Finish(34.f);return;
+}
+if(FParse::Param(Args49,TEXT("ListenHouse54")))
+{
+    // Advance the actual clock and room mixer through quiet gaps in a new
+    // company's day. No player saves, actor teleport or external audio.
+    Capture(39.f);
+    constexpr double Scenes54[]={8.,102.,288.,1803.,1884.,2079.};
+    for(int I=0;I<6;++I)
+    {
+        const double Begin=Scenes54[I];
+        const float Start=.35f+6.4f*I;
+        At(Start,[this](){Environment.Stop();});
+        for(int N=0;N<185;++N)
+            At(Start+.06f+N/30.f,[this,I,N,Begin](){
+                FVector Camera; FRotator View54;
+                PlayerOwner->GetPlayerViewPoint(Camera,View54);
+                const FVector Ear=I==0 ? FVector(322.,278.,150.) : I==5 ? FVector(-219.,-150.,150.) : FVector(-334.,110.,150.);
+                Environment.Landing54(I==5 ? .9f : 0.f,-20.);
+                Environment.Update(GetWorld(),Camera-Ear,Ear,{-100.,25.,85.},WorldTime(Begin+N/30.),
+                                   I==0 ? 1.f : 0.f,0.f,0.f,false,false,false,true);
+            });
+    }
+    Finish(39.f); return;
+}
+if(FParse::Param(Args49,TEXT("ListenCast54")))
+{
+    Capture(25.f);
+    const TCHAR* Lines54[]={TEXT("SamHire"),TEXT("JMic"),TEXT("DrewAsk"),TEXT("LuisPaid"),TEXT("JuneBack")};
+    for(int I=0;I<5;++I)
+    {
+        const float Starts[]={.6f,5.f,11.6f,16.5f,19.8f};
+        const TCHAR* Name=Lines54[I];
+        At(Starts[I],[this,Name](){
+            if(!Cast54::Play(GetWorld(),Name,.21f*DialogueGain54(GetWorld())))
+                UE_LOG(LogTemp,Error,TEXT("CAST54 missing %s"),Name);
+        });
+    }
+    At(4.72f,[this](){
+        SetMachineGain54(GetWorld(),.23f);
+        SetMediaGain54(GetWorld(),.71f);
+        SetDialogueGain54(GetWorld(),0.f);
+        ReadStudioMix(GetWorld());
+        if(Cast54::Play(GetWorld(),TEXT("SamHire"),DialogueGain54(GetWorld())) ||
+            !FMath::IsNearlyEqual(MachineGain54(GetWorld()),.23f) ||
+            !FMath::IsNearlyEqual(MediaGain54(GetWorld()),.71f) || NoticeGain(GetWorld())!=.5f)
+            UE_LOG(LogTemp,Error,TEXT("CAST54 persisted bus settings failed"));
+        SetDialogueGain54(GetWorld(),.5f);
+    });
+    Finish(25.f); return;
+}
 if(FParse::Param(Args49,TEXT("ListenPickup")))
 {
     // The ordinary transaction path creates a real paid handoff. Pause at

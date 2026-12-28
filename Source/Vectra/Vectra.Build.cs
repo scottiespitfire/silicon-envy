@@ -8,8 +8,19 @@ public class Vectra : ModuleRules
     public Vectra(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        // Optional header-only NVTX v3. No SDK required for collaborators,
+        // packaged games, or shipping. Do not stage development headers.
+        string NvtxPath = Path.GetFullPath(Path.Combine(ModuleDirectory,
+            "../../Saved/Studio/nsight-systems/target-windows-x64/nvtx/include"));
+        bool WithNvtx = Target.Platform == UnrealTargetPlatform.Win64 &&
+            Target.Type == TargetType.Editor && File.Exists(Path.Combine(NvtxPath, "nvtx3/nvToolsExt.h"));
+        if (WithNvtx) PrivateIncludePaths.Add(NvtxPath);
+        PrivateDefinitions.Add("VECTRA_NVTX=" + (WithNvtx ? "1" : "0"));
         PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "UMG", "ProceduralMeshComponent", "AudioMixer", "AudioExtensions", "Sockets", "ApplicationCore", "ImageCore" });
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "StateTreeModule", "SmartObjectsModule", "GameplayTags", "PropertyBindingUtils" });
+        if (Target.bBuildEditor)
+            PrivateDependencyModuleNames.Add("StateTreeEditorModule");
 
         if (Target.Configuration != UnrealTargetConfiguration.Shipping)
             AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");

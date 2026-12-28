@@ -22,6 +22,14 @@ int main()
     FInbox All;
     for(int I=89;I<=110;++I) { All.Add(I); All.Add(I); }
     assert(All.Count==16 && All.Mask==65535u);
+    assert(!Related54(All,92) && Related54(All,95)==96 && Related54(All,105)==97);
+    assert(Related54(All,99)==101 && Related54(All,103)==99 && Related54(All,104)==100);
+    FInbox Recent;
+    Recent.Add(103);
+    assert(!Related54(Recent,103));
+    Recent.Add(99);
+    Recent.Add(101);
+    assert(Related54(Recent,99)==103 && Related54(Recent,103)==99);
     auto S=Sim::NewCompany(true);
     assert(Inbox(S,-1.).Count==1 && Inbox(S,-1.).Items[0]==95);
     Ship(S);

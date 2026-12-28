@@ -339,8 +339,16 @@ static void CheckPreview50()
         assert((Upgrade ? Extra.TurnLow : Base.TurnLow)==Result.HairpinMinFPS);
         R.Score=Result.Final.Metrics.TunedScore; R.Hairpin=Result.HairpinMinFPS; R.Passed=1;
         assert(S.StartBenchmark(S.Revision()));
+        assert(!H.Shipment53(S).Stars);
         S.ScheduleBenchmark(-1,R.Score);
         S.Advance(Sim::BenchmarkSeconds);
+        assert(S.SetCraft(0,S.Revision())); // Assemble normally pre-credits every prep mark.
+        auto ScoreOnly=H;
+        ScoreOnly.Finish40(R,Book::Stable40,0);
+        const auto Before=S.Snapshot();
+        const auto Quote=ScoreOnly.Shipment53(S);
+        assert(S.Snapshot()==Before && !Quote.Certified && !Quote.Prep && Quote.Stars==3);
+        assert(Quote.Pickup==S.PriceFor(0) && Quote.Net()==S.ProjectedProfit(0) && std::strstr(Quote.Advice,"90%"));
         assert(S.MeetsSpec() && S.SetCraft(Craft::All,S.Revision()));
         R.Net=S.ProjectedProfit(0); R.Premium=S.CertifiedPremium();
         H.Finish40(R,Book::Stable40,Craft::All);
@@ -348,6 +356,9 @@ static void CheckPreview50()
         assert(Turn==int(R.Hairpin) && (Turn>=S.TurnGoal41(0))==Upgrade);
         const int Stars=S.RatingFor(0,Turn);
         assert(Stars==(Upgrade ? 5 : 4) && !S.TurnFPS41(0));
+        const auto Invoice=H.Shipment53(S);
+        assert(Invoice.Stars==Stars && Invoice.Turn==Turn && Invoice.Priority==Upgrade && Invoice.Certified);
+        assert(Invoice.Pickup==Quote.Pickup+24 && Invoice.Net()==R.Net && Invoice.Parts==Quote.Parts);
         auto Wrong=H;
         Wrong.Latest.Job=1; assert(!Wrong.PreviewTurn50(S));
         Wrong=H; Wrong.Latest.Score++; assert(!Wrong.PreviewTurn50(S));
@@ -356,6 +367,9 @@ static void CheckPreview50()
         assert(S.LiftCard(S.Revision()));
         S.RecordTurn41(int(R.Hairpin));
         assert(S.RatingFor(0)==Stars && Wrong.PreviewTurn50(S)==Turn);
+        assert(H.Shipment53(S).Net()==Invoice.Net() && H.Shipment53(S).Stars==Stars);
+        auto Sealed=S;
+        assert(Sealed.PackCard(Sealed.Revision()) && !H.Shipment53(Sealed).Stars);
         assert(S.ReturnCard(S.Revision()) && !S.TurnFPS41(0));
         assert(H.PreviewTurn50(S)==Turn && S.RatingFor(0,H.PreviewTurn50(S))==Stars);
         // An electrically stable score with no certificate cannot become a best

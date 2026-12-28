@@ -256,6 +256,8 @@ namespace Vectra::GarageFurniture44
                 const FString Memory=FString::FromInt(Edition.GB)+TEXT(" GB");
                 Legend(Enamel,P+X*1.12+Z*12.,-Y,3.6,TCHAR_TO_ANSI(*Memory));
                 if(Edition.Seller[0]) Legend(Print,P-Z*23.,-Y,2.33,Edition.Seller);
+                if(Sim.Team44().Hired && Sim.Foundry().Cards[I].Buyer==FSamHistory54::Buyer)
+                    Legend(Safety,P-Z*31.,-Y,2.85,"SAM RIVERA");
             }
         }
         Art.Mount(Room,ERole::Fixed,TEXT("GarageExhibit48"));

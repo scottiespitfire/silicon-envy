@@ -20,6 +20,7 @@ namespace Vectra::Bench39
         double StrokeLeft=0.,StrokeRight=0.;
         double TrackX=0.,TrackY=0.;
         int LastJoint=-1;
+        int RepairFocus52=-1; // Temporary highlight only. -1 retains the batch action.
         int Lift=-1;
         double HandleY=0.;
         float Live[9]{};

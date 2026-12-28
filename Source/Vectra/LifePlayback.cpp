@@ -74,7 +74,7 @@ void AVectraLab::TestLife()
         At(Time,[this,Yaw,Pitch](){Walker->SetLook(Yaw,Pitch);});
     };
     auto Shot=[&At](float Time,FString Name){
-        At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
+        if(!FParse::Param(FCommandLine::Get(),TEXT("StudioWindow51"))) At(Time,[Name](){FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);});
     };
     auto Walking=[this](){
         return View==EView::Walk && PlayerOwner->GetViewTarget()==Walker.Get() && BreakStarted<0.;

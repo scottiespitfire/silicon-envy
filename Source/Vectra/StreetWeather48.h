@@ -197,9 +197,69 @@ namespace Vectra::Yard
             Drifts.Finish();
         }
 
+        // WorkshopYard's fixed cap is 10 cm wide, with its underside at 94
+        // and the patio tile surface at .075. Keep the sliding gate clear.
+        // Reuse the downpipe finish and its 30 Hz upload, including while
+        // the last water drains away after the rain stops.
+        void RailWater(const FInWorldTime& Time,bool Reduced)
+        {
+            const double Wet=Street::Ramp(.08,.91,Time.Damp);
+            if(Wet<=0.) return;
+            const double Radius=FMath::Sqrt(Wet);
+            FRandomStream Beads(51957);
+            for(int I=0;I<30;++I)
+            {
+                const bool Front=I<18;
+                const double Along=(Front ? 286.+I*15. : 107.+(I-18)*18.)+Beads.FRandRange(-6.f,6.f);
+                const double Offset=Beads.FRandRange(-4.f,4.f);
+                const double Wide=Beads.FRandRange(.28f,.87f)*Radius;
+                const FVector P=Front ? FVector(322.+Offset,Along,98.+.05*Wide) :
+                    FVector(Along,275.+Offset,98.+.05*Wide);
+                Spout.Piece(FTransform::Identity,P,Front ? FVector(Wide,1.45*Wide,.52*Wide) :
+                    FVector(1.45*Wide,Wide,.52*Wide));
+            }
+            if(Reduced || Wet<.04) return;
+            constexpr double Floor=.075, Lip=94., Rebound=.108;
+            const double Fall=FMath::Sqrt((Lip-Floor-.38*Radius)/490.5);
+            for(int I=0;I<6;++I)
+            {
+                const double Period=1.78+.329*I;
+                const double Age=FMath::Fmod(Time.Seconds+I*1.157,Period);
+                // A drop gathers under the timber, pinches off and falls
+                // under gravity. On impact it skips inward across the tile.
+                double W=.68*Radius;
+                FVector P(317.43,298.+46.*I,Lip-.41*W);
+                double H=1.24;
+                if(Age<Fall)
+                {
+                    P.Z-=490.5*Age*Age;
+                    P.X-=Age*2.7;
+                    H+=Age*2.;
+                }
+                else if(Age<Fall+Rebound)
+                {
+                    const double T=Age-Fall;
+                    P.Z=Floor+.21+490.5*T*(Rebound-T);
+                    P.X-=Fall*2.7+19.*T;
+                    P.Y+=(I%2 ? 12. : -12.)*T;
+                    W*=.68-.64*T/Rebound;
+                    H=.88;
+                }
+                else
+                {
+                    const double Load=Street::Ramp(Fall+Rebound,Period,Age);
+                    W*=.035+.965*Load;
+                    P.Z=Lip-.41*W;
+                }
+                Spout.Piece(FTransform::Identity,P,{W,W,H*W});
+            }
+        }
+
         void Rain(const FInWorldTime& Time,bool Reduced,bool Full)
         {
-            if(Time.Rain>.016f)
+            const bool Shower=Time.Rain>.016f;
+            const double Beading=Full ? Street::Ramp(.04,.67,Time.Damp) : 0.;
+            if(Shower || Beading>0.)
             {
                 const double T=Reduced ? 0. : Time.Seconds;
                 const double R=Time.Rain;
@@ -213,15 +273,39 @@ namespace Vectra::Yard
                     const double Slide=U*U;
                     const double Meander=FMath::Sin(Slide*14.+J)*.45;
                     const double H=(Index==2 ? 26. : 64.);
-                    const double Len=H*.14*FMath::Sin(U*UE_DOUBLE_PI)*R+.42;
+                    // A pinned bead stretches into a downhill runnel, then
+                    // tapers off. Never flip the mesh or lead the head.
+                    const double Len=H*.13*FMath::Sin(U*UE_DOUBLE_PI*.5)*R+.42;
                     const double Along=Seed.FRandRange(-1.f,1.f);
-                    const double Z=(Index==0 ? (J%2 ? 210. : 179.) : Index==1 ? 163. : 158.)-H*Slide;
+                    const double Top=Index==0 ? (J%2 ? 210. : 179.) : Index==1 ? 163. : 158.;
+                    // Fine beads cling in pairs on the glass while larger
+                    // drops run past. Their positions survive the shower and
+                    // follow the actual sash even with reduced motion on.
+                    if(Full && J%4==0)
+                    {
+                        if(Beading<=0.) continue;
+                        const double L=Top-H*Phase;
+                        const double D=(.19+.26*Phase)*FMath::Sqrt(Beading);
+                        const FVector At=Index==0 ? FVector(68.3,184.*Along,L) :
+                            Index==1 ? FVector(65.3,623.+48.*Along,L) : FVector(-193.+101.*Along,699.3,L);
+                        const FVector Edge=Index==2 ? FVector(.53,0.,.91) : FVector(0.,.53,.91);
+                        Glass[Index].Piece(FTransform::Identity,At,{D,D,D*1.22});
+                        Glass[Index].Piece(FTransform::Identity,At+Edge,FVector(.54*D));
+                        continue;
+                    }
+                    if(!Shower) continue;
+                    const double Z=Top-H*Slide;
                     const FVector P=Index==0 ? FVector(68.3,Along*184.+Meander,Z) :
                         Index==1 ? FVector(65.3,623.+Along*48.+Meander,Z) :
                                    FVector(-193.+Along*101.+Meander,699.3,Z);
                     Glass[Index].Piece(FTransform::Identity,P,{W,W,W*1.8});
                     Glass[Index].Piece(FTransform::Identity,P+FVector(0,0,Len*.5),{W*.34,W*.34,Len});
                 }
+            }
+            if(Shower)
+            {
+                const double T=Reduced ? 0. : Time.Seconds;
+                const double R=Time.Rain;
                 Spout.Piece(FTransform::Identity,{80.,231.,-4.5},{3.2*R,3.2*R,21.});
                 for(int I=0;I<12;++I)
                 {
@@ -232,6 +316,7 @@ namespace Vectra::Yard
                 }
                 Spout.Piece(FTransform::Identity,{80.,231.,-13.94},{18*R,16*R,.15});
             }
+            if(Full) RailWater(Time,Reduced);
             for(auto& Batch:Glass) Batch.Finish();
             Spout.Finish();
         }

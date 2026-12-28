@@ -94,6 +94,8 @@ namespace Vectra
         void SetMoveIn(uint8 Bits);
         uint8 MoveInMask() const { return MoveInBits; }
         bool MoveInReady(int32 Bit) const { return (MoveInBits & (1u << Bit)) != 0; }
+        void SetBounce51(float Multiplier);
+        void BindInspectionLights(const TArray<TObjectPtr<AActor>>& Stands);
         void Power48(bool Lost);
         void Update(const FInWorldTime& Time,bool ReducedMotion=false);
         // Office-local eye and unit camera direction. The same command path as

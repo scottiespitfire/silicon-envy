@@ -57,8 +57,7 @@ void AVectraLab::Diagnose37(const Vectra::FRun37& Run,bool Notify)
     BenchFailState=Result.Metrics.FailReason;
     BenchFailTempC=Result.Reading.Celsius;
     BenchFailClockMHz=Result.Reading.ClockMHz;
-    int Bank=1;
-    while(Bank<Run.Spec.ChipsRequired() && !(Run.Defects.ColdMask&(1u<<Bank))) ++Bank;
+    const int Bank=Run.Defects.FirstColdBank();
     switch(Result.Metrics.Symptom)
     {
         case EBenchSymptom::ProcessorContact: BenchFailDetail=TEXT("No POST  /  Inspect the GPU joint"); break;

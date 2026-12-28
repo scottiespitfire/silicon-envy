@@ -15,7 +15,27 @@ const auto Reminder=[&](float Y,const FString& Caption,const FString& Detail){
 };
 if (Current.App==1)
 {
-    if(Current.Calls)
+    if(Current.Calls && Current.JulesClip)
+    {
+        Vectra::JulesPortrait::Paint(Geometry,Out,Layer+2,Current.JulesClip,Current.JulesFrame,
+            Current.OnCall,Current.JulesReduced,Current.JulesPose,Current.Reply54.Get());
+        Text(TEXT("JULES    /    NIGHT DRIVE"),20,282,13,Lime,true,false,233);
+        Text(FString::Printf(TEXT("%d / %d"),Current.CallNumber,Current.CallCount),302,282,13,Body,true,true,71);
+        BodyLines(Current.Transcript,21,306,318,4,White,15);
+        for(int32 Q=0;Q<2;++Q)
+        {
+            const float Y=410.f+45.f*Q;
+            const bool Selected=Current.JulesAnswer==Q;
+            Box(18,Y,324,41,Selected ? CardSel : CardBg,1);
+            Text(Q ? TEXT("Down") : TEXT("Up"),53,Y+8,13,Selected ? Lime : Body,true,true,57);
+            Text(Current.JulesQuestions[Q],90,Y+8,14,Selected ? Lime : White,true,false,243);
+        }
+        Box(18,501,324,44,Current.OnCall ? Tomato : Lime,1);
+        Text(Current.Reply54 ? TEXT("Play archive    /    Enter") : Current.OnCall ? TEXT("Stop playback    /    Enter") : TEXT("Play message    /    Enter"),
+            180,510,15,Ink,true,true,298);
+        PairButtons(TEXT("<   Previous"),TEXT("Next   >"),Current.CallCount>1,Current.CallCount>1);
+    }
+    else if(Current.Calls)
     {
         Section(FString::Printf(TEXT("%s    /    %d OF %d"),Current.OnCall ? TEXT("ON CALL") :
             Current.Incoming ? TEXT("NEW VOICEMAIL") : TEXT("VOICE ARCHIVE"),Current.CallNumber,Current.CallCount),124,Lime);
@@ -23,7 +43,14 @@ if (Current.App==1)
         Box(18,198,324,181,CardBg,1);
         Box(18,198,4,181,Current.OnCall ? Lime : Blue,2);
         BodyLines(Current.Transcript,32,209,292,6,White,16);
-        BodyLines(Current.CallHint,24,390,312,3,Body,15);
+        if(Current.Related54)
+        {
+            Box(18,389,324,67,CardSel,1);
+            Text(Current.Related54<=100 && Current.Related54!=96 && Current.Related54!=98 ?
+                TEXT("What did you need?") : TEXT("How did it turn out?"),33,399,16,White,true,false,285);
+            Text(TEXT("Down    /    Play related message"),33,427,13,Lime,false,false,285);
+        }
+        else BodyLines(Current.CallHint,24,390,312,3,Body,15);
         Box(18,475,324,62,Current.OnCall ? Tomato : Lime,1);
         Text(Current.OnCall ? TEXT("End call    /    Enter") : Current.Incoming ?
             TEXT("Answer    /    Enter") : TEXT("Play    /    Enter"),180,490,17,Ink,true,true,294);

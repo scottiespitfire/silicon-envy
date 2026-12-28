@@ -7,10 +7,9 @@ const auto PadQuality39=[&](int I){
 };
 int WorstPad39=0;
 for(int I=1;I<Banks39;++I) if(PadQuality39(I)<PadQuality39(WorstPad39)) WorstPad39=I;
-const bool Contact39=ActiveDef.ColdMask || ActiveDef.bColdSolderJoint;
+const int Bank39=ActiveDef.FirstColdBank();
 const bool ColdCore39=(ActiveDef.ColdMask&1)!=0;
-const auto OpenBank39=[&](int I){return (ActiveDef.ColdMask&(2u<<I))!=0 ||
-    (!I && !ActiveDef.ColdMask && ActiveDef.bColdSolderJoint);};
+const auto OpenBank39=[&](int I){return (ActiveDef.EffectiveColdMask()&(2u<<I))!=0;};
 const TCHAR* Head39=Page39==1 ? TEXT("THERMAL IMAGE") : Page39==2 ? TEXT("MEMORY   /   WRITE + VERIFY") :
     TEXT("EXTENDED STRESS   /   30 s");
 ScopeUI.Type(Head39,141,248,20,StudioWhite);
@@ -69,15 +68,21 @@ else if(Page39==2)
     {
         const float GX=141.f+205.f*(I%4), GY=380.f+127.f*(I/4);
         const bool Error39=Scan39.Bad[I]>0;
-        const FLinearColor Accent39=Error39 ? Amber39 : Done39 ? Signal : StudioWhite;
+        const bool Verified52=Scan39.Verified52(I,Page39);
+        const bool Open52=OpenBank39(I);
+        const FLinearColor Accent39=Error39 || Open52 ? Amber39 : Verified52 ? Signal : StudioWhite;
         ScopeUI.Rect(GX,GY,185,110,StudioInk);
         ScopeUI.Type(FString::Printf(TEXT("M%02d  /  %d GB"),I+1,Spec.PackageGB),GX+12,GY+23,17,StudioMuted);
-        ScopeUI.Type(Error39 ? (OpenBank39(I)?TEXT("OFFLINE"):TEXT("MISMATCH")) :
-            Done39 ? TEXT("VERIFIED") : Scan39.Checked[I] ? TEXT("PARTIAL") : TEXT("WAITING"),GX+12,GY+56,20,Accent39,700);
+        ScopeUI.Type(Open52 ? TEXT("OFFLINE") : Error39 ? TEXT("MISMATCH") :
+            Verified52 ? TEXT("VERIFIED") : Scan39.Checked[I] ? TEXT("PARTIAL") :
+            Scan39.Stopped ? TEXT("UNTESTED") : TEXT("WAITING"),GX+12,GY+56,20,Accent39,700);
         ScopeUI.Type(FString::Printf(TEXT("%d bad / %d"),Scan39.Bad[I],Scan39.Checked[I]),GX+12,GY+86,16,Accent39);
     }
-    ScopeUI.Body(Scan39.FirstError ? FString::Printf(TEXT("First mismatch at %.2f s. Check the flagged banks before another lap."),
-        Scan39.FirstError/20.f) : FString(TEXT("One sample word per bank every 50 ms. A stopped scan leaves untested words.")),
+    ScopeUI.Body(Scan39.FirstError ? FString::Printf(TEXT("First mismatch at %.2f s.   %s"),
+        Scan39.FirstError/float(Vectra::BenchRunHz),Bank39 ? TEXT("Offline banks cannot return a test pattern.") :
+        Scan39.HeatErrors52 && Scan39.TimingErrors52 ? TEXT("Both heat and timing errors detected.") :
+        Scan39.HeatErrors52 ? TEXT("Memory overheated during readback.") : TEXT("Readback missed its timing window.")) :
+        FString(TEXT("One sample word per bank every 50 ms. A stopped scan leaves untested words.")),
         142,666,19,StudioMuted,0,811);
 }
 else
@@ -116,23 +121,52 @@ if(VrmScorched) Advice39=TEXT("Power stage offline. Unplug and lift the cooler t
 else if(!CanProbe39) Advice39=TEXT("Fasten all four screws and connect the leads at the workbench.");
 else if(M39.Symptom==Vectra::EBenchSymptom::Spill) Advice39=TEXT("Remove the cooler and swab the conductive spill before testing.");
 else if(ColdCore39) Advice39=TEXT("No processor contact. Lift the cooler and reheat the marked GPU joint.");
-else if(Contact39)
+else if(Bank39)
 {
-    int Bank39=0;
-    while(Bank39+1<Banks39 && !OpenBank39(Bank39)) ++Bank39;
-    Advice39=FString::Printf(TEXT("Bank M%02d offline. Lift the cooler and select ! to rework just that joint."),Bank39+1);
+    Advice39=FString::Printf(TEXT("Bank M%02d offline. Lift the cooler and select ! to rework just that joint."),Bank39);
 }
+else if(ActiveDef.bBoardScorch) Advice39=TEXT("Scorched joint. Lift the cooler and rework the red mark. Wear remains.");
 else if(!ActiveDef.bCoolerFilmRemoved) Advice39=TEXT("Lift the cooler and remove the protective film.");
 else if(!ActiveDef.bThermalPasteApplied || ActiveDef.ThermalPasteCoverage<.8f)
     Advice39=TEXT("Poor die contact. Spread fresh compound all the way to the corners.");
+else if(ActiveDef.MissingVramPads)
+{
+    const int Missing52=PlacedPads[ActiveDesign].Next(Banks39);
+    Advice39=Missing52>=0 && PlacedPads[ActiveDesign].Count()+ActiveDef.MissingVramPads==Banks39 ?
+        FString::Printf(TEXT("Missing pad on M%02d. Lift the cooler and fit the pad."),Missing52+1) :
+        FString(TEXT("Missing memory pad. Lift the cooler and inspect each bank."));
+}
+else if(ActiveDef.MisalignedVramPads)
+{
+    Advice39=TEXT("Pad overhang. Lift the cooler and check each pad edge.");
+    for(int I=0;I<Banks39;++I)
+        if(PlacedPads[ActiveDesign].Has(I) && PlacedPadOverhang[ActiveDesign][I])
+        {
+            Advice39=FString::Printf(TEXT("M%02d lifts the cooler. Recenter that pad first."),I+1);
+            break;
+        }
+}
 else if(PadQuality39(WorstPad39)<.8f)
     Advice39=FString::Printf(TEXT("Check pad M%02d. Lift the cooler and recenter the pad."),WorstPad39+1);
-else if(Scan39.Errors || ActiveTuning.MemClockOffsetMHz()>M39.MaxStableMemMHz)
+else if(Stock52.Clear(Page39) && Issue39)
+    Advice39=TEXT("Stock passed this check. Try R in Relay before taking the card apart.");
+else if(Scan39.HeatErrors52 || M39.VramOverheat)
+    Advice39=TEXT("Memory heat limit. Inspect pads on page 1 and fans on page 4.");
+else if(Scan39.TimingErrors52 || ActiveTuning.MemClockOffsetMHz()>M39.MaxStableMemMHz)
     Advice39=TEXT("Lower the memory offset in Relay, then verify the banks again.");
 else if(M39.ClockUnstable)
     Advice39=ActiveTuning.UnderSteps ? TEXT("Ease the undervolt on page 4. Retest at the same core speed.") :
         TEXT("Reduce the core offset in Relay. Run the same check again.");
 else if(Issue39) Advice39=TEXT("Cooling limit. Raise the hot fan point or lower the power limit.");
 else if(Done39) Advice39=TEXT("Check complete. Return to Relay to test this setup against the buyer target.");
-ScopeUI.Body(Advice39,328,782,20,Issue39 ? Amber39 : StudioWhite,0,829);
-ScopeUI.Body(TEXT("Leaving stops the check. No payout or change to your saved lap."),328,813,17,StudioMuted,0,829);
+const float FooterWidth52=CompareReady52 ? 613.f : 829.f;
+ScopeUI.Body(Advice39,328,782,20,Issue39 ? Amber39 : StudioWhite,0,FooterWidth52);
+if(CompareReady52 && Stock52.Ticks)
+{
+    const TCHAR* Status52=Stock52.Stopped ? TEXT("safety stop") : Stock52.Clear(Page39) ? TEXT("clear") :
+        Stock52.Errors ? TEXT("read errors") : Stock52.Throttled ? TEXT("throttled") : TEXT("artifacts");
+    ScopeUI.Body(FString::Printf(TEXT("Stock estimate   /   %s   /   Peaks %.1f GPU, %.1f VRAM \u00B0C   /   %d errors"),
+        Status52,Stock52.Core,Stock52.Memory,Stock52.Errors),328,813,17,Stock52.Clear(Page39) ? Signal : Amber39,0,FooterWidth52);
+}
+else ScopeUI.Body(CompareReady52 ? TEXT("Simulate the same check at stock. Your tune and lap stay saved.") :
+    TEXT("Leaving stops the check. No payout or change to your saved lap."),328,813,17,StudioMuted,0,FooterWidth52);

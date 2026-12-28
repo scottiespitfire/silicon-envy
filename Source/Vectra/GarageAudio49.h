@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GarageLife48.h"
+#include "Sam54.h"
 
 class UWorld;
 class UAudioComponent;
@@ -15,6 +16,7 @@ namespace Vectra
         void Door(UWorld* World,FVector Origin,float OldSlide,float Slide,bool Muted);
         void Technician(UWorld* World,FVector Origin,const FGaragePose48& Pose,double Now,bool Audible);
         bool Denied=false;
+        FSamShift54 Shift;
 
     private:
         TWeakObjectPtr<UAudioComponent> Rail;
