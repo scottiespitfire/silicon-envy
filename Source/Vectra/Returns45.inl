@@ -208,7 +208,7 @@ bool AVectraLab::DrawReturn45(bool AtMat,bool EmptyHands)
     MX=(MX-X45)/Scale45;
     MY=(MY-Y45)/Scale45;
     const bool Button=Mouse && MX>=1090 && MX<1500 && MY>=585 && MY<647;
-    const bool LeftHeld=PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+    const bool LeftHeld=Down54(EKeys::LeftMouseButton);
     const bool KeyHeld=PlayerOwner->IsInputKeyDown(Accept);
     const bool WasReady=bReturnReady45;
     bool Contact=false;

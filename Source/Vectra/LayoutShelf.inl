@@ -80,7 +80,7 @@
     ShelfUI.Type(TEXT("Apartment layouts"),160,159,38,StudioWhite,700);
     ShelfUI.Body(TEXT("Store the current design or preview a saved layout before applying it."),
         160,201,21,StudioMuted,0,932);
-    ShelfUI.Type(TEXT("Arrow keys to select"),1440,160,20,StudioMuted,500,1.f,300);
+    ShelfUI.Type(Vectra::PlacementDirections54(Walker->Bindings)+TEXT("   Select"),1440,160,20,StudioMuted,500,1.f,300);
     for(int32 I=0; I<ShelfCount; ++I)
     {
         const auto& SavedPlan=Presets.Slots[I];
@@ -172,13 +172,13 @@
     ShelfUI.Body(ShelfHint,160,654,22,ConfirmSave ? WarnAmber : StudioBody,0,1280);
     ShelfUI.Rect(160,679,1280,1,StudioRule);
     ShelfUI.Field(160,702,192,58,ShelfBack ? StudioWhite : StudioRule,StudioPanel,false);
-    ShelfUI.Type(TEXT("Z   Back"),256,731,21,StudioWhite,600,.5f);
+    ShelfUI.Type(TEXT("Esc   Back"),256,731,21,StudioWhite,600,.5f);
     ShelfUI.Field(881,702,263,58,ShelfSave ? StudioWhite : StudioRule,StudioPanel,false);
     ShelfUI.Type(ConfirmSave ? TEXT("Keep original") : TEXT("S   Store current"),
         1012,731,21,StudioWhite,600,.5f,239);
     ShelfUI.Chip(1160,702,280,58,ConfirmSave ? (ShelfUse ? StudioWhite : WarnAmber) :
         !CanPreview ? StudioRule : ShelfUse ? HoverLime : StudioLime,7);
-    ShelfUI.Type(ConfirmSave ? TEXT("S   Replace layout") : TEXT("Enter   Preview"),
+    ShelfUI.Type(ConfirmSave ? TEXT("S   Replace layout") : Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("   Preview"),
         1300,731,21,CanPreview ? StudioInk : StudioMuted,700,.5f,256);
     return;
 }

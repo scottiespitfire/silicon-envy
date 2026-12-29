@@ -1,8 +1,10 @@
 #include "VectraLab.h"
+#include "EmployeeDuty54.h"
 #include "BenchHeatAudio.h"
 #include "BenchFeel39.h"
 #include "StreetClock48.h"
 #include "AfterHoursPhoto.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "CustomerPrint39.inl"
 #include "YardWeather.h"
 #include "Components/TextRenderComponent.h"
@@ -141,14 +143,14 @@ class FVectraDrag final : public IInputProcessor
     bool Track(const FPointerEvent& Event, bool Down, bool Up)
     {
         auto* H = Owner.Get();
-        if (!H || H->View != AVectraLab::EView::Lab || H->bSettings || H->bBenchGuide || H->DriverStart>=0. || H->bPartLatched || H->bToolHeld || H->Gesture40.Peeling || H->bDriverPicked ||
+        if (!H || !H->Walker || H->bWaitPrimary54 || H->View != AVectraLab::EView::Lab || H->bSettings || H->bBenchGuide || H->DriverStart>=0. || H->bPartLatched || H->bToolHeld || H->Gesture40.Peeling || H->bDriverPicked ||
             H->GetWorld()->GetTimeSeconds() < H->StationReadyAt) return false;
 #if !UE_BUILD_SHIPPING
         if (H->bTestPointer) return false;
 #endif
-        if ((Down || Up) && Event.GetEffectingButton()!=EKeys::LeftMouseButton) return false;
+        if ((Down || Up) && Event.GetEffectingButton()!=H->Walker->Bindings.Pointer(EKeys::LeftMouseButton)) return false;
         if (!Down && !H->bDragging && !H->bHoldingPart) return false;
-        if (!Down && !Up && !Event.IsMouseButtonDown(EKeys::LeftMouseButton))
+        if (!Down && !Up && !Event.IsMouseButtonDown(H->Walker->Bindings.Pointer(EKeys::LeftMouseButton)))
         {
             if (!H->bDropPart) H->bHoldingPart=false;
             H->bDragging=false;
@@ -201,6 +203,8 @@ void AVectraLab::DragBoard(float X, float Y)
 
 void AVectraLab::EndPlay(const EEndPlayReason::Type Reason)
 {
+    ResolveWrite54(true);
+    Sites54.Reset();
     Hush54();
     JulesBehavior.Reset();
     CompanyVisit.Reset();
@@ -223,6 +227,7 @@ void AVectraLab::EndPlay(const EEndPlayReason::Type Reason)
     Block48.Reset();
     QuickOpen49=QuickJobs49=false; PendingQuick49=QuickAction49=EQuick49::None;
     SpinProp.Reset();
+    RelayInput54.Reset();
     Super::EndPlay(Reason);
 }
 
@@ -378,11 +383,13 @@ void AVectraLab::PauseInteractions(bool Paused,bool Muted)
 void AVectraLab::ToggleSettings()
 {
     bSettings=!bSettings;
+    bZoomLatched54=false;
+    bWaitPrimary54=bWaitSecondary54=true;
     if(bSettings) Hush54();
     Walker->Bindings.Cancel();
     Walker->Bindings.Notice.Reset();
     Walker->Bindings.bReference=false;
-    Walker->Bindings.Selected=0;
+    Walker->Bindings.Selected=Walker->Bindings.Page=0;
     if(!bTitle)
     {
         PauseInteractions(bSettings,bMuted);
@@ -400,7 +407,7 @@ void AVectraLab::ToggleSettings()
     }
     Mode->bCompanyPaused=bTitle || bSettings;
     Confirmation=EPrompt::None;
-    if (bSettings && ActiveSlot>=0) SaveProgress(true);
+    if (bSettings && ActiveSlot>=0 && !Home.Decorating()) SaveProgress(true);
     bSpeedDrag=bSettingsKeys=bSettingsGraphics=bMusicDrag=bRepeatUnpack=false;
     GraphicsRow=0;
     bSettingsAudio=false;
@@ -416,7 +423,7 @@ void AVectraLab::ToggleSettings()
         Walker->MouseSpeed=LookSpeed;
         SavePreferences();
     }
-    const bool WalkActive = !bEntry36 && !bTitle && View==EView::Walk && !bSettings && !Entertainment.Console.IsOpen();
+    const bool WalkActive = !bEntry36 && !bTitle && View==EView::Walk && !bSettings && !Home.Decorating() && !Entertainment.Console.IsOpen();
     Walker->SetWalking(WalkActive && !bOnSofa);
     PlayerOwner->bShowMouseCursor = !WalkActive;
     if (WalkActive)
@@ -445,6 +452,8 @@ void AVectraLab::OfficeCamera()
 void AVectraLab::SetView(EView Next)
 {
     if (!Walker || !PlayerOwner) return;
+    bZoomLatched54=false;
+    bWaitPrimary54=bWaitSecondary54=true;
     bOnSofa=false;
     Entertainment.Console.Close();
     if(Next!=EView::Test) RelayPanel39={};
@@ -1106,7 +1115,10 @@ THIRD_PARTY_INCLUDES_START
 #pragma warning(push)
 #pragma warning(disable: 4191)
 #endif
+// NVTX includes Windows headers. Keep GetObject from rewriting later UE calls.
+#pragma push_macro("GetObject")
 #include <nvtx3/nvToolsExt.h>
+#pragma pop_macro("GetObject")
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
@@ -1152,6 +1164,7 @@ void AVectraLab::UpdateApartment()
     // Strictly gated to free-walk so keys never clash with Settings (F10), Sofa After Hours (G),
     // Decor rug grid (G), TV Quiz (1-3), Phone (Q), or Bench/PC views.
     bBotChatEscConsumed=false;
+    const bool ChatWasOpen54=CoopBot.Dialogue.bChatOpen;
     const bool BotAllowed=!bTitle && !bSettings && !CompanyVisit && PlayerOwner && Office &&
         View==EView::Walk && !bPhoneOpen && !bOnSofa && !Home.Decorating() &&
         !Entertainment.Console.IsOpen() && !Entertainment.CameraActive && !SlidingRail && !bSaveFailed &&
@@ -1164,7 +1177,7 @@ void AVectraLab::UpdateApartment()
         {
             const bool On=CoopBot.Toggle(GetWorld(),Surface.Get(),PlayerLocal,NowSec);
             if (!bMuted) Vectra::PlayStudioCue(GetWorld(),On ? Vectra::UiReady : Vectra::UiBack);
-            ShowToast(On ? FString::Printf(TEXT("%s joined. Open Tab for companion actions."),Vectra::FCoopBot::CastName(CoopBot.StyleId))
+            ShowToast(On ? FString::Printf(TEXT("%s joined. %s for companion actions."),Vectra::FCoopBot::CastName(CoopBot.StyleId),*Walker->Bindings.Label(EKeys::X))
                          : FString(TEXT("AI Co-op Friend dismissed.")),3.4f);
         }
         if (CoopBot.bActive)
@@ -1259,6 +1272,7 @@ void AVectraLab::UpdateApartment()
                         const auto Act=CoopBot.Dialogue.Submit(Prompts[K].Prompt,BotCtx,NowSec);
                         CoopBot.ApplyAction(Act,GetWorld(),Surface.Get(),NowSec);
                         CoopBot.Dialogue.bChatOpen=false;
+                        bBotChatEscConsumed=ChatWasOpen54;
                         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiConfirm);
                         break;
                     }
@@ -1524,7 +1538,9 @@ void AVectraLab::UpdateApartment()
         if (View!=EView::Walk || Walker->EyeLocation().X-Office->GetActorLocation().X<108. ||
             (CigaretteUsed>=1.f && !bInhaling && GetWorld()->GetTimeSeconds()-ExhaleAt>2.5))
             BreakStarted=-1.;
-        const bool Held=BreakStarted>=0. && CigaretteUsed<1.f && (PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton) ||
+        const bool Held=BreakStarted>=0. && !bPhoneOpen && !QuickOpen49 && !CoopBot.Dialogue.bChatOpen &&
+            !bSettings && !Home.Decorating() && !PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::Q)) &&
+            CigaretteUsed<1.f && (Down54(EKeys::LeftMouseButton) ||
             PlayerOwner->IsInputKeyDown(Walker->Bindings.Key(EKeys::SpaceBar)));
         // Draws and gentle passive smolder consume paper. Holding at full breath adds nothing.
         if (Held)
@@ -1741,7 +1757,10 @@ void AVectraLab::DrawWalk()
             FString::Printf(TEXT("Testing card   /   %d%%"),FMath::FloorToInt(100.f*Sim.Progress()));
     }
 #include "StudioWalk.inl"
-    if(bPhoneOpen) {DrawStudioWalk(false);return;}
+    if(bPhoneOpen || CoopBot.Dialogue.bChatOpen || bBotChatEscConsumed ||
+       ((!bOnSofa && !bEntry36 && !bInspectWeather && !SlidingRail && !bSaveFailed && !IsCoopGuest() && PizzaState!=3) &&
+        (QuickAction49==EQuick49::Phone || ApartmentPressed(EKeys::Q))))
+    { DrawStudioWalk(false); return; }
     if(OpenMovingBox!=INDEX_NONE && TargetCarton!=OpenMovingBox) FoldCarton();
     if(KeyPickupAt>=0.) {DrawStudioWalk(false);return;}
     const bool Face3B=Local.Y< -35. && FMath::Abs(Local.X+220.)<117. && Aim.Y<-.27 &&
@@ -1798,7 +1817,7 @@ void AVectraLab::DrawWalk()
             Block48.Open=!Block48.Open;
         }
         Prompt=Block48.Open ? TEXT("Close front door") : TEXT("Open front door");
-        Status=TEXT("Tab   Peephole & local jobs");
+        Status=WalkKeys.Label(EKeys::X)+TEXT("   Peephole & local jobs");
         if(Sim.InGarage43()) Status+=TEXT("    /    Garage via patio gate");
         DrawStudioWalk(false);return;
     }
@@ -1806,7 +1825,7 @@ void AVectraLab::DrawWalk()
     {
         Prompt=TEXT("Pick up apartment keys");
         Status=TEXT("Cherry Hill Flats   /   3B");
-        if(ApartmentPressed(EKeys::E) && !(WalkKeys.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q)))
+        if(ApartmentPressed(EKeys::E) && !(PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::Q))))
         {
             FounderProfile.Keys=1;
             if(!SaveProgress(true)) { FounderProfile.Keys=0; return; }
@@ -1830,7 +1849,7 @@ void AVectraLab::DrawWalk()
         const int32 I=TargetCarton;
         const auto& Spec=Vectra::MoveInBoxSpecs[I];
         const bool CanPosition=I!=4 && I!=5;
-        const bool Use=ApartmentPressed(EKeys::E) && !(WalkKeys.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q));
+        const bool Use=ApartmentPressed(EKeys::E) && !(PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::Q)));
         if(OpenMovingBox==INDEX_NONE && Use)
         {
             OpenMovingBox=I;
@@ -1885,8 +1904,8 @@ void AVectraLab::DrawWalk()
             const auto Axis=[&](const FKey& Plus,const FKey& Minus){ return int32(LookHeld(Plus))-int32(LookHeld(Minus)); };
             auto Head=ViewCamera->GetActorRotation();
             const double DT=GetWorld()->GetDeltaSeconds();
-            Head.Yaw=Home.Seats.Yaw+FMath::Clamp(FRotator::NormalizeAxis(Head.Yaw-Home.Seats.Yaw)+DX*1.5*LookSpeed+DT*76.*Axis(EKeys::Right,EKeys::Left),-104.,104.);
-            Head.Pitch=FMath::Clamp(Head.Pitch+DY*1.5*LookSpeed+DT*64.*Axis(EKeys::Up,EKeys::Down),-55.,45.);
+            Head.Yaw=Home.Seats.Yaw+FMath::Clamp(FRotator::NormalizeAxis(Head.Yaw-Home.Seats.Yaw)+DX*(WalkKeys.bInvertX ? -1.5 : 1.5)*LookSpeed+DT*76.*Axis(EKeys::Right,EKeys::Left),-104.,104.);
+            Head.Pitch=FMath::Clamp(Head.Pitch+DY*(WalkKeys.bInvertY ? -1.5 : 1.5)*LookSpeed+DT*64.*Axis(EKeys::Up,EKeys::Down),-55.,45.);
             if (ChangeChannel)
             {
                 Home.NextChannel(Quick);
@@ -1951,7 +1970,7 @@ void AVectraLab::DrawWalk()
                 }
             }
             Status=WalkKeys.Label(EKeys::R)+(Home.TVChannel()==2 ?
-                TEXT("   Channel    /    Wheel   Forecast") : TEXT("   Channel    /    Wheel   Episode"));
+                TEXT("   Channel    /    ")+WalkKeys.PointerLabel()+TEXT("   Forecast") : TEXT("   Channel    /    ")+WalkKeys.PointerLabel()+TEXT("   Episode"));
         }
         const FVector SeatEye=ViewCamera->GetActorLocation()-Office->GetActorLocation();
         const FVector TrayDelta=Vectra::FKitchen::Tray()+FVector(0.,0.,5.)-SeatEye;
@@ -1959,7 +1978,7 @@ void AVectraLab::DrawWalk()
         const bool AtTray=Home.MoveInReady(4) && (Kitchen.BowlOnTray() || Kitchen.MugOnTray()) && TrayDelta.SizeSquared()<180.*180. &&
             (Sight|TrayDelta)>0. && FVector::CrossProduct(Sight,TrayDelta).SizeSquared()<14.*14.;
         const bool MealReady=SeatReady && (Kitchen.HoldingMug() || Kitchen.HoldingBowl() || AtTray);
-        const bool Sip=MealReady && !ChangeChannel && (PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton) ||
+        const bool Sip=MealReady && !ChangeChannel && (Press54(EKeys::LeftMouseButton) ||
             ApartmentPressed(EKeys::SpaceBar));
         if (Home.TVChannel()==4)
         {
@@ -1979,7 +1998,7 @@ void AVectraLab::DrawWalk()
                 {
                     if ((PlayerOwner->WasInputKeyJustPressed(EKeys::Enter) && (!SharedEnter || QuizChord(*PlayerOwner,EKeys::Enter))) ||
                         (SharedEnter && PlayerOwner->WasInputKeyJustPressed(EKeys::NumPadZero)) ||
-                        (!MealReady && (PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton) || ApartmentPressed(EKeys::SpaceBar))))
+                        (!MealReady && (Press54(EKeys::LeftMouseButton) || ApartmentPressed(EKeys::SpaceBar))))
                         Accepted=Home.QuizAdvance();
                 }
                 else
@@ -2016,9 +2035,9 @@ void AVectraLab::DrawWalk()
         {
             if(!(MoveInBits&2)) Status=TEXT("Unpack the TV and media cabinet");
             else if(Home.TVChannel()==0)
-                Status+=TEXT("    /    Shift+")+WalkKeys.Label(EKeys::R)+TEXT("   Drift TV");
-            // Tab is reserved by Controls and cannot collide with a custom binding.
-            FKey ConsoleKey=EKeys::Tab;
+                Status+=TEXT("    /    ")+WalkKeys.Label(EKeys::LeftShift)+TEXT("+")+WalkKeys.Label(EKeys::R)+TEXT("   Drift TV");
+            // Keep the original Tab fallback alongside the visible Insert alternative.
+            FKey ConsoleKey=EKeys::Insert;
             for(const FKey& Candidate : {EKeys::G,EKeys::J,EKeys::K})
             {
                 if(Candidate==WalkKeys.Key(EKeys::E) || Candidate==WalkKeys.Key(EKeys::R) ||
@@ -2030,7 +2049,8 @@ void AVectraLab::DrawWalk()
                 break;
             }
             Status+=TEXT("    /    ")+ConsoleKey.GetDisplayName().ToString()+TEXT("   After Hours");
-            if(SeatReady && !ChangeChannel && PlayerOwner->WasInputKeyJustPressed(ConsoleKey))
+            if(SeatReady && !ChangeChannel && (PlayerOwner->WasInputKeyJustPressed(ConsoleKey) ||
+               (ConsoleKey==EKeys::Insert && PlayerOwner->WasInputKeyJustPressed(EKeys::Tab))))
             {
                 Entertainment.Console.Open();
                 PlayerOwner->bShowMouseCursor=true;
@@ -2211,7 +2231,7 @@ void AVectraLab::DrawWalk()
             else
             {
                 Prompt=Quick ? TEXT("Pick up lamp") : SpinLit ? TEXT("Switch lamp off") : TEXT("Switch lamp on");
-                Status=TEXT("Shift+")+WalkKeys.Label(EKeys::E)+TEXT("   Move lamp");
+                Status=WalkKeys.Label(EKeys::LeftShift)+TEXT("+")+WalkKeys.Label(EKeys::E)+TEXT("   Move lamp");
                 if (Pressed)
                 {
                     if (Quick) {SpinPlace=1; SpinLit=0;}
@@ -2242,8 +2262,9 @@ void AVectraLab::DrawWalk()
             const bool Bench=Next==Vectra::EquipBench;
             const bool Inset=Bench && Aim.Y<-.09;
             const bool Clear=!Bench || Local.X<(Inset ? -99. : -69.);
+            const FString Blocked54=TEXT("Pizza box in the way. ")+WalkKeys.Label(EKeys::B)+TEXT(" to choose another spot");
             const TCHAR* Obstacle=Printer && PizzaState>=4 && PizzaBox.PrinterConflict46(Home.Seats.PrinterX,Home.Seats.PrinterY) ?
-                TEXT("Pizza box in the way. B to choose another spot") : Bench && Inset && Home.Seats.CustomDesk && Clear ?
+                *Blocked54 : Bench && Inset && Home.Seats.CustomDesk && Clear ?
                 Home.LiveRoomIssue(Home.Seats,Home.LayoutPreview(),FVector(-30.,445.,0.),true,&Local) : nullptr;
             const bool CanPlace=Clear && !Obstacle && (Printer ? PlacementStation==EStation::Office :
                 PlacementStation==EStation::Lab && (Bench || Walker->bHasBench));
@@ -2468,12 +2489,12 @@ void AVectraLab::DrawWalk()
             }
         }
         else if (!Kitchen.Carrying() && Neighborhood.Interact(Local,Aim,
-            Pressed || (Neighborhood.CanPlay() && PlayerOwner->WasInputKeyJustPressed(EKeys::F)),Prompt,Status,Sim,
-            Quick || (Neighborhood.CanPlay() && PlayerOwner->WasInputKeyJustPressed(EKeys::F))))
+            Pressed || (Neighborhood.CanPlay() && PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::F))),Prompt,Status,Sim,
+            Quick || (Neighborhood.CanPlay() && PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::F)))))
         {
             Handled=true;
             if(Prompt.StartsWith(TEXT("Pet ")) && Neighborhood.CanPlay())
-                Status=TEXT("F   Toss felt ball  (or Shift+")+WalkKeys.Label(EKeys::E)+TEXT(")");
+                Status=WalkKeys.Label(EKeys::F)+TEXT("   Toss felt ball  (or ")+WalkKeys.Label(EKeys::LeftShift)+TEXT("+")+WalkKeys.Label(EKeys::E)+TEXT(")");
             if (Pressed && !bMuted && !Prompt.IsEmpty())
             {
                 using EFood=Vectra::EFridgeCue;
@@ -2561,11 +2582,11 @@ void AVectraLab::DrawWalk()
         {
             if (Pressed) Court.Use(Local,Aim);
             else if (Court.Held() && (QuickAction49==EQuick49::Practice || PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::R)))) Court.ToggleFreeThrows();
-            else if (Court.Held() && (QuickAction49==EQuick49::Round || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp) ||
+            else if (Court.Held() && (QuickAction49==EQuick49::Round || Press54(EKeys::MouseScrollUp) ||
                 PlayerOwner->WasInputKeyJustPressed(EKeys::PageUp))) Court.NextRound();
-            else if (Court.Held() && (QuickAction49==EQuick49::Ball || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown) ||
+            else if (Court.Held() && (QuickAction49==EQuick49::Ball || Press54(EKeys::MouseScrollDown) ||
                 PlayerOwner->WasInputKeyJustPressed(EKeys::PageDown))) Court.NextSkin();
-            else if (Court.Held() && (PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton) ||
+            else if (Court.Held() && (Press54(EKeys::LeftMouseButton) ||
                 PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::SpaceBar)))) Court.Shoot(Local,Aim);
             if (Court.ModeIndex()!=0)
             {
@@ -2573,7 +2594,7 @@ void AVectraLab::DrawWalk()
             }
             else if (Court.Held())
             {
-                Status=TEXT("Left click   Shoot    /    Right click   Dribble    /    Tab   Games");
+                Status=WalkKeys.Label(EKeys::LeftMouseButton)+TEXT("   Shoot    /    ")+WalkKeys.Label(EKeys::RightMouseButton)+TEXT("   Dribble    /    ")+WalkKeys.Label(EKeys::X)+TEXT("   Games");
             }
             else if (Court.Attempts()) Status=FString::Printf(TEXT("%sMade %d / %d shots    /    Streak %d    /    Best %d"),
                 Court.LastBasketBanked() ? TEXT("Bank shot    /    ") : TEXT(""),Court.Score(),Court.Attempts(),Court.Streak(),Court.BestStreak());
@@ -2592,8 +2613,8 @@ void AVectraLab::DrawWalk()
     {
         Prompt=bWindowOpen ? TEXT("Close window") : TEXT("Open window");
         const int32 Notch=FMath::RoundToInt(InstrumentSetup.Travel(bWindowOpen)*4.f);
-        const int32 Direction=int32(PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PlayerOwner->WasInputKeyJustPressed(EKeys::PageUp))-
-            int32(PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown) || PlayerOwner->WasInputKeyJustPressed(EKeys::PageDown));
+        const int32 Direction=int32(Press54(EKeys::MouseScrollUp) || PlayerOwner->WasInputKeyJustPressed(EKeys::PageUp))-
+            int32(Press54(EKeys::MouseScrollDown) || PlayerOwner->WasInputKeyJustPressed(EKeys::PageDown));
         const int32 Next=FMath::Clamp(Notch+Direction,0,4);
         if(!Pressed && Next!=Notch)
         {
@@ -2602,7 +2623,7 @@ void AVectraLab::DrawWalk()
             Fixture(TEXT("Window"),{-192.,688.,166.},.12f,Direction>0 ? 1.14f : .96f);
             SaveProgress(true);
         }
-        Status=FString::Printf(TEXT("Wheel   Adjust sash    /    %d%% open"),FMath::RoundToInt(100.f*InstrumentSetup.Travel(bWindowOpen)));
+        Status=FString::Printf(TEXT("%s   Adjust sash    /    %d%% open"),*WalkKeys.PointerLabel(),FMath::RoundToInt(100.f*InstrumentSetup.Travel(bWindowOpen)));
     }
     else if (Pack && HandlingSheet) Prompt.Reset();
     else if (Pack) Prompt=Dispatch==EDispatch::Carrying ? (WalkCertified46 ? TEXT("Pack certified card") : TEXT("Pack without stability award")) :
@@ -2614,7 +2635,7 @@ void AVectraLab::DrawWalk()
     {
         const FString StationName=Vectra::RadioStationName(RadioStation);
         if (Vectra::AdjustRadioVolume(RadioRig,PlayerOwner,RadioVolume)) { MixRadio(); SavePreferences(); }
-        Prompt=FString(TEXT("Tune radio    /    "))+StationName+FString::Printf(TEXT("    /    Wheel or +/-  %d%%"),RadioVolume*10);
+        Prompt=FString(TEXT("Tune radio    /    "))+StationName+FString::Printf(TEXT("    /    %s or +/-  %d%%"),*WalkKeys.PointerLabel(),RadioVolume*10);
         if (bMuted || MusicLevel==0) Prompt+=TEXT("   (muted)");
     }
     else if (Receiving)
@@ -2648,7 +2669,7 @@ void AVectraLab::DrawWalk()
     // handling pace, without taking the organizer or using another station.
     const bool Continue=bRepeatUnpack && Now-UnpackAt>=.61;
     const bool Sit=UseBench && Kit==EKit::AtBench && !Lift &&
-        PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !Break && !Door && !Window && !UseMonitor;
+        Now>=AllowClickAt && Press54(EKeys::LeftMouseButton) && !Break && !Door && !Window && !UseMonitor;
     if(CompanyVisit && VisitBlocksWork() && (Receiving || PickingUp || UseBench || UseMonitor || Lift || ReturnToMat || Pack || Stage))
     {
         Prompt.Reset();
@@ -2748,7 +2769,7 @@ void AVectraLab::DrawWalk()
         if (BreakStarted>=0.)
         {
             Status=bInhaling ? TEXT("Release to exhale") : CigaretteUsed>=1.f ? TEXT("Last puff") :
-                TEXT("Hold left mouse or ")+WalkKeys.Label(EKeys::SpaceBar)+TEXT(" to inhale");
+                TEXT("Hold ")+WalkKeys.Label(EKeys::LeftMouseButton)+TEXT(" or ")+WalkKeys.Label(EKeys::SpaceBar)+TEXT(" to inhale");
             DrawBreath(Now);
         }
         if (BreakStarted>=0. && Cigarette && !bReducedMotion)
@@ -2952,7 +2973,7 @@ bool AVectraLab::RecallLayout(int32 Index)
     }
     ApplyRug(RugDraft());
     SyncWorkshop();
-    LayoutMessage=TEXT("Preview ready. Apply to keep or Z to undo.");
+    LayoutMessage=TEXT("Preview ready. Apply to keep or ")+Walker->Bindings.BuildLabel(EKeys::Z)+TEXT(" to undo.");
     return true;
 }
 
@@ -3104,6 +3125,7 @@ void AVectraLab::FramePrinter(FVector& Position,FRotator& Facing) const
 void AVectraLab::InstallEquipment(int32 Item)
 {
     if(Item==INDEX_NONE || WaitingEquipment.Next()!=Item) return;
+    Home.InvalidatePlacementUndo54();
     WaitingEquipment.Place();
     if(bMuted) return;
     if(Item==Vectra::EquipBench || Item==Vectra::EquipPrinter)
@@ -3152,8 +3174,10 @@ void AVectraLab::CloseDecor(bool Apply)
     Walker->SetWalking(true);
     PlayerOwner->bShowMouseCursor=false;
     PlayerOwner->SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
+    bWaitPrimary54=bWaitSecondary54=true;
     AllowClickAt=GetWorld()->GetTimeSeconds()+.2;
     if (Apply && ActiveSlot>=0 && !SaveProgress(true)) return;
+    if(Apply && Home.CanUndoPlacement54()) ShowToast(TEXT("Placed   /   Ctrl+Z to undo"),2.f);
     if (Box!=INDEX_NONE && Apply && MoveInBits==0x7F)
         ShowToast(TEXT("Last box unpacked. Welcome home."),3.f);
     // A batch apply makes one physical contact, never a stack of impacts.
@@ -3199,12 +3223,38 @@ void AVectraLab::CloseDecor(bool Apply)
     else if(!Install || !Apply) Cue(Apply ? Vectra::UiConfirm : Vectra::UiBack);
 }
 
+#include "ControlsRoute54.inl"
 #include "CastPlayback54.inl"
 #include "GarageIntegration45.inl"
 #include "GarageWalk44.inl"
 #include "Neighborhood48.inl"
 #include "Exchange48.inl"
 #include "QuickMenu49.inl"
+
+void AVectraLab::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!IsValid(Mode) || !IsValid(PlayerOwner) || !IsValid(Walker) ||
+        !IsValid(ViewCamera) || !IsValid(Office) || !IsValid(Pivot)) return;
+    ResolveWrite54(false);
+    QuickAction49=PendingQuick49;
+    PendingQuick49=EQuick49::None;
+    QuickJobs49=QuickAction49==EQuick49::Jobs;
+    if (!CompanyVisit) AdvanceWorkshop54();
+}
+
+void AVectraLab::AdvanceWorkshop54()
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(SE54_WorldUpdate);
+    if (!bTitle)
+    {
+        UpdateApartment();
+        SyncWorkshop();
+        UpdateLiving48();
+        if (!bSettings && ActiveSlot>=0 && PendingCarton==INDEX_NONE) SaveProgress(false);
+    }
+    TickLiveBenchmarkSafety();
+}
 
 void AVectraLab::DrawHUD()
 {
@@ -3250,16 +3300,13 @@ void AVectraLab::DrawHUD()
         }
     }
 #endif
-    QuickAction49=PendingQuick49;
-    PendingQuick49=EQuick49::None;
-    QuickJobs49=QuickAction49==EQuick49::Jobs;
-    if(CompanyVisit && TickVisit()) return;
-    if (!bTitle)
+    if(!Walker) return;
+    PrepareControls54();
+    // Admission screens still use Canvas in the private visit path.
+    if(CompanyVisit)
     {
-        UpdateApartment();
-        SyncWorkshop();
-        UpdateLiving48();
-        if (!bSettings && ActiveSlot>=0 && PendingCarton==INDEX_NONE) SaveProgress(false);
+        if(TickVisit()) return;
+        AdvanceWorkshop54();
     }
     if(KeyPickupAt>=0. && (bSaveFailed || bSettings || Home.Decorating() || View!=EView::Walk))
     {
@@ -3276,7 +3323,6 @@ void AVectraLab::DrawHUD()
         Phone3D.Raise=0.f;
     }
     RefreshVisualStage();
-    TickLiveBenchmarkSafety();
     UpdateFans();
     UpdateFloorMix45();
     if(bTitle) Environment.Stop();
@@ -3297,6 +3343,20 @@ void AVectraLab::DrawHUD()
     const double Clock=GetWorld()->GetTimeSeconds();
     const bool WalkEscape=PlayerOwner->WasInputKeyJustPressed(EKeys::Escape);
     UpdateGarageRoute49();
+    if(CoopBot.Dialogue.bChatOpen || bBotChatEscConsumed || bChatCursor54)
+    {
+        const bool Open54=CoopBot.Dialogue.bChatOpen;
+        if(bChatCursor54!=Open54)
+        {
+            bChatCursor54=Open54;
+            Walker->SetWalking(!Open54 && !bSettings && !bTitle && View==EView::Walk && !bPhoneOpen && !bOnSofa);
+            PlayerOwner->bShowMouseCursor=Open54;
+            if(Open54) PlayerOwner->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+            else PlayerOwner->SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
+        }
+        if(Open54) DrawWalk();
+        return;
+    }
     if(QuickMenu49()) return;
     if(LocalBoard48()) { Subtitles54(); return; }
     if(ReturnJob45!=INDEX_NONE)
@@ -3330,8 +3390,8 @@ void AVectraLab::DrawHUD()
                 if(Box!=4 && Box!=5) UnpackAndPlace(Box);
                 return;
             }
-            if(PlayerOwner->WasInputKeyJustPressed(EKeys::F10) || PlayerOwner->WasInputKeyJustPressed(EKeys::F8) ||
-               (Walker->Bindings.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q))) FoldCarton();
+            if(PlayerOwner->WasInputKeyJustPressed(EKeys::F10) || PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::F8)) ||
+               (PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::Q)))) FoldCarton();
         }
         if(bPhoneOpen)
         {
@@ -3361,7 +3421,7 @@ void AVectraLab::DrawHUD()
     if(HandleInstruments(CameraAllowed && !Entertainment.CameraActive)) return;
     const int32 OldPhotoCount=Entertainment.PhotoCount;
     const bool CameraHandled=Vectra::AfterHours::Camera(Entertainment,Canvas,PlayerOwner,CameraAllowed,Clock,Office.Get(),ActiveSlot,Vectra::WorldTime(Mode->Simulation.ElapsedSeconds()),bReducedMotion,(MoveInBits&32)!=0,
-        QuickAction49==EQuick49::Camera,QuickAction49==EQuick49::Album);
+        Walker->Bindings,QuickAction49==EQuick49::Camera,QuickAction49==EQuick49::Album);
     if(Entertainment.CameraRoll && Entertainment.CameraRoll->Changed)
     {
         Entertainment.CameraRoll->Changed=false;
@@ -3385,7 +3445,6 @@ void AVectraLab::DrawHUD()
     const bool SettingsKey=!GuestMat() && PlayerOwner->WasInputKeyJustPressed(EKeys::F10);
     if (bSettings && bSettingsKeys && Walker->Bindings.Waiting() &&
         (SettingsKey || PlayerOwner->WasInputKeyJustPressed(EKeys::Escape) ||
-         PlayerOwner->WasInputKeyJustPressed(EKeys::RightMouseButton) ||
          (!bAutomated && !FSlateApplication::Get().IsActive())))
     {
         Walker->Bindings.Cancel();
@@ -3409,6 +3468,24 @@ void AVectraLab::DrawHUD()
         PlayerOwner->SetViewTargetWithBlend(Walker,Blend,VTBlend_EaseInOut,2.f,true);
         return;
     }
+    if(!bTitle && !bSettings && !bEntry36 && View==EView::Walk && !bOnSofa &&
+       !Home.Decorating() && !VisitBlocksWork() && !bSaveFailed && !bPhoneOpen && !bInspectWeather &&
+       BreakStarted<0. && !Neighborhood.Carrying() && !Kitchen.Carrying() && !Court.Held() &&
+       !WaitingEquipment.Held && !bCartonOpen && OpenMovingBox==INDEX_NONE && SpinPlace!=1 &&
+       Mode->Simulation.Kit()!=Vectra::EKit::Carried && !SlidingRail && PizzaState!=3 && KeyPickupAt<0. &&
+       Mode->Simulation.Dispatch()!=Vectra::EDispatch::Carrying &&
+       Mode->Simulation.Dispatch()!=Vectra::EDispatch::Labelled &&
+       Mode->Simulation.Dispatch()!=Vectra::EDispatch::LabelInHand && Undo54())
+    {
+        if(Home.BeginPlacementUndo54(Walker->EyeLocation()-Office->GetActorLocation(),FreeRug))
+        {
+            CloseDecor(true);
+            if(Home.Decorating()) CloseDecor(false);
+            else if(!bSaveFailed) ShowToast(TEXT("Placement undone"),2.f);
+        }
+        else ShowToast(Home.PlacementIssue().IsEmpty() ? FString(TEXT("No placement to undo")) : Home.PlacementIssue(),2.f);
+        return;
+    }
     const bool DecorKey=!bEntry36 && !bTitle && !bSettings && !bPhoneOpen && View==EView::Walk &&
         (QuickAction49==EQuick49::Decor || PlayerOwner->WasInputKeyJustPressed(Walker->Bindings.Key(EKeys::B)));
     const int32 BoxItem=WaitingEquipment.Next();
@@ -3421,16 +3498,17 @@ void AVectraLab::DrawHUD()
     {
         if (Home.Decorating())
         {
-            // The Build key can also be a command on the active page. A
-            // rotation, grid change or fine adjustment must never discard work.
-            const auto& BuildKey=Walker->Bindings.Key(EKeys::B);
-            const bool MoveShortcut=bLayoutShelf || ((PotItem!=INDEX_NONE || ToolItem) && (BuildKey==EKeys::R || BuildKey==EKeys::Z || BuildKey==EKeys::L || BuildKey==EKeys::Tab ||
-                BuildKey==EKeys::Enter || BuildKey==EKeys::Up || BuildKey==EKeys::Down ||
-                BuildKey==EKeys::Left || BuildKey==EKeys::Right)) || (bRugMove && (BuildKey==EKeys::G || BuildKey==EKeys::Q || BuildKey==EKeys::E)) ||
-                ((bRugMove || bMovePrinter || PotItem!=INDEX_NONE || ToolItem) && (BuildKey==EKeys::LeftShift || BuildKey==EKeys::RightShift));
-            const bool SelectShortcut=PotItem==INDEX_NONE && !ToolItem && !bRugMove && !bMovePrinter && !bTVDecor && !Home.Painting() &&
-                (BuildKey==EKeys::M || BuildKey==EKeys::C);
-            const bool ToggleOff=DecorKey && !MoveShortcut && !SelectShortcut;
+            // A local binding always wins over the legacy B-to-close shortcut.
+            const bool ToggleOff=DecorKey && Walker->Bindings.Key(EKeys::B)==EKeys::B &&
+                !Walker->Bindings.BuildUses(EKeys::B);
+            if(WalkEscape && bLayoutShelf && LayoutOverwrite!=INDEX_NONE)
+            {
+                LayoutOverwrite=INDEX_NONE;
+                LayoutMessage.Reset();
+                Cue(Vectra::UiBack);
+                return;
+            }
+            if(SettingsKey) { ToggleSettings(); return; }
             if((Home.Installing() || PendingCarton!=INDEX_NONE) && (ToggleOff || SettingsKey || PlayerOwner->WasInputKeyJustPressed(EKeys::Escape)))
             {
                 CloseDecor(false);
@@ -3509,7 +3587,8 @@ void AVectraLab::DrawHUD()
             }
             ViewCamera->SetActorLocationAndRotation(Office->GetActorLocation()+Position,Facing);
         }
-        else if (!VisitBlocksWork() && SpinPlace!=1 && (!WaitingEquipment.Held || FromBox) && (DecorKey || PaintWall) && Walker->EyeLocation().X-Office->GetActorLocation().X<60. &&
+        else if (!VisitBlocksWork() && SpinPlace!=1 && !SlidingRail && !bInspectWeather && !bSaveFailed &&
+                 PizzaState!=3 && KeyPickupAt<0. && (!WaitingEquipment.Held || FromBox) && (DecorKey || PaintWall) && Walker->EyeLocation().X-Office->GetActorLocation().X<60. &&
                  BreakStarted<0. && !Neighborhood.Carrying() && !Kitchen.Carrying() && !Court.Held() &&
                  Mode->Simulation.Kit()!=Vectra::EKit::Carried &&
                  Mode->Simulation.Dispatch()!=Vectra::EDispatch::Carrying &&
@@ -3586,6 +3665,24 @@ void AVectraLab::DrawHUD()
         ToggleSettings();
         return;
     }
+    if(!bSettings && !bTitle && WalkEscape && View==EView::Test)
+    {
+        if(bTestLog) { bTestLog=false; return; }
+        if(RelayPanel39.Page) { RelayPanel39={}; return; }
+        if(bRelayGuide46) { bRelayGuide46=false; return; }
+    }
+    if(!bSettings && !bTitle && WalkEscape && View==EView::Lab && !bBenchGuide &&
+       (bHoldingPart || bPartLatched || bDragging || bToolHeld || Gesture40.Peeling || Service41.Active()))
+    {
+        bHoldingPart=bPartLatched=bDropPart=bDragging=bToolHeld=bBenchKeyTool=bBenchKeyPart=bDriverPicked=false;
+        ToolCharge=0.f; Gesture40={}; Service41={}; bReflowHeatActive=false;
+        bWaitPrimary54=true;
+        Vectra::SetDriverAtRest(Office,true);
+        Cue(Vectra::UiBack);
+        return;
+    }
+    if (bSettings && bSettingsKeys && Walker->Bindings.bReference && WalkEscape)
+    { Walker->Bindings.bReference=false; return; }
     if (!bSettings && bBenchGuide && View==EView::Lab && PlayerOwner->WasInputKeyJustPressed(EKeys::Escape)) { bBenchGuide=false; return; }
     if (!bSettings && (bWorkshopApp || bSpinApp || bServiceDesk41 || CompanyPage42>=0) && View==EView::Desk && PlayerOwner->WasInputKeyJustPressed(EKeys::Escape))
     {
@@ -3673,7 +3770,18 @@ void AVectraLab::DrawHUD()
     const auto Pressed = [this,&bAcceptKeys](const FKey& K)
     {
         const bool InLab=!bTitle && !bSettings && View==EView::Lab;
-        return bAcceptKeys && PlayerOwner->WasInputKeyJustPressed(InLab ? Walker->Bindings.Bench(K) : K);
+        if(!bAcceptKeys) return false;
+        if(bSettings || bTitle) return Press54(K);
+        if(Undo54() && (Home.Decorating() || InLab)) return K==(InLab ? EKeys::U : EKeys::Z);
+        if(InLab && bBenchGuide && K!=EKeys::H && K!=EKeys::LeftMouseButton) return false;
+        if(K.IsMouseButton() || K==EKeys::MouseScrollUp || K==EKeys::MouseScrollDown || K==EKeys::Tab) return Press54(K);
+        if(View==EView::Test && !bTestLog && (K==EKeys::SpaceBar || K==EKeys::M)) return RelayInput54.Pressed(K);
+        const auto& Map54=Walker->Bindings;
+        const FKey& Bound54=InLab ? Map54.Bench(K) : Home.Decorating() ? Map54.Build(K) :
+            View==EView::Test ? Map54.Monitor(K) : K;
+        if(bAssistPointer54 && (Bound54==EKeys::Home || Bound54==EKeys::End || Bound54==EKeys::Left ||
+           Bound54==EKeys::Right || Bound54==EKeys::Up || Bound54==EKeys::Down)) return false;
+        return PlayerOwner->WasInputKeyJustPressed(Bound54);
     };
     float MX=0, MY=0;
     bool Mouse = PlayerOwner->GetMousePosition(MX,MY);
@@ -3692,6 +3800,7 @@ void AVectraLab::DrawHUD()
             }
         }
     }
+    if(bAssistPointer54) { Mouse=true; MX=AssistCoords54.X; MY=AssistCoords54.Y; }
     MX = (MX - Left)/Scale;
     MY = (MY - Top)/Scale;
     bool Click = Mouse && Pressed(EKeys::LeftMouseButton);
@@ -3890,6 +3999,7 @@ const auto SegBar = [&](float X,float Y,float W,float H,int32 Segments,float Fra
     const auto& Lab=Order.Lab;
     if (View==EView::Test)
     {
+        const FString RunLabel54=Walker->Bindings.RelayLabel(EKeys::SpaceBar);
         if (bTestLog)
         {
 #include "TestHistory.inl"
@@ -3899,6 +4009,11 @@ const auto SegBar = [&](float X,float Y,float W,float H,int32 Segments,float Fra
     }
     if (View == EView::Lab)
     {
+        if(Click && !WaitingForMat() && !bBenchGuide && Over(1374,797,174,50))
+        {
+            if(!RequestMat(EMatOp::Stand)) SetView(EView::Walk);
+            return;
+        }
         if (!Drag)
         {
             Drag=MakeShared<FVectraDrag>(this);
@@ -3912,12 +4027,26 @@ const auto SegBar = [&](float X,float Y,float W,float H,int32 Segments,float Fra
             if (bDragging) DragBoard(MX,MY);
         }
 #endif
+        if(bAssistPointer54 || !Walker->Bindings.Pointer(EKeys::LeftMouseButton).IsMouseButton())
+        {
+            const bool Held54=Down54(EKeys::LeftMouseButton);
+            if(!bBenchGuide && !bPartLatched && !bToolHeld && !bDriverPicked && !Gesture40.Peeling && Click)
+            {
+                if(InPartBay(Sim,{MX,MY}) && !Sim.Assembled() && !PreparingBoard() && !CoolerFilmBlocksDrag() && !NeedsStencil())
+                    bHoldingPart=true;
+                else if(Over(0,110,1070,650) && !ShouldBlockOrbitDrag({MX,MY}))
+                { bDragging=true; PreviousX=MX; PreviousY=MY; }
+            }
+            if(bHoldingPart) { PartPointer={MX,MY}; bDropPart=!Held54; }
+            if(!Held54) bDragging=false;
+            if(bDragging) DragBoard(MX,MY);
+        }
         UpdateDriver();
         if (Pressed(EKeys::Left)) Turn=FMath::UnwindDegrees(Turn-30.f);
         if (Pressed(EKeys::Right)) Turn=FMath::UnwindDegrees(Turn+30.f);
         if (Pressed(EKeys::Up)) Tilt=FMath::Min(24.f,Tilt+6.f);
         if (Pressed(EKeys::Down)) Tilt=FMath::Max(-30.f,Tilt-6.f);
-        if (Pressed(EKeys::R)) { Turn=Tilt=0; }
+        if (Pressed(EKeys::R) || Pressed(EKeys::MiddleMouseButton)) { Turn=Tilt=0; }
         // Keep the bench pass separate from the desktop and menu optimizations.
         const auto DrawAssembly=[&]()
         {
@@ -3964,7 +4093,7 @@ void AVectraLab::RenderDesktopCanvas(UCanvas* TargetCanvas, float Left, float To
     bool bAcceptKeys = bInteractive && !WaitingForMat();
     const auto Pressed = [this, &bAcceptKeys](const FKey& K)
     {
-        return bAcceptKeys && PlayerOwner && PlayerOwner->WasInputKeyJustPressed(K);
+        return bAcceptKeys && PlayerOwner && Press54(K);
     };
     const float MX = bInteractive ? InMX : -1000.f;
     const float MY = bInteractive ? InMY : -1000.f;

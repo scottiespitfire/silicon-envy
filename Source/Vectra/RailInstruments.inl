@@ -80,7 +80,7 @@ void AVectraLab::UpdateInstruments()
 bool AVectraLab::HandleInstruments(bool Allowed)
 {
     if(!Walker) return false;
-    const auto Press=[&](const FKey& K){return PlayerOwner->WasInputKeyJustPressed(K);};
+    const auto Press=[&](const FKey& K){return Press54(K);};
     const auto& Keys=Walker->Bindings;
     const bool Use=Press(Keys.Key(EKeys::E));
     const bool Back=Press(EKeys::Escape) || Press(EKeys::RightMouseButton);
@@ -206,7 +206,7 @@ bool AVectraLab::HandleInstruments(bool Allowed)
         Panel.Rect(418+I*3.32f,777,3.4f,6,Valid ? Swatch(0x7B9293) : Swatch(0x333D40));
     }
     Panel.Rect(415+(RailPreview-275)*1.66f,768,7,24,Hue);
-    Panel.Type(TEXT("Aim   Slide     Wheel   Nudge     Shift   Fine     Click   Place     Esc   Cancel"),
+    Panel.Type(TEXT("Aim   Slide     ")+Keys.PointerLabel()+TEXT("   Nudge     Shift   Fine     ")+Keys.Label(EKeys::LeftMouseButton)+TEXT("   Place     Esc   Cancel"),
         800,822,19,StudioWhite,600,.5f,774);
     Panel.Rect(796,446,8,8,Hue);
     return true;

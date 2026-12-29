@@ -4,8 +4,8 @@ bool AVectraLab::QuickMenu49()
 {
     using namespace VectraUI;
     using Action=EQuick49;
-    const auto Press=[&](const FKey& K){return PlayerOwner->WasInputKeyJustPressed(K);};
-    const bool Toggle=Press(EKeys::Tab);
+    const auto Press=[&](const FKey& K){return Press54(K);};
+    const bool Toggle=Press(EKeys::Tab) || (Walker && Press(Walker->Bindings.Key(EKeys::X)));
     if(!QuickOpen49 && !Toggle) return false;
     const bool Busy=!Walker || bTitle || bEntry36 || bSettings || View!=EView::Walk || bAtGarage44 ||
         bSaveFailed || CompanyVisit || Home.Decorating() || bOnSofa || bPhoneOpen || bInspectWeather ||
@@ -14,6 +14,7 @@ bool AVectraLab::QuickMenu49()
         KeyPickupAt>=0. || BreakStarted>=0. || CoopBot.Dialogue.bChatOpen;
     const auto Close=[&](){
         QuickOpen49=false;
+        bWaitPrimary54=bWaitSecondary54=true;
         if(Walker && View==EView::Walk && !bSettings && !bTitle && !bOnSofa && !bPhoneOpen && !Home.Decorating())
         {
             Walker->SetWalking(true);
@@ -86,7 +87,7 @@ bool AVectraLab::QuickMenu49()
     }
     Add(Action::Guide,bWalkHints ? TEXT("Hide controls") : TEXT("Show controls"));
     const int Count=Items.Num();
-    const int Move=int(Press(EKeys::Down) || Press(EKeys::MouseScrollDown))-int(Press(EKeys::Up) || Press(EKeys::MouseScrollUp));
+    const int Move=Toggle ? 0 : int(Press(EKeys::Down) || Press(EKeys::MouseScrollDown))-int(Press(EKeys::Up) || Press(EKeys::MouseScrollUp));
     QuickRow49=(QuickRow49+Count+Move)%Count;
     const float Scale=FMath::Min(Canvas->SizeX/1600.f,Canvas->SizeY/900.f);
     const float X=Canvas->SizeX/Scale-504.f;
@@ -115,7 +116,7 @@ bool AVectraLab::QuickMenu49()
         if(Focused) Menu.Rect(X+16,Y+Top,3,48,StudioLime);
         Menu.Body(Items[I].Title,X+32,Y+Top+24,22,Hot || Focused ? StudioWhite : StudioBody,0,362);
         if(Focused) Menu.Type(TEXT(">"),X+418,Y+Top+23,21,StudioLime,600,1.f);
-        if((Click && Hot) || (!Click && Focused && Press(EKeys::Enter)))
+        if(!Toggle && ((Click && Hot) || (!Click && Focused && Press(EKeys::Enter))))
         {
             PendingQuick49=Items[I].Command;
             // Other destinations already play a dedicated cue next frame.

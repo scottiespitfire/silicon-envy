@@ -106,6 +106,11 @@ if (bTitle && !bSettings)
         Cued(false);
     };
     const auto Activate=[&](bool Fresh){
+        if (SlotStatus[SelectedSlot]==ESaveStatus::Newer)
+        {
+            MenuNotice=TEXT("Update the game to open this company.");
+            return;
+        }
         bool Setup=Fresh;
 #if !UE_BUILD_SHIPPING
         if(bAutomated && FParse::Param(FCommandLine::Get(),TEXT("VectraRetailFixture"))) Setup=false;
@@ -213,6 +218,8 @@ if (bTitle && !bSettings)
                 Menu.Body(Recovery?FString(TEXT("Backup available")):Describe(Slot)+TEXT("    /    ")+Age,
                     146,Y+63,21,Recovery?WarnAmber:StudioMuted,0,410);
             }
+            else if (SlotStatus[Index]==ESaveStatus::Newer)
+                Menu.Type(TEXT("Newer save protected"),146,Y+46,23,WarnAmber);
             else if (SlotStatus[Index]==ESaveStatus::Invalid)
                 Menu.Type(TEXT("Unreadable save"),146,Y+46,23,WarnAmber);
             else if (Pick)
@@ -223,13 +230,15 @@ if (bTitle && !bSettings)
             else Menu.Type(TEXT("Empty slot"),146,Y+46,23,StudioBody);
         }
         const bool Fresh=bTitleNew || !Loadable(SelectedSlot);
+        const bool Protected54=SlotStatus[SelectedSlot]==ESaveStatus::Newer;
         const bool Replacement=Fresh && SlotStatus[SelectedSlot]!=ESaveStatus::Empty;
         const bool Hot=Here(66,638,514,73);
         Menu.Chip(66,638,514,73,Hot?StudioWhite:StudioLime,10);
-        Menu.Type(Replacement ? TEXT("REPLACE SAVE...") : Fresh ? TEXT("NEW GAME") :
+        Menu.Type(Protected54 ? TEXT("UPDATE REQUIRED") : Replacement ? TEXT("REPLACE SAVE...") : Fresh ? TEXT("NEW GAME") :
               SlotStatus[SelectedSlot]==ESaveStatus::Recovered ? TEXT("LOAD BACKUP") : TEXT("CONTINUE"),93,675,27,StudioInk,700);
         Menu.Arrow(540,675,StudioInk,12);
-        if(Replacement || !MenuNotice.IsEmpty()) Menu.Body(MenuNotice.IsEmpty()?FString(TEXT("Confirm before replacing this company.")):MenuNotice,66,752,22,WarnAmber,0,514);
+        if(Protected54) Menu.Body(TEXT("Update the game to open this company."),66,752,22,WarnAmber,0,514);
+        else if(Replacement || !MenuNotice.IsEmpty()) Menu.Body(MenuNotice.IsEmpty()?FString(TEXT("Confirm before replacing this company.")):MenuNotice,66,752,22,WarnAmber,0,514);
         else if(Fresh) Menu.Body(TEXT("Choose a perk and how to furnish 3B."),66,752,22,StudioMuted,0,514);
         Menu.Rect(66,795,514,1,StudioRule);
         const bool BackHot=Here(66,800,190,68);

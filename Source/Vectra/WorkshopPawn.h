@@ -51,6 +51,7 @@ private:
     FVector2D KeyLookRate = FVector2D::ZeroVector;
     float LookYaw = 0.f;
     float LookPitch = 0.f;
+    bool bSprint54=false;
     bool bWalking = false;
     bool bSkipMouseSample = false;
 

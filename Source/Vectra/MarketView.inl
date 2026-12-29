@@ -1,6 +1,6 @@
 const int32 ResearchTier=Vectra::VisualTier(Sim);
 const bool ResearchHot=Over(546,54,282,46);
-if ((Click && ResearchHot) || Pressed(EKeys::R) || (VisualStudy && Pressed(EKeys::BackSpace)))
+if ((Click && ResearchHot) || Pressed(Walker->Bindings.AppKey(EKeys::R)) || (VisualStudy && Pressed(EKeys::BackSpace)))
 {
     bCashStatement=false;
     VisualStudy=VisualStudy ? 0 : FMath::Max(1,ResearchTier);
@@ -8,17 +8,17 @@ if ((Click && ResearchHot) || Pressed(EKeys::R) || (VisualStudy && Pressed(EKeys
 }
 const FStudioUI ResearchUI(Canvas,Left,Top,Scale);
 ResearchUI.Chip(546,54,282,46,ResearchHot ? StudioRule : StudioPanel,7);
-ResearchUI.Type(VisualStudy ? FString(TEXT("R   COMPANY VALUE")) :
-    TEXT("R   RESEARCH   ")+Digits(ResearchTier)+TEXT("/3"),687,77,21,StudioLime,600,.5f);
+ResearchUI.Type(VisualStudy ? FString(Walker->Bindings.AppLabel(EKeys::R)+TEXT("   COMPANY VALUE")) :
+    Walker->Bindings.AppLabel(EKeys::R)+TEXT("   RESEARCH   ")+Digits(ResearchTier)+TEXT("/3"),687,77,21,StudioLime,600,.5f);
 const bool CashHot=Over(842,54,278,46);
-if ((CashHot && Click) || Pressed(EKeys::L) || (bCashStatement && Pressed(EKeys::BackSpace)))
+if ((CashHot && Click) || Pressed(Walker->Bindings.AppKey(EKeys::L)) || (bCashStatement && Pressed(EKeys::BackSpace)))
 {
     bCashStatement=!bCashStatement;
     VisualStudy=0;
     Cue(bCashStatement ? Vectra::UiOpen : Vectra::UiBack);
 }
 ResearchUI.Chip(842,54,278,46,CashHot ? StudioRule : StudioPanel,7);
-ResearchUI.Type(bCashStatement ? TEXT("L   COMPANY VALUE") : TEXT("L   CASH FLOW"),981,77,21,StudioLime,600,.5f);
+ResearchUI.Type(bCashStatement ? Walker->Bindings.AppLabel(EKeys::L)+TEXT("   COMPANY VALUE") : Walker->Bindings.AppLabel(EKeys::L)+TEXT("   CASH FLOW"),981,77,21,StudioLime,600,.5f);
 if (bCashStatement)
 {
     const auto Ledger=Sim.Statement();

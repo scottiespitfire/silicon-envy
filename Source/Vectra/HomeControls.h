@@ -29,6 +29,9 @@ namespace Vectra
     }
 
     struct FLayoutPreset;
+    struct FWorkshopBindings;
+    FString PlacementDirections54(const FWorkshopBindings& Keys);
+    FString PlacementDropHint54(const FWorkshopBindings& Keys);
     class FHomeControls
     {
     public:
@@ -175,6 +178,12 @@ namespace Vectra
         void RotateDecor();
         bool CanUndoDecor() const { return !Edits.IsEmpty(); }
         void UndoDecor();
+        // The ordinary Build draft keeps its existing, multi-edit history.
+        // A single direct drop gets one undo on foot, only for this company.
+        void MarkDirectDrop54() { bDirectDrop54=true; }
+        bool BeginPlacementUndo54(FVector Person,FVector Rug);
+        void InvalidatePlacementUndo54() { LastPlacement54.Reset(); }
+        bool CanUndoPlacement54() const { return LastPlacement54.IsSet(); }
 
         // Preview updates the scene but never the save, even during autosave.
         static constexpr int32 RugRow=4, RugStepCm=15;
@@ -233,6 +242,8 @@ namespace Vectra
         FVector DraftRug{},DraftOrigin{},InitialRug{},InitialOrigin{};
         FVector RugBasis() const {return RugOffset()+FVector(0.,0.,RugTurned()?90.:0.);}
         TArray<FEdit> Edits;
+        TOptional<FEdit> LastPlacement54;
+        bool bDirectDrop54=false;
         uint8 CommittedLayout=0,DraftLayout=0;
         void Remember();
         void ShowDraft();

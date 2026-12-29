@@ -1,6 +1,10 @@
 #include "VectraLab.h"
 #include "StudioCues.h"
 #include "StudioRecordings.h"
+#include "IdentityResources.h"
+#include "Misc/App.h"
+#include "LocalVertexFactory.h"
+#include "PSOPrecache.h"
 #include "GPUHardware.h"
 #include "Components/TextRenderComponent.h"
 #include "WorldClock.h"
@@ -37,6 +41,7 @@
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -84,6 +89,10 @@ void AVectraGameMode::Tick(float DeltaSeconds)
 
 AVectraLab::AVectraLab()
 {
+    // Resolve movement and company time first, after the camera update.
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = true;
+    PrimaryActorTick.TickGroup = TG_PostUpdateWork;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -104,6 +113,11 @@ void AVectraLab::BeginPlay()
     Mode = GetWorld()->GetAuthGameMode<AVectraGameMode>();
     if (Mode && PlayerOwner && BoxMesh && RoundMesh && Surface)
     {
+        // Build the icon's alpha-correct mip chain here, before the first order UI draw.
+        if (FApp::CanEverRender() && !GetWorld()->IsNetMode(NM_DedicatedServer))
+        {
+            VectraUI::StudioLogo(true);
+        }
         bool bDirectLab = FParse::Param(FCommandLine::Get(), TEXT("VectraLab"));
 #if !UE_BUILD_SHIPPING
         bDirectLab |= FParse::Param(FCommandLine::Get(), TEXT("VectraRenderTest"));
@@ -160,6 +174,17 @@ void AVectraLab::BeginPlay()
             FParse::Param(FCommandLine::Get(),TEXT("VectraFilm51"))) &&
             !FParse::Param(FCommandLine::Get(),TEXT("nosound"));
         Graphics.Configure(!bAutomated || FParse::Param(FCommandLine::Get(),TEXT("VectraGraphicsTest")));
+        // Lights with no explicit function use this engine fallback when injecting
+        // translucent lighting. Request it after defaults and the preset are ready.
+        if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled())
+        {
+            if (UMaterialInterface* Fallback = UMaterial::GetDefaultMaterial(MD_LightFunction))
+            {
+                FPSOPrecacheParams Params;
+                Params.bUsesIndirectLightingCache = false;
+                Fallback->PrecachePSOs(&FLocalVertexFactory::StaticType, Params);
+            }
+        }
         CreateStage();
         if (Office) Graphics.ApplyView(Walker,Office->FindComponentByClass<UPostProcessComponent>());
         CreateHarness();
@@ -444,6 +469,8 @@ void AVectraLab::CreateStage()
         Type->SetCastShadow(false);
         Type->SetTextRenderColor(InkColor);
         Type->SetText(FText::GetEmpty());
+        // Runtime labels skip the text component's PostLoad precache.
+        Type->PrecachePSOs();
         Type->RegisterComponent();
         return Type;
     };
@@ -1605,6 +1632,15 @@ void AVectraLab::CreateCard()
             }
         }
         CanvasMesh->RegisterComponent();
+        // Procedural meshes use the local vertex factory but don't collect its PSOs.
+        // Queue the real translucent pass now so the first view of the card won't block.
+        if (UMaterialInterface* CanvasMaterial = CanvasMesh->GetMaterial(0);
+            CanvasMaterial && IsComponentPSOPrecachingEnabled())
+        {
+            FPSOPrecacheParams Params;
+            CanvasMesh->SetupPrecachePSOParams(Params);
+            CanvasMaterial->PrecachePSOs(&FLocalVertexFactory::StaticType, Params);
+        }
         ThermalPaste = CanvasMesh;
         for (int32 DIdx = 0; DIdx < Vectra::BoardCount; ++DIdx) ClearPasteCanvas(DIdx);
 

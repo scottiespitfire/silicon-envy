@@ -9,7 +9,7 @@ if (bHouseholdShop)
 static_assert(Vectra::PartCount==5);
 const bool BlueprintHot=Over(108,729,251,51);
 const bool ClientHot46=!Purchased && Over(105,152,258,62);
-if ((Click && (BlueprintHot || ClientHot46)) || DeskPress46(EKeys::F))
+if ((Click && (BlueprintHot || ClientHot46)) || Pressed(Walker->Bindings.AppKey(EKeys::F)))
 {
     const bool Choose46=Click && ClientHot46;
     VenturePage=Choose46 ? 0 : 1;
@@ -57,7 +57,7 @@ const int32 Suggested=NextMissing();
 const bool ProductHot=Guided && Suggested!=INDEX_NONE &&
     Over(CardX(Suggested),CardY(Suggested),326,205);
 const bool FillRequest=!Purchased && Suggested!=INDEX_NONE &&
-    ((Click && (FillHot || ProductHot)) || DeskPress46(EKeys::A));
+    ((Click && (FillHot || ProductHot)) || Pressed(Walker->Bindings.AppKey(EKeys::A)));
 if (FillRequest)
 {
     if (Guided) ChangeLine(Suggested,Sim.Required(Suggested)-Sim.CartCount(Suggested));
@@ -78,7 +78,7 @@ else
     // Let keyboard users select any line to remove a part without adding one first.
     if (Pressed(EKeys::Up)) ShopRow=(ShopRow+Vectra::PartCount-1)%Vectra::PartCount;
     if (Pressed(EKeys::Down)) ShopRow=(ShopRow+1)%Vectra::PartCount;
-    if (!Purchased && Pressed(EKeys::BackSpace)) ChangeLine(ShopRow,-1);
+    if (!Purchased && Pressed(Walker->Bindings.AppKey(EKeys::BackSpace))) ChangeLine(ShopRow,-1);
     for(int32 I=0;I<Vectra::PartCount;++I)
     {
         if (Click && Over(CardX(I),CardY(I),326,265)) ShopRow=I;
@@ -228,7 +228,7 @@ if (NoraQuote && Full)
 }
 else if (PreviewLine==3)
 {
-    Text(Purchased ? TEXT("Kit locked at checkout.") : TEXT("F   Blueprint  /  Contact"),113,670,20,ProductDetail,0,false,246);
+    Text(Purchased ? TEXT("Kit locked at checkout.") : Walker->Bindings.AppLabel(EKeys::F)+TEXT("   Blueprint  /  Contact"),113,670,20,ProductDetail,0,false,246);
     Text(SupplySpec.Interface==2 ? TEXT("Tape before applying.") : Purchased ? TEXT("Clean and reapply paste.") :
         TEXT("Liquid metal adds $7."),113,697,20,ProductDetail,0,false,246);
 }
@@ -243,7 +243,7 @@ else
     Text(PurposeEnd[PreviewLine],113,697,20,ProductDetail,0,false,246);
 }
 Round(108,729,251,51,5,BlueprintHot ? Bright : Raised);
-Text(TEXT("F   Blueprint / Contact"),233,743,21,BlueprintHot ? Ink : Guide,.5f,true,224);
+Text(Walker->Bindings.AppLabel(EKeys::F)+TEXT("   Blueprint / Contact"),233,743,21,BlueprintHot ? Ink : Guide,.5f,true,224);
 
 Round(420,132,36,36,6,Mint);
 for(int32 I=0;I<3;++I) Stroke(428,145+I*6,448,140+I*6,Ink,3);
@@ -410,7 +410,7 @@ else if (NextLine!=INDEX_NONE)
     const FLinearColor ButtonText=Guided && !FillHot ? Guide : Ink;
     Round(1143,615,282,50,7,FillHot ? Bright : Guided ? Focus : Mint);
     Round(1155,626,29,28,4,ButtonText);
-    Text(TEXT("A"),1169,630,18,Guided && !FillHot ? Ink : White,.5f,true);
+    Text(Walker->Bindings.AppLabel(EKeys::A),1169,630,18,Guided && !FillHot ? Ink : White,.5f,true);
     Text(Action,1299,629,21,ButtonText,.5f,true,213);
 }
 if (!Purchased)
@@ -419,8 +419,8 @@ if (!Purchased)
         TEXT("Not enough cash for this kit.")) :
         Full ? (SetupNeeded ? TEXT("Finish Workshop setup first (items stay in cart).") :
         TEXT("Check the draft. B confirms the buyer and parts.")) :
-        CustomBuyer==Vectra::FEdition::Jules47 ? TEXT("F   Blueprint   /   Try a triple fan shroud for the studio PC.") :
-        Guided ? TEXT("A   Add a line     /     F then 1   Choose a different buyer") :
+        CustomBuyer==Vectra::FEdition::Jules47 ? Walker->Bindings.AppLabel(EKeys::F)+TEXT("   Blueprint   /   Try a triple fan shroud for the studio PC.") :
+        Guided ? Walker->Bindings.AppLabel(EKeys::A)+TEXT("   Add a line     /     ")+Walker->Bindings.AppLabel(EKeys::F)+TEXT(" then 1   Choose a different buyer") :
         TEXT("Press A to fill remaining parts."),
         420,765,18,StoreShort ? WarnAmber : ProductDetail,0,false,625);
     Text(Count>0 ? TEXT("Up / Down to select. Backspace removes one.") :
@@ -428,10 +428,10 @@ if (!Purchased)
         1446,765,18,ProductDetail,1,false,394);
     if (bGuided36)
     {
-        const FString Step46=SetupNeeded ? FString(TEXT("B   Open Workshop for equipment")) :
-            Full || NextLine==INDEX_NONE ? (CanPay ? TEXT("B   Pay for parts and confirm ")+DeskRecipient : FString(TEXT("Review the parts budget"))) :
-            Guided ? TEXT("A   Add ")+FString(UTF8_TO_TCHAR(Sim.Catalog(NextLine).Name)) :
-            FString(TEXT("A   Add remaining parts"));
+        const FString Step46=SetupNeeded ? FString(Walker->Bindings.AppLabel(EKeys::B)+TEXT("   Open Workshop for equipment")) :
+            Full || NextLine==INDEX_NONE ? (CanPay ? Walker->Bindings.AppLabel(EKeys::B)+TEXT("   Pay for parts and confirm ")+DeskRecipient : FString(TEXT("Review the parts budget"))) :
+            Guided ? Walker->Bindings.AppLabel(EKeys::A)+TEXT("   Add ")+FString(UTF8_TO_TCHAR(Sim.Catalog(NextLine).Name)) :
+            FString(Walker->Bindings.AppLabel(EKeys::A)+TEXT("   Add remaining parts"));
         Round(886,802,452,45,5,SurfaceUI);
         Box(886,809,3,31,Signal);
         Text(TEXT("NEXT"),901,816,16,Signal,0,true,52);
@@ -441,14 +441,14 @@ if (!Purchased)
 const bool PayHot=Over(1143,686,282,53);
 const bool ActivePay=Purchased || CanPay || SetupNeeded;
 Round(1143,686,282,53,6,ActivePay?(PayHot?Bright:Mint):Raised);
-Text(SetupNeeded ? TEXT("B    Set up workshop") : Purchased ? TEXT("Enter    View tracking") : Full && !CanPay ? TEXT("Insufficient funds") : CanPay ? TEXT("B   Pay ")+Money(Subtotal)+TEXT(" & confirm") : FString(TEXT("Place order")),
+Text(SetupNeeded ? Walker->Bindings.AppLabel(EKeys::B)+TEXT("    Set up workshop") : Purchased ? TEXT("Enter    View tracking") : Full && !CanPay ? TEXT("Insufficient funds") : CanPay ? Walker->Bindings.AppLabel(EKeys::B)+TEXT("   Pay ")+Money(Subtotal)+TEXT(" & confirm") : FString(TEXT("Place order")),
     1284,701,22,ActivePay?Ink:MutedUI,.5f,true,266);
 if (Purchased)
 {
     if ((Click && PayHot) || Pressed(EKeys::Enter)) OpenPage(3);
 }
-else if (!FillRequest && SetupNeeded && ((Click && PayHot) || Pressed(EKeys::B))) OpenPage(8);
-else if (!FillRequest && CanPay && ((Click && PayHot) || Pressed(EKeys::B)) && Sim.Checkout(Revision))
+else if (!FillRequest && SetupNeeded && ((Click && PayHot) || Pressed(Walker->Bindings.AppKey(EKeys::B)))) OpenPage(8);
+else if (!FillRequest && CanPay && ((Click && PayHot) || Pressed(Walker->Bindings.AppKey(EKeys::B))) && Sim.Checkout(Revision))
 {
     OpenPage(3,Vectra::UiCheckout);
 }

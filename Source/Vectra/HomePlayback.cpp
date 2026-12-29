@@ -73,6 +73,7 @@ void AVectraLab::TestHome()
     auto Walking=[this](){return View==EView::Walk && PlayerOwner->GetViewTarget()==Walker.Get();};
     auto Clock=[this](){return Vectra::WorldTime(Mode->Simulation.ElapsedSeconds());};
 
+#include "ControlsPlayback54.inl"
     if(FParse::Param(FCommandLine::Get(),TEXT("VectraSecondSpin")))
     {
         const int32 Visits=DeliveryVisits;
@@ -1841,19 +1842,30 @@ void AVectraLab::TestHome()
     Shot(154.07f,TEXT("FreePlacement.png"));
     Click(154.48f,800,450);
     Household(154.87f,TEXT("place diagonal rug across rooms"),855,[this](const FCompany&){
-        return !bRugMove && Home.CanUndoDecor() && RugDraft().Y>400. && FMath::Abs(RugDraft().Z-105.)<.01 && FreeRug.Y==0.;
+        // A single floor click commits a clean draft and restores walking.
+        return !bRugMove && !Home.Decorating() && Home.CanUndoPlacement54() &&
+            FreeRug.Y>400. && FMath::Abs(FreeRug.Z-105.)<.01 && RugDraft().Equals(FreeRug);
     });
+    Key(154.96f,EKeys::LeftControl,.38f);
     Key(155.13f,EKeys::Z);
     Household(155.45f,TEXT("restore the original room"),855,[this](const FCompany&){
-        return RugDraft().Equals(FVector(-80.,0.,90.)) && FreeRug.Equals(RugDraft());
+        return !Home.Decorating() && !Home.CanUndoPlacement54() &&
+            FreeRug.Equals(FVector(-80.,0.,90.)) && FreeRug.Equals(RugDraft());
     });
-    Key(155.75f,EKeys::M);
-    Key(156.12f,EKeys::Escape);
-    Household(156.49f,TEXT("cancel move stays in build mode"),855,[this](const FCompany&){
+    Key(155.75f,EKeys::B);
+    Key(156.22f,EKeys::M);
+    Household(156.52f,TEXT("reopen rug preview after undo"),855,[this](const FCompany&){
+        return bRugMove && Home.Decorating() && FreeRug.Equals(FVector(-80.,0.,90.));
+    });
+    Key(156.74f,EKeys::Escape);
+    Household(157.10f,TEXT("cancel move stays in build mode"),855,[this](const FCompany&){
         return !bRugMove && Home.Decorating() && FreeRug.Equals(FVector(-80.,0.,90.));
     });
-    Key(156.75f,EKeys::Escape);
-    At(157.28f,[Passed](){
+    Key(157.36f,EKeys::Escape);
+    Household(157.75f,TEXT("leave build mode with the original rug"),855,[this](const FCompany&){
+        return !Home.Decorating() && !bRugMove && FreeRug.Equals(FVector(-80.,0.,90.));
+    });
+    At(158.05f,[Passed](){
         if (*Passed) { UE_LOG(LogTemp,Display,TEXT("VECTRA_HOME_PASS")); }
         FPlatformMisc::RequestExit(false);
     });

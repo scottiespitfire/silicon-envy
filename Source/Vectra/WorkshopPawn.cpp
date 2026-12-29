@@ -42,6 +42,7 @@ void AWorkshopPawn::BeginPlay()
 
 void AWorkshopPawn::SetWalking(bool bActive)
 {
+    if(!bActive) { bSprint54=false; VisitIntent=FVector2D::ZeroVector; }
     if (bActive == bWalking) return;
     bWalking = bActive;
     WalkVelocity = FVector2D::ZeroVector;
@@ -111,12 +112,14 @@ void AWorkshopPawn::Tick(float DeltaSeconds)
     if (!bSkipMouseSample) PC->GetInputMouseDelta(MouseX, MouseY);
     bSkipMouseSample = false;
     // Mouse deltas already include Unreal's sensitivity and smoothing.
-    LookYaw += float(Turn.X) + MouseX * 1.5f * MouseSpeed;
-    LookPitch += float(Turn.Y) + MouseY * 1.5f * MouseSpeed;
+    LookYaw += float(Turn.X) + MouseX * (Bindings.bInvertX ? -1.5f : 1.5f) * MouseSpeed;
+    LookPitch += float(Turn.Y) + MouseY * (Bindings.bInvertY ? -1.5f : 1.5f) * MouseSpeed;
     ApplyLook();
 
     const FVector2D Keys(Axis(EKeys::W, EKeys::S), Axis(EKeys::D, EKeys::A));
-    const double Speed = PC->IsInputKeyDown(Bindings.Key(EKeys::LeftShift)) ? 330. : 205.;
+    const FKey& Sprint54=Bindings.Key(EKeys::LeftShift);
+    if(Bindings.bToggleSprint && PC->WasInputKeyJustPressed(Sprint54)) bSprint54=!bSprint54;
+    const double Speed=(Bindings.bToggleSprint ? bSprint54 : PC->IsInputKeyDown(Sprint54)) ? 330. : 205.;
     const FVector2D Target = Keys.GetSafeNormal().GetRotated(LookYaw) * Speed;
     if (bVisitControlled)
     {

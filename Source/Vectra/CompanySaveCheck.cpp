@@ -16,8 +16,14 @@ namespace Vectra
     bool CheckCompanySaveFiles()
     {
 #if UE_BUILD_DEVELOPMENT
-        if (!FParse::Param(FCommandLine::Get(), TEXT("VectraSaveTest")) ||
-            !FParse::Param(FCommandLine::Get(), TEXT("VectraSaveWrite"))) return false;
+        bool Scratch54=false;
+#if WITH_DEV_AUTOMATION_TESTS
+        FString User54;
+        Scratch54=FParse::Param(FCommandLine::Get(),TEXT("UE54Scratch")) &&
+            FParse::Value(FCommandLine::Get(),TEXT("UserDir="),User54) && !User54.IsEmpty();
+#endif
+        if (!Scratch54 && (!FParse::Param(FCommandLine::Get(), TEXT("VectraSaveTest")) ||
+            !FParse::Param(FCommandLine::Get(), TEXT("VectraSaveWrite")))) return false;
 
 #define VECTRA_SAVE_REQUIRE(Condition) \
         do { if (!(Condition)) { UE_LOG(LogTemp, Error, TEXT("Save file check failed at line %d: %s"), \
@@ -29,7 +35,7 @@ namespace Vectra
         constexpr int32 AfterPrinter=FWorkshopProgress::WorktopBytes+FWorkshopProgress::AfterWorktop;
         constexpr int32 AfterBasil=FWorkshopProgress::AfterHarvest+FWorkshopProgress::AfterScores;
         constexpr int32 AfterEgg=FWorkshopProgress::PrinterBytes+AfterPrinter;
-        const FString Folder = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGamesQA"));
+        const FString Folder = FPaths::Combine(FPaths::ProjectSavedDir(), Scratch54 ? TEXT("UE54Scratch") : TEXT("SaveGamesQA"));
         const FString PaidPath = FPaths::Combine(Folder, TEXT("Company2.sav"));
         const FString InboundPath = FPaths::Combine(Folder, TEXT("Company3.sav"));
         const FString BackupPath = InboundPath + TEXT(".bak");
@@ -59,7 +65,7 @@ namespace Vectra
             Value.SavedUtc = 123;
             const FCompanySave Sentinel = Value;
             return LoadCompany(Slot, Value) == Status &&
-                Same(Value, Status == ESaveStatus::Empty || Status == ESaveStatus::Invalid ? Sentinel : Expected);
+                Same(Value, Status == ESaveStatus::Empty || Status == ESaveStatus::Invalid || Status == ESaveStatus::Newer ? Sentinel : Expected);
         };
         const auto RoundTrip = [&](int32 Slot)
         {
@@ -1137,7 +1143,30 @@ namespace Vectra
         const int32 BondStart=Clean.Num()-4-FWorkshopProgress::ApartmentBytes;
         const int32 ConsoleEnd=Clean.Num()-4-AfterConsole;
         const int32 ChairFlag=ConsoleEnd-1-FWorkshopProgress::ConsoleBytes;
-        for (const int32 Offset : {4, 12, 25, CashOffset, LastPadByte, BondStart-25, BondStart, ChairFlag})
+        TArray<uint8> BeforeBackup54;
+        VECTRA_SAVE_REQUIRE(FFileHelper::LoadFileToArray(BeforeBackup54,*BackupPath));
+        for (const int32 HeaderOffset54 : {4,12})
+        {
+            auto Future54=Clean;
+            ++Future54[HeaderOffset54];
+            RefreshCrc(Future54);
+            for (bool Primary54 : {true,false})
+            {
+                const auto& First54=Primary54 ? Future54 : Clean;
+                const auto& Second54=Primary54 ? Clean : Future54;
+                VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(First54,*InboundPath) &&
+                    FFileHelper::SaveArrayToFile(Second54,*BackupPath) &&
+                    Expect(Delivery,ESaveStatus::Newer,Inbound) &&
+                    !SaveCompany(Delivery,Inbound) &&
+                    !SaveCompany(Delivery,Inbound,&Inbound,ESaveStatus::Valid) &&
+                    !SaveCompany(Delivery,Inbound,&Inbound,ESaveStatus::Recovered) &&
+                    Exact(InboundPath,First54) && Exact(BackupPath,Second54) && Exact(ArchivePath,Old));
+            }
+        }
+        VECTRA_SAVE_REQUIRE(FFileHelper::SaveArrayToFile(Clean,*InboundPath) &&
+            FFileHelper::SaveArrayToFile(BeforeBackup54,*BackupPath));
+        UE_LOG(LogTemp,Display,TEXT("VECTRA_FUTURE54_PASS protected=4"));
+        for (const int32 Offset : {25, CashOffset, LastPadByte, BondStart-25, BondStart, ChairFlag})
         {
             Broken = Clean;
             Broken[Offset] ^= 0x80;

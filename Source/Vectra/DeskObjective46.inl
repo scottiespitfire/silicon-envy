@@ -59,11 +59,12 @@ else if(!Invite46)
 // Only fresh presses after sitting down belong to an app. A held or
 // remapped movement key carried through the camera blend is not a shortcut.
 const auto DeskPress46=[&](const FKey& Key46){
-    if(!Pressed(Key46)) return false;
+    const FKey& Shortcut54=Walker ? Walker->Bindings.Desk(Key46) : Key46;
+    if(!Pressed(Shortcut54)) return false;
     const double Seated46=Clock-StationReadyAt;
     if(Seated46<0.) return false;
     if(Seated46<.09 && Walker)
         for(const auto& Default46 : {EKeys::W,EKeys::A,EKeys::S,EKeys::D,EKeys::E,EKeys::Left,EKeys::Right})
-            if(Key46==Walker->Bindings.Key(Default46)) return false;
-    return PlayerOwner->GetInputKeyTimeDown(Key46)<=Seated46+.01;
+            if(Shortcut54==Walker->Bindings.Key(Default46)) return false;
+    return PlayerOwner->GetInputKeyTimeDown(Shortcut54)<=Seated46+.01;
 };

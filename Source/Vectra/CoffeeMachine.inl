@@ -62,14 +62,16 @@ namespace Vectra
             const auto* Player=World ? World->GetFirstPlayerController() : nullptr;
             if (Player && !Brewing)
             {
-                const auto Press=[Player](const FKey& Key){return Player->WasInputKeyJustPressed(Key);};
+                const auto Press=[Player](const FKey& Key){const auto* Owner54=Cast<AWorkshopPawn>(Player->GetPawn()); return Player->WasInputKeyJustPressed(Owner54 ? Owner54->Bindings.Pointer(Key) : Key);};
                 const bool Finer=Press(EKeys::MouseScrollUp) || Press(EKeys::Equals) || Press(EKeys::Add);
                 const bool Coarser=Press(EKeys::MouseScrollDown) || Press(EKeys::Hyphen) || Press(EKeys::Subtract);
                 if (Adjust(int(Finer)-int(Coarser),int(Press(EKeys::RightBracket))-int(Press(EKeys::LeftBracket))))
                     Apply(Jet);
             }
             Prompt=TEXT("Brew espresso");
-            Status=FString::Printf(TEXT("Wheel or +/-   %s grind    /    [ ]   %s strength    /    %.1f s"),Grain(),Blend(),Finish());
+            const auto* Cook54=Player ? Cast<AWorkshopPawn>(Player->GetPawn()) : nullptr;
+            Status=FString::Printf(TEXT("%s or +/-   %s grind    /    [ ]   %s strength    /    %.1f s"),
+                Cook54 ? *Cook54->Bindings.PointerLabel() : TEXT("Wheel"),Grain(),Blend(),Finish());
         }
     };
 }

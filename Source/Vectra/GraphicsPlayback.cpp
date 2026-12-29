@@ -628,6 +628,11 @@ void AVectraLab::TestGraphics()
         Verify(bSettingsKeys && Walker->Bindings.bReference,TEXT("keyboard opens shortcuts reference"));
     });
     Key(43.10f,EKeys::Escape);
+    At(43.21f,[this,Verify](){
+        Verify(bSettings && bSettingsKeys && !Walker->Bindings.bReference && Mode->bCompanyPaused,
+            TEXT("Escape returns from shortcuts to controls without resuming play"));
+    });
+    Key(43.31f,EKeys::Escape);
     Key(43.52f,EKeys::H);
     At(43.82f,[this,Verify,InitialHints](){
         Verify(!bSettings && !Mode->bCompanyPaused && bWalkHints==*InitialHints,TEXT("previous walk key inactive"));

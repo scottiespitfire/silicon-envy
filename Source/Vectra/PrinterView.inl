@@ -34,9 +34,12 @@ if(RayValid)
 }
 const bool Table=RayValid && FMath::Abs(Spot.X)<=38.5 && FMath::Abs(Spot.Y)<=89.;
 const bool DropHere=Table && Click;
+const bool SingleDrop=!Unboxing && !Home.CanUndoDecor();
+const bool DirectDrop=SingleDrop && ((Click && AcceptHot) ||
+    (Pressed(EKeys::Enter) && (PlayerOwner->IsInputKeyDown(EKeys::LeftControl) || PlayerOwner->IsInputKeyDown(EKeys::RightControl))));
 const bool Accept=Pressed(EKeys::Enter) || (Click && AcceptHot) || DropHere;
 const FVector Prior=PrinterPreview;
-if(Click && CornerHot) PrinterPreview=FVector(-18.,72.,83.);
+if(Pressed(EKeys::C) || (Click && CornerHot)) PrinterPreview=FVector(-18.,72.,83.);
 else if(Pressed(EKeys::R)) PrinterPreview=FVector(-20.,53.,83.);
 else if(ForwardStep || SideStep)
 {
@@ -69,7 +72,8 @@ if(Accept && !SeatBlock)
     Home.PlaceSeat(Candidate);
     if(Home.PlacementIssue().IsEmpty() && Home.Seating()==Candidate)
     {
-        if(Unboxing) { CloseDecor(true); return; }
+        if(DirectDrop) Home.MarkDirectDrop54();
+        if(DirectDrop || Unboxing) { CloseDecor(true); return; }
         bMovePrinter=false;
         SyncWorkshop();
         Cue(Vectra::UiConfirm);
@@ -115,15 +119,19 @@ Border(-8.,8.,8.,89.45,false);
 Border(-18.5,-7.8,4.4,75.4,true);
 Round(40,40,330,241,6,Graphite);
 Text(Unboxing ? TEXT("Install printer") : TEXT("Move printer"),60,55,25,White,0,true,286);
-Text(TEXT("Arrows    Move 5 cm"),60,100,19,White,0,true);
+Text(Vectra::PlacementDirections54(Walker->Bindings)+TEXT("    Move 5 cm"),60,100,19,White,0,true,286);
 Text(TEXT("Shift     Fine adjustment"),60,130,19,White,0,true);
-Text(TEXT("R         Reset position"),60,160,19,White,0,true);
+Text(Walker->Bindings.BuildLabel(EKeys::R)+TEXT("         Reset position"),60,160,19,White,0,true,286);
 Text(TEXT("Dashes   Label   /   Amber   Mailer"),60,192,16,Lime,0,true,290);
 Round(50,226,310,45,5,CornerHot ? Hairline : SurfaceUI);
-Text(TEXT("Try front right corner"),205,236,19,White,.5f,true,284);
+Text(Walker->Bindings.BuildLabel(EKeys::C)+TEXT("   Try front right corner"),205,236,19,White,.5f,true,284);
 Round(355,789,890,69,6,Graphite);
 Round(362,796,174,53,4,CancelHot ? Hairline : SurfaceUI);
 Text(TEXT("Esc   Cancel"),449,810,20,White,.5f,true);
-Text(SeatBlock ? SeatBlock : Unboxing ? TEXT("Click a clear spot to install") : TEXT("Place, then Apply to keep"),788,810,20,Tint,.5f,true,486);
+const FString DropHint=SingleDrop ?
+    Walker->Bindings.Label(EKeys::LeftMouseButton)+TEXT(" stages   /   Ctrl+")+
+        Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" places now") :
+    Unboxing ? TEXT("Choose a clear spot to install") : TEXT("Stage here, then Apply the group");
+Text(SeatBlock ? SeatBlock : *DropHint,788,810,19,Tint,.5f,true,486);
 Round(1040,796,198,53,4,SeatBlock ? Hairline : AcceptHot ? HoverLime : Signal);
-Text(Unboxing ? TEXT("Enter  Install") : TEXT("Enter  Place"),1139,810,20,SeatBlock ? MutedUI : Graphite,.5f,true,182);
+Text(Unboxing ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("  Install") : SingleDrop ? TEXT("Place now") : Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("  Stage"),1139,810,20,SeatBlock ? MutedUI : Graphite,.5f,true,182);

@@ -106,15 +106,17 @@
             TEXT("A / D    Align the cards"),TEXT("W / S    Adjust the lean"),TEXT("Space    Place / retry"),0x89D896}
     };
     static_assert(UE_ARRAY_COUNT(Carts)==Vectra::AfterHours::FConsole::GameCount);
+    const auto& CabinetKeys54=Walker->Bindings;
+    const auto CabinetPress54=[&](const FKey& K){return Pressed(CabinetKeys54.ArcadeKey(K));};
     const auto CartButton=[&](float X,float Y,float W,const TCHAR* Title,bool Main)
     {
         const bool Hot=Over(X,Y,W,46.f);
         CabinetUI.Chip(X,Y,W,46,Main ? (Hot?StudioWhite:StudioLime) : (Hot?StudioRule:StudioPanel),5.f);
-        CabinetUI.Type(Title,X+W*.5f,Y+23.f,19,Main?StudioInk:StudioWhite,600,.5f,W-20);
+        CabinetUI.Type(CabinetKeys54.ArcadeHint(Title),X+W*.5f,Y+23.f,19,Main?StudioInk:StudioWhite,600,.5f,W-20);
         return Click && Hot;
     };
-    const auto CartKey=[&](const FKey& Key){return PlayerOwner->IsInputKeyDown(Key);};
-    const bool BackButton=Pressed(EKeys::BackSpace) || Pressed(EKeys::B) || Pressed(EKeys::Escape);
+    const auto CartKey=[&](const FKey& Key){return Down54(CabinetKeys54.ArcadeKey(Key));};
+    const bool BackButton=Pressed(EKeys::BackSpace) || CabinetPress54(EKeys::B) || Pressed(EKeys::Escape);
     CabinetUI.Rect(80,109,1440,685,StudioInk);
     const bool bReturnedToShelf=Arcade.Active>=0 && (BackButton || (Click && Over(1126,727,362,46)));
     if (bReturnedToShelf)
@@ -129,14 +131,14 @@
         }
         const bool SwitchShelf=CartButton(965,120,342,Arcade.Selected<6 ? TEXT("T   Table games") :
             Arcade.Selected<12 ? TEXT("T   Hobbies") : TEXT("T   Cartridges"),false);
-        if (SwitchShelf || Pressed(EKeys::T)) { Arcade.NextPage(); Cue(Vectra::UiNavigate); }
+        if (SwitchShelf || CabinetPress54(EKeys::T)) { Arcade.NextPage(); Cue(Vectra::UiNavigate); }
         const bool HobbyButton=CartButton(732,120,215,TEXT("H   Hobbies"),false);
-        if(HobbyButton || Pressed(EKeys::H)) { Arcade.Hobbies(); Cue(Vectra::UiNavigate); }
+        if(HobbyButton || CabinetPress54(EKeys::H)) { Arcade.Hobbies(); Cue(Vectra::UiNavigate); }
         const int Bank=Arcade.Selected/6;
-        const int HX=(Pressed(EKeys::D)||Pressed(EKeys::Right))-(Pressed(EKeys::A)||Pressed(EKeys::Left));
-        const int HY=(Pressed(EKeys::S)||Pressed(EKeys::Down))-(Pressed(EKeys::W)||Pressed(EKeys::Up));
+        const int HX=(CabinetPress54(EKeys::D)||Pressed(EKeys::Right))-(CabinetPress54(EKeys::A)||Pressed(EKeys::Left));
+        const int HY=(CabinetPress54(EKeys::S)||Pressed(EKeys::Down))-(CabinetPress54(EKeys::W)||Pressed(EKeys::Up));
         if (HX || HY) { Arcade.Move(HX,HY); Cue(Vectra::UiNavigate); }
-        int LaunchIndex=(!bReturnedToShelf && (Pressed(EKeys::Enter)||Pressed(EKeys::SpaceBar))) ? Arcade.Selected : -1;
+        int LaunchIndex=(!bReturnedToShelf && (Pressed(EKeys::Enter)||CabinetPress54(EKeys::SpaceBar))) ? Arcade.Selected : -1;
         CabinetUI.Type(TEXT("AFTER HOURS"),112,145,31,StudioWhite,700);
         CabinetUI.Body(Bank==2?TEXT("Choose a hobby"):Bank==1?TEXT("Choose a table game"):TEXT("Choose a cartridge"),385,146,22,StudioMuted);
         CartArt.Geometry.Reserve(8800);
@@ -165,8 +167,8 @@
                 FString::Printf(TEXT("BEST %d"),Arcade.Best[I]),X+428,Y+229,17,StudioMuted,600,1,167);
         }
         PresentArt();
-        CabinetUI.Type(bOnSofa ? TEXT("WASD  Select    Enter  Play    B / Esc  Close    More games on Desktop")
-            : TEXT("WASD  Select    Enter  Play    B / Esc  Close    Desktop: 6 Power Path / 7 Cloud Courier"),112,758,18,StudioMuted);
+        CabinetUI.Type(CabinetKeys54.ArcadeHint(bOnSofa ? TEXT("WASD  Select    Enter  Play    B / Esc  Close    More games on Desktop")
+            : TEXT("WASD  Select    Enter  Play    B / Esc  Close    Desktop: 6 Power Path / 7 Cloud Courier")),112,758,18,StudioMuted);
         CabinetUI.Body(Bank==2?TEXT("Hobbies last this session."):Bank==1?TEXT("Table scores last this session."):TEXT("Best scores stay with your company."),1485,758,19,StudioBody,1,510);
         if (LaunchIndex>=0)
         {
@@ -181,9 +183,9 @@
     CartButton(1126,727,362,TEXT("B   All games"),false);
     const bool Finished=Arcade.Finished(PlayingIndex);
     const bool Stopped=Arcade.Paused || Finished;
-    const bool Restart=Stopped && (Pressed(EKeys::R) ||
+    const bool Restart=Stopped && (CabinetPress54(EKeys::R) ||
         (Finished && Pressed(EKeys::Enter)) || CartButton(1126,611,362,TEXT("R   New round"),false));
-    const bool Toggle=!Finished && (Pressed(EKeys::P) ||
+    const bool Toggle=!Finished && (CabinetPress54(EKeys::P) ||
         CartButton(1126,669,362,Arcade.Paused?TEXT("P   Resume"):TEXT("P   Pause"),Arcade.Paused));
     if(Restart || Toggle)
     {
@@ -204,9 +206,9 @@
     CabinetUI.Body(Info.Goal1,1126,207,25,StudioWhite,0,362);
     CabinetUI.Body(Info.Goal2,1126,241,25,StudioWhite,0,362);
     CabinetUI.Rect(1126,282,362,1,StudioRule);
-    CabinetUI.Type(Info.Pad1,1126,317,19,StudioBody,600,0,362);
-    CabinetUI.Type(Info.Pad2,1126,354,19,StudioBody,600,0,362);
-    CabinetUI.Type(Info.Pad3,1126,391,19,StudioBody,600,0,362);
+    CabinetUI.Type(CabinetKeys54.ArcadeHint(Info.Pad1),1126,317,19,StudioBody,600,0,362);
+    CabinetUI.Type(CabinetKeys54.ArcadeHint(Info.Pad2),1126,354,19,StudioBody,600,0,362);
+    CabinetUI.Type(CabinetKeys54.ArcadeHint(Info.Pad3),1126,391,19,StudioBody,600,0,362);
 
     int HeldBits=0, PressBits=0;
     const auto Pad=[&](int Bit,const FKey& Key,const FKey& Alt,float X,float Y,float W,const TCHAR* Caption)
@@ -214,9 +216,9 @@
         const bool Hit=Over(X,Y,W,54.f);
         const bool Holding=CartKey(Key) || CartKey(Alt) || (Hit && CartKey(EKeys::LeftMouseButton) && Clock>=AllowClickAt);
         if(Holding) HeldBits|=Bit;
-        if(Pressed(Key) || Pressed(Alt) || (Hit && Click)) PressBits|=Bit;
+        if(CabinetPress54(Key) || Pressed(Alt) || (Hit && Click)) PressBits|=Bit;
         CabinetUI.Chip(X,Y,W,54,Holding?InkColor:Hit?StudioRule:StudioPanel,7);
-        CabinetUI.Type(Caption,X+W*.5f,Y+27,19,Holding?StudioInk:StudioWhite,700,.5f,W-12);
+        CabinetUI.Type(CabinetKeys54.ArcadeLabel(Key),X+W*.5f,Y+27,19,Holding?StudioInk:StudioWhite,700,.5f,W-12);
     };
     Pad(1,EKeys::A,EKeys::Left,1126,512,57,TEXT("A"));
     Pad(2,EKeys::D,EKeys::Right,1254,512,57,TEXT("D"));
@@ -250,6 +252,6 @@
         CabinetUI.Rect(112,177,960,540,StudioInk.CopyWithNewOpacity(.56f));
         CabinetUI.Type(TEXT("PAUSED"),592,447,39,StudioWhite,700,.5f);
     }
-    CabinetUI.Type(Arcade.Finished(PlayingIndex)?TEXT("Round complete    /    R   Play again"):TEXT("WASD or arrows   Move       Space   Action       P   Pause"),112,757,19,StudioMuted);
+    CabinetUI.Type(CabinetKeys54.ArcadeHint(Arcade.Finished(PlayingIndex)?TEXT("Round complete    /    R   Play again"):TEXT("WASD or arrows   Move       Space   Action       P   Pause")),112,757,19,StudioMuted);
     return;
 }

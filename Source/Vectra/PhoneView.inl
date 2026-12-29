@@ -4,7 +4,7 @@
 {
     const double WorldNow=GetWorld()->GetTimeSeconds();
     const bool CoOpGuest = IsCoopGuest();
-    const bool PhoneAllowed=!bEntry36 && !bTitle && !bSettings && !Home.Decorating() && !SlidingRail &&
+    const bool PhoneAllowed=!CoopBot.Dialogue.bChatOpen && !bBotChatEscConsumed && !bEntry36 && !bTitle && !bSettings && !Home.Decorating() && !SlidingRail &&
         !bInspectWeather && !Entertainment.CameraActive && !Entertainment.Console.IsOpen() &&
         !bSaveFailed && !CoOpGuest && PizzaState!=3;
     int32 UnpackedCount=0;
@@ -34,8 +34,8 @@
                 if(!bMuted && !HasDelivery && AirAge47<0.)
                     Fixture(TEXT("RingCall"),Local,.32f*Vectra::NoticeGain(GetWorld()));
                 if(!bPhoneOpen && WorldNow>=ToastUntil && AirAge47<0.)
-                    ShowToast(FString::Printf(TEXT("%s   /   Q  1  C"),
-                        UTF8_TO_TCHAR(Vectra::LateShift47::Message(Clip).Name)),4.5f);
+                    ShowToast(FString::Printf(TEXT("%s   /   %s  1  %s"),
+                        UTF8_TO_TCHAR(Vectra::LateShift47::Message(Clip).Name),*WalkKeys.Label(EKeys::Q),*WalkKeys.PhoneLabel(EKeys::C)),4.5f);
                 break;
             }
         }
@@ -84,7 +84,7 @@
 
     const bool WasPhoneOpen=bPhoneOpen;
     if (!PhoneAllowed) bPhoneOpen=false;
-    else if (!bEntry36 && (QuickAction49==EQuick49::Phone || (Walker->Bindings.Key(EKeys::Q)==EKeys::Q && PlayerOwner->WasInputKeyJustPressed(EKeys::Q))))
+    else if (!bEntry36 && (QuickAction49==EQuick49::Phone || (PlayerOwner->WasInputKeyJustPressed(WalkKeys.Key(EKeys::Q)))))
     {
         bPhoneOpen=!bPhoneOpen;
         if (bPhoneOpen)
@@ -103,6 +103,7 @@
         bPhoneOpen=false;
         if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneClose);
     }
+    if(WasPhoneOpen && !bPhoneOpen) bWaitPrimary54=bWaitSecondary54=true;
     // Unlock cursor & pause walking while phone is raised so direct app clicks work cleanly.
     if (bPhoneOpen && PhoneAllowed && !bPhoneCursor)
     {
@@ -126,7 +127,7 @@
     }
 
     // Input handling while the 3D smartphone is raised.
-    if (bPhoneOpen && PhoneAllowed)
+    if (bPhoneOpen && WasPhoneOpen && PhoneAllowed)
     {
         const auto Feedback=[&](const FString& Msg)
         {
@@ -135,7 +136,7 @@
         };
 
         const int32 StartTab=PhoneTab;
-        const auto HitPhoneKey=[&](const FKey& Key){ return PlayerOwner->WasInputKeyJustPressed(Key); };
+        const auto HitPhoneKey=[&](const FKey& Key){ return Key.IsMouseButton() ? Press54(Key) : Press54(WalkKeys.PhoneKey(Key)); };
         for (int32 K=0; K<Vectra::PhoneLayout::AppCount; ++K)
         {
             static const FKey NumKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
@@ -266,10 +267,10 @@
         if (PhoneTab==0)
         {
             // Home screen wraps in both directions.
-            const int32 DX=int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Right) || PlayerOwner->WasInputKeyJustPressed(EKeys::D))-
-                           int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Left) || PlayerOwner->WasInputKeyJustPressed(EKeys::A));
-            const int32 DY=int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Down) || PlayerOwner->WasInputKeyJustPressed(EKeys::S))-
-                           int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Up) || PlayerOwner->WasInputKeyJustPressed(EKeys::W));
+            const int32 DX=int32(Press54(EKeys::Right) || HitPhoneKey(EKeys::D))-
+                           int32(Press54(EKeys::Left) || HitPhoneKey(EKeys::A));
+            const int32 DY=int32(Press54(EKeys::Down) || HitPhoneKey(EKeys::S))-
+                           int32(Press54(EKeys::Up) || HitPhoneKey(EKeys::W));
             if (DX!=0 || DY!=0)
             {
                 int32 Col=PhoneHomeCursor%3, Row=PhoneHomeCursor/3;
@@ -288,15 +289,15 @@
         else
         {
             const int32 Step=
-                int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Down) || PlayerOwner->WasInputKeyJustPressed(EKeys::S) || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown))-
-                int32(PlayerOwner->WasInputKeyJustPressed(EKeys::Up) || PlayerOwner->WasInputKeyJustPressed(EKeys::W) || PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp));
+                int32(Press54(EKeys::Down) || HitPhoneKey(EKeys::S) || Press54(EKeys::MouseScrollDown))-
+                int32(Press54(EKeys::Up) || HitPhoneKey(EKeys::W) || Press54(EKeys::MouseScrollUp));
             if (Step!=0 && StartTab==PhoneTab)
             {
                 if (PhoneTab==3) { PhonePizzaRow=(PhonePizzaRow+Step+3)%3; if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab); }
                 else if (PhoneTab==4) { PhoneGearRow=(PhoneGearRow+Step+7)%7; if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab); }
                 else if (PhoneTab==5) { PhoneShopRow=(PhoneShopRow+Step+2)%2; if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab); }
             }
-            if (PhoneTab==6 && (PlayerOwner->WasInputKeyJustPressed(EKeys::Left) || PlayerOwner->WasInputKeyJustPressed(EKeys::Right) || PlayerOwner->WasInputKeyJustPressed(EKeys::Tab)))
+            if (PhoneTab==6 && (Press54(EKeys::Left) || Press54(EKeys::Right) || Press54(EKeys::Tab)))
             {
                 PhoneGoalsPage=1-PhoneGoalsPage;
                 if (!bMuted) Vectra::PlayStudioCue(GetWorld(),Vectra::UiPhoneTab);
@@ -326,7 +327,7 @@
             else if (PhoneTab==4)
             {
                 const bool ShiftHeld=PlayerOwner->IsInputKeyDown(EKeys::LeftShift) || PlayerOwner->IsInputKeyDown(EKeys::RightShift);
-                ArrangeAll|=ShiftHeld && PlayerOwner->WasInputKeyJustPressed(EKeys::U) && MoveInBits!=0x7F;
+                ArrangeAll|=ShiftHeld && HitPhoneKey(EKeys::U) && MoveInBits!=0x7F;
                 if((ArrangeAll || Trigger) && !CanUnpack) Feedback(TEXT("Put down what you're holding first."));
                 else if(ArrangeAll)
                 {
@@ -467,7 +468,7 @@
     }
 
     // Compact [Q] PHONE chip beside [H] CONTROLS.
-    if (ShowTip && PhoneAllowed && !bWalkHints && HasAlert && !HomeArrival && Walker->Bindings.Key(EKeys::Q)==EKeys::Q)
+    if (ShowTip && PhoneAllowed && !bWalkHints && HasAlert && !HomeArrival )
     {
         const float PChipW=106.f;
         const float PX=HudW-121.f-HintWidth-10.f-PChipW;
@@ -495,7 +496,7 @@
                 StudioLime);
         }
         PFill.Flush(Canvas);
-        HudUI.Type(TEXT("Q"),PX+19.f,PY+18.f,15,StudioLime,700,.5f,18);
+        HudUI.Type(WalkKeys.Label(EKeys::Q),PX+19.f,PY+18.f,15,StudioLime,700,.5f,18);
         HudUI.Type(TEXT("PHONE"),PX+37.f,PY+18.f,15,bPhoneOpen ? StudioLime : StudioWhite,600,0.f,62);
     }
 
@@ -509,7 +510,7 @@
             TEXT("");
         const FString BotTitle=FString::Printf(TEXT("%s  •  %s%s"),
             Vectra::FCoopBot::CastName(CoopBot.StyleId),Vectra::FCoopBot::ModeName(CoopBot.Mode),RoleTag);
-        const FString BotKeys=TEXT("Tab    Companion actions");
+        const FString BotKeys=WalkKeys.Label(EKeys::X)+TEXT("    Companion actions");
         // Keep both lines readable on smaller screens.
         const float BW=FMath::Max(430.f,FMath::Max(HudTextWidth(BotKeys,13.f),HudTextWidth(BotTitle,14.5f))+64.f);
         const float BH=52.f;
@@ -592,7 +593,7 @@
             const bool HasMouse=PlayerOwner && PlayerOwner->GetMousePosition(CursorX,CursorY);
             const float VMX=HasMouse ? CursorX/HudScale : -1.f;
             const float VMY=HasMouse ? CursorY/HudScale : -1.f;
-            const bool MouseClick=PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+            const bool MouseClick=PlayerOwner && Press54(EKeys::LeftMouseButton);
             const float CellW=(CW-24.f)/6.f;
             int32 HoveredPill=INDEX_NONE;
             for (int32 K=0; K<NumQ && K<6; ++K)
@@ -647,7 +648,7 @@
                     StudioLime.CopyWithNewOpacity(Hot ? .34f : .20f));
             }
             QFill.Flush(Canvas);
-            HudUI.Type(FString::Printf(TEXT("TALK TO %s  (%s)  —  Click or press 1–6  •  G / ESC close"),
+            HudUI.Type(FString::Printf(TEXT("TALK TO %s  (%s)  —  Click or press 1-6   /   Esc close"),
                 *FString(Vectra::FCoopBot::CastName(CoopBot.StyleId)).ToUpper(),*CoopBot.Dialogue.BackendLabel()),
                 CX+16.f,CY+15.f,12.5f,StudioLime,700,0.f,CW-32.f);
             for (int32 K=0; K<NumQ && K<6; ++K)

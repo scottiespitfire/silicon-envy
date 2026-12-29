@@ -20,7 +20,7 @@ if(Home.Painting())
         int Lane=INDEX_NONE;
         const bool Focus=bAutomated || FSlateApplication::Get().IsActive();
         if(Focus && PlayerOwner->IsInputKeyDown(EKeys::F)) Lane=Home.FirstUnpainted();
-        if(Focus && Mouse && (Click || PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton)) &&
+        if(Focus && Mouse && (Click || Down54(EKeys::LeftMouseButton)) &&
             MX>370 && MX*Scale+Left>=Low.X && MX*Scale+Left<HighPoint.X &&
             MY*Scale+Top>=HighPoint.Y && MY*Scale+Top<=Low.Y)
             Lane=FMath::FloorToInt(Home.Lanes*(MX*Scale+Left-Low.X)/(HighPoint.X-Low.X));
@@ -46,10 +46,10 @@ if(Home.Painting())
     Readout(FString::FromInt(Done)+TEXT("%"),340,521,21,Lime,1.f);
     Round(60,557,280,6,3,Hairline);
     if(Done>0) Round(60,557,2.8f*Done,6,3,Lime);
-    Text(Ready ? TEXT("Ready for inspection") : TEXT("Hold click on each strip"),60,578,21,White,0,true,280);
-    Text(Ready ? TEXT("R   Start over") : TEXT("Hold F to roll   /   R to reset"),60,611,19,MutedUI,0,false,280);
+    Text(Ready ? TEXT("Ready for inspection") : (TEXT("Hold ")+Walker->Bindings.Label(EKeys::LeftMouseButton)+TEXT(" on a strip")),60,578,21,White,0,true,280);
+    Text(Ready ? Walker->Bindings.BuildLabel(EKeys::R)+TEXT("   Start over") : TEXT("Hold F to roll   /   ")+Walker->Bindings.BuildLabel(EKeys::R)+TEXT(" to reset"),60,611,19,MutedUI,0,false,280);
     Round(60,654,280,54,6,Ready ? Lime : Hairline);
-    Text(TEXT("Enter   Keep paint"),200,669,22,Ready ? Graphite : MutedUI,.5f,true);
+    Text(Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("   Keep paint"),200,669,22,Ready ? Graphite : MutedUI,.5f,true);
     Text(TEXT("Esc   Cancel"),200,730,21,Over(60,720,280,44) ? Lime : White,.5f);
     return;
 }
@@ -68,13 +68,14 @@ if (bTVDecor)
     {
         if (Home.CanUndoDecor()) Home.UndoDecor();
     }
-    else if (Pressed(EKeys::Tab) || (Click && (Home.OnStand() ? TVWallHot : TVStandHot)))
+    else if (Pressed(EKeys::Tab) || (Home.OnStand() ? Pressed(EKeys::Right) : Pressed(EKeys::Left)) ||
+        (Click && (Home.OnStand() ? TVWallHot : TVStandHot)))
         Home.PreviewTV();
 
     const FStudioUI TVUI(Canvas,Left,Top,Scale);
     TVUI.Chip(248,782,1104,80,StudioInk.CopyWithNewOpacity(.96f),10);
     TVUI.Type(TEXT("TV placement"),273,810,21,StudioWhite,700,0,162);
-    TVUI.Type(TEXT("Tab to switch"),273,834,17,StudioMuted,500,0,162);
+    TVUI.Type(Walker->Bindings.BuildLabel(EKeys::Left)+TEXT(" / ")+Walker->Bindings.BuildLabel(EKeys::Right),273,834,17,StudioMuted,500,0,162);
     const auto TVChoice=[&](float X,float Width,const TCHAR* Label,bool Chosen,bool Hot)
     {
         TVUI.Field(X,798,Width,48,Chosen ? StudioLime : Hot ? StudioMuted : StudioRule,
@@ -90,11 +91,11 @@ if (bTVDecor)
     TVChoice(630,193,TEXT("Wall mount"),!Home.OnStand(),TVWallHot);
     TVUI.Rect(841,802,1,40,StudioRule);
     if (TVUndoHot && Home.CanUndoDecor()) TVUI.Rect(860,798,108,48,StudioRule);
-    TVUI.Type(TEXT("Z  Undo"),914,822,19,Home.CanUndoDecor() ? StudioWhite : StudioMuted,600,.5f,98);
+    TVUI.Type((Walker->Bindings.Build(EKeys::Z)==EKeys::Z ? FString(TEXT("Ctrl+Z Undo")) : Walker->Bindings.BuildLabel(EKeys::Z)+TEXT(" Undo")),914,822,16,Home.CanUndoDecor() ? StudioWhite : StudioMuted,600,.5f,98);
     if (TVCancelHot) TVUI.Rect(983,798,156,48,StudioRule);
     TVUI.Type(TEXT("Esc  Cancel"),1061,822,19,StudioWhite,600,.5f,144);
     TVUI.Chip(1151,798,184,48,TVApplyHot ? HoverLime : StudioLime,7);
-    TVUI.Type(TEXT("Enter  Apply"),1243,822,20,StudioInk,700,.5f,164);
+    TVUI.Type(Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("  Apply"),1243,822,20,StudioInk,700,.5f,164);
     return;
 }
 static_assert(Vectra::FHomeControls::DecorRows==12);
@@ -159,6 +160,11 @@ if (bRugMove)
 {
     const bool InstallingBench=bMoveBay && Home.Installing();
     const bool MovingStation=bMoveDesk || bMoveBay || bMoveChair;
+    // Once a draft has edits, drops join the batch until Apply. A clean
+    // draft also supports instant placement without a second confirmation.
+    const bool SingleDrop=!InstallingBench && PendingCarton==INDEX_NONE && !Home.CanUndoDecor();
+    const bool DirectKey=Pressed(EKeys::Enter) &&
+        (PlayerOwner->IsInputKeyDown(EKeys::LeftControl) || PlayerOwner->IsInputKeyDown(EKeys::RightControl));
     const float MoveHelpHeight=(MovingStation || bMoveConsole) ? 320.f : 252.f;
     const bool OnHelp=Over(32,40,352,MoveHelpHeight);
     const bool RoomHot=MovingStation && Over(46,245,324,35);
@@ -181,7 +187,7 @@ if (bRugMove)
     const bool Freehand=PlayerOwner->IsInputKeyDown(EKeys::LeftAlt) || PlayerOwner->IsInputKeyDown(EKeys::RightAlt);
     if (Pressed(EKeys::G)) bRugGrid=!bRugGrid;
     const bool Snap=bRugGrid && !Freehand;
-    const bool SwitchRoom=((!SeatMove || bMoveDesk || bMoveChair) && Pressed(EKeys::Tab)) || (Click && RoomHot);
+    const bool SwitchRoom=((!SeatMove || bMoveDesk || bMoveChair) && (Pressed(EKeys::M) || Pressed(EKeys::Tab))) || (Click && RoomHot);
     const bool TuckHot=bMoveChair && Over(46,286,324,33);
     auto AlignedChair=Home.Seating();
     if(bMoveChair) WorkshopMovement::AlignChair(AlignedChair,Home.DeskOffset().X);
@@ -202,7 +208,7 @@ if (bRugMove)
         bRugNorth=!bRugNorth;
         bRugEye=false;
         // Carry the whole station across with its local grip and angle.
-        // Tab for the rug still changes the camera only.
+        // For a rug only the camera crosses rooms.
         if (MovingStation) RugPreview.Y+=bRugNorth ? 460. : -460.;
     }
     if (EyeView) bRugEye=!bRugEye;
@@ -213,7 +219,7 @@ if (bRugMove)
     const int Along=Pressed(EKeys::Up) ? 1 : Pressed(EKeys::Down) ? -1 : 0;
     const int Across=Pressed(EKeys::Right) ? 1 : Pressed(EKeys::Left) ? -1 : 0;
     const FVector2D Pointer(MX,MY);
-    const bool PointerMoved=Mouse && !((SeatMove || InstallingBench) && RugMouse.X<0.) && !Pointer.Equals(RugMouse,.01);
+    const bool PointerMoved=Mouse && Clock>=AllowClickAt && (((SeatMove || InstallingBench) && RugMouse.X<0.) ? Click : !Pointer.Equals(RugMouse,.01));
     if (Mouse) RugMouse=Pointer;
     FVector Hit=FVector::ZeroVector;
     const bool OnFloor=!OnBar && !OnHelp && RugFloor(Hit);
@@ -274,7 +280,8 @@ if (bRugMove)
             Seating.ChairYaw=RugPreview.Z;
         }
     }
-    // A second press places without moving the pointer back across the floor.
+    // A second tuck press places without moving the pointer across the floor.
+    const bool DirectDrop=SingleDrop && (DirectKey || (Click && (OnFloor || PlaceMove))) && !Tuck;
     const bool PlaceRequested=Tuck ? Aligned : !(MovingStation && SwitchRoom) &&
         (Pressed(EKeys::Enter) || (Click && (OnFloor || PlaceMove)));
     if ((SeatMove || bMoveBay) && (Adjusted || PlaceRequested))
@@ -295,6 +302,7 @@ if (bRugMove)
         if(bMoveBay)
         {
             Home.MoveBay(RugPreview);
+            if(!Home.PlacementIssue().IsEmpty()) return;
             // A boxed purchase finishes here. CloseDecor owns the delivery
             // transaction and its single confirmation sound.
             if (InstallingBench) { CloseDecor(true); return; }
@@ -310,7 +318,8 @@ if (bRugMove)
             Cue(Vectra::UiConfirm);
         }
         else KeepRug(RugPreview);
-        if(PendingCarton!=INDEX_NONE && !bRugMove) CloseDecor(true);
+        if(DirectDrop && !bRugMove) Home.MarkDirectDrop54();
+        if((DirectDrop || PendingCarton!=INDEX_NONE) && !bRugMove) CloseDecor(true);
         return;
     }
     const auto Outline=Fits ? HoverLime : WarnAmber;
@@ -345,15 +354,15 @@ if (bRugMove)
     Round(32,40,352,MoveHelpHeight,5,Graphite.CopyWithNewOpacity(.94f));
     Text(InstallingBench ? TEXT("Install bench") : bMoveDesk ? TEXT("Move desk") : bMoveConsole ? TEXT("Move cabinet") : bMoveSofa ? TEXT("Move sofa") : bMoveChair ? TEXT("Move chair") : bMoveBay ? TEXT("Move bench") : TEXT("Move rug"),53,56,26,White,0,true,207);
     Readout(FString::Printf(TEXT("%.0f deg"),RugPreview.Z),364,60,20,Outline,1);
-    const TCHAR* RugHints[]={TEXT("Mouse or arrows    Move"),TEXT("Wheel or Q / E    Rotate"),
+    const FString RugHints[]={TEXT("Mouse or ")+Vectra::PlacementDirections54(Walker->Bindings)+TEXT("   Move"),Walker->Bindings.PointerLabel()+TEXT(" or ")+Walker->Bindings.BuildLabel(EKeys::Q)+TEXT(" / ")+Walker->Bindings.BuildLabel(EKeys::E)+TEXT("    Rotate"),
         TEXT("Shift    Fine       Alt    Freehand"),Freehand ? TEXT("Freehand   /   Alt held") :
-        !bRugGrid ? TEXT("G    Grid off") : Fine ? TEXT("G    Grid on   /   1 cm") : TEXT("G    Grid on   /   10 cm"),
-        TEXT("A / D    Orbit       F    Switch view"),(SeatMove || bMoveBay) ? (PendingCarton!=INDEX_NONE ? TEXT("Enter places it here") : TEXT("Place, then Apply to keep")) : bRugNorth ? TEXT("Tab    View living room") : TEXT("Tab    View bedroom")};
+        !bRugGrid ? Walker->Bindings.BuildLabel(EKeys::G)+TEXT("    Grid off") : Fine ? Walker->Bindings.BuildLabel(EKeys::G)+TEXT("    Grid on   /   1 cm") : Walker->Bindings.BuildLabel(EKeys::G)+TEXT("    Grid on   /   10 cm"),
+        TEXT("A / D    Orbit       F    Switch view"),(SeatMove || bMoveBay) ? (PendingCarton!=INDEX_NONE ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" places it here") : SingleDrop ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" adds to a group") : TEXT("Apply to keep the group")) : bRugNorth ? Walker->Bindings.BuildLabel(EKeys::M)+TEXT("    View living room") : Walker->Bindings.BuildLabel(EKeys::M)+TEXT("    View bedroom")};
     for (int I=0;I<(MovingStation ? 5 : 6);++I) Text(RugHints[I],53,99+31*I,19,MutedUI,0,false,312);
     if (MovingStation)
     {
         Round(46,245,324,35,4,RoomHot ? HoverLime : Hairline);
-        Text(bRugNorth ? TEXT("Tab   Move to living room") : TEXT("Tab   Move to bedroom"),
+        Text(bRugNorth ? Walker->Bindings.BuildLabel(EKeys::M)+TEXT("   Move to living room") : Walker->Bindings.BuildLabel(EKeys::M)+TEXT("   Move to bedroom"),
             53,251,19,RoomHot ? Graphite : Lime,0,true,312);
         if(bMoveChair)
         {
@@ -361,11 +370,11 @@ if (bRugMove)
             Text(Aligned && Fits ? TEXT("T   Place under desk") : TEXT("T   Tuck under desk"),
                 53,292,19,TuckHot ? Graphite : Lime,0,true,312);
         }
-        else Text(InstallingBench ? TEXT("Enter installs the bench here.") :
+        else Text(InstallingBench ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" installs the bench here.") :
             bMoveDesk ? TEXT("PC and printer move with the desk.") : TEXT("The card and tools stay on the bench."),
             53,294,18,White,0,true,312);
-        Text(InstallingBench ? TEXT("Esc or Z keeps it in the box.") :
-            bMoveDesk ? TEXT("Move the chair separately.") : PendingCarton!=INDEX_NONE ? TEXT("Enter places it here.") : TEXT("Place, then Apply to keep."),
+        Text(InstallingBench ? TEXT("Esc keeps it in the box.") :
+            bMoveDesk ? TEXT("Move the chair separately.") : PendingCarton!=INDEX_NONE ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" places it here.") : SingleDrop ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" adds to a group.") : TEXT("Apply to keep the group."),
             53,322,18,MutedUI,0,false,312);
     }
     else if (bMoveConsole)
@@ -379,12 +388,15 @@ if (bRugMove)
     Round(361,793,878,69,5,Graphite);
     Round(374,804,147,46,4,CancelMove?Hairline:SurfaceUI);
     Text(TEXT("Esc   Cancel"),447,817,19,White,.5f,true);
+    const FString DropHint=SingleDrop ?
+        Vectra::PlacementDropHint54(Walker->Bindings) :
+        (InstallingBench ? TEXT("Choose a clear spot to install") :
+        PendingCarton!=INDEX_NONE ? TEXT("Choose a clear spot to place") : TEXT("Stage here, then Apply the group"));
     Text(Obstacle ? Obstacle : !Fits ? TEXT("Keep the rug inside one room, clear of walls.") :
-        InstallingBench ? (OnFloor ? TEXT("Click to install preview") : TEXT("Ready to install")) :
-        !OnFloor && !OnBar && Mouse ? TEXT("Point at the floor or press Enter to place.") :
-        TEXT("Fits here   /   Click to place"),786,815,21,Outline,.5f,true,500);
+        !OnFloor && !OnBar && Mouse ? TEXT("Point at the floor or nudge into place") :
+        *DropHint,786,815,19,Outline,.5f,true,500);
     Round(1052,804,174,46,4,Fits ? (PlaceMove?HoverLime:Signal) : Hairline);
-    Text(InstallingBench ? TEXT("Enter  Install") : TEXT("Enter   Place"),1139,816,21,Fits?Graphite:MutedUI,.5f,true,162);
+    Text(InstallingBench ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("  Install") : SingleDrop ? TEXT("Place now") : PendingCarton!=INDEX_NONE ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("   Place") : Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("   Stage"),1139,816,21,Fits?Graphite:MutedUI,.5f,true,162);
     return;
 }
 const bool SofaButton=Over(485,44,198,53);
@@ -393,15 +405,13 @@ const bool CabinetButton=Over(920,44,220,53);
 const bool SwapButton=Over(1149,44,306,53);
 const bool PotButton=Over(925,106,215,53);
 const bool ShelfButton=Over(692,106,219,53);
-const bool PotTab=Walker->Bindings.Key(EKeys::B)==EKeys::N;
-const bool ShelfTab=Walker->Bindings.Key(EKeys::B)==EKeys::L;
-if((Click && PotButton) || Pressed(PotTab ? EKeys::Tab : EKeys::N))
+if((Click && PotButton) || Pressed(EKeys::N))
 {
     if(!Home.MoveInReady(6)) return;
     StartPlantMove(0);
     return;
 }
-if((Click && ShelfButton) || Pressed(ShelfTab ? EKeys::Tab : EKeys::L))
+if((Click && ShelfButton) || Pressed(EKeys::L))
 {
     bLayoutShelf=true;
     LayoutOverwrite=INDEX_NONE;
@@ -413,23 +423,18 @@ const bool ShowPrinterMove=!Home.Installing() && CanMovePrinter();
 const bool PrinterButton=ShowPrinterMove && Over(1149,106,306,53);
 const bool ShowToolMove=!Home.Installing() && CanMoveTools();
 const bool ToolButton=ShowToolMove && Over(1149,168,306,53);
-// The Build binding also closes this editor. Tab is free on the furniture page.
-const bool CabinetTab=Walker->Bindings.Key(EKeys::B)==EKeys::V;
-const bool SwapTab=Walker->Bindings.Key(EKeys::B)==EKeys::X;
-const bool PrinterTab=Walker->Bindings.Key(EKeys::B)==EKeys::P;
-const bool ToolTab=Walker->Bindings.Key(EKeys::B)==EKeys::K;
-if (ShowToolMove && ((Click && ToolButton) || Pressed(ToolTab ? EKeys::Tab : EKeys::K)))
+if (ShowToolMove && ((Click && ToolButton) || Pressed(EKeys::K)))
 {
     StartToolMove();
     return;
 }
-if (ShowPrinterMove && ((Click && PrinterButton) || Pressed(PrinterTab ? EKeys::Tab : EKeys::P)))
+if (ShowPrinterMove && ((Click && PrinterButton) || Pressed(EKeys::P)))
 {
     StartPrinterMove();
     return;
 }
-const bool SwapRequested=(Click && SwapButton) || Pressed(SwapTab ? EKeys::Tab : EKeys::X);
-const bool CabinetSelected=(Click && CabinetButton) || Pressed(CabinetTab ? EKeys::Tab : EKeys::V);
+const bool SwapRequested=(Click && SwapButton) || Pressed(EKeys::X);
+const bool CabinetSelected=(Click && CabinetButton) || Pressed(EKeys::V);
 const bool SofaSelected=(Click && SofaButton) || Pressed(EKeys::C);
 const bool DeskSelected=(Click && DeskPick) || (Pressed(EKeys::M) && Home.DecorRow()==Home.DeskRow);
 if(DeskSelected || CabinetSelected || SofaSelected || (Click && ChairButton) || (Pressed(EKeys::M) && Home.DecorRow()==Home.ChairRow))
@@ -574,7 +579,13 @@ else
 }
 const int32 SelectedDecor=Home.DecorRow();
 const bool StationsMoved=!Home.BayPose().Equals(PriorBenchPose,.00001) || !Home.DeskPose().Equals(PriorDeskPose,.00001);
-if (StationsMoved) SyncWorkshop();
+// Moving printers and tools changes the local transform without moving
+// the desk or bench. Undo must update these attachments immediately too.
+if (StationsMoved || Pressed(EKeys::Z) || (Click && UndoOver) || Pressed(EKeys::R) || (Click && ClearOver))
+{
+    ApplyRug(RugDraft());
+    SyncWorkshop();
+}
 if(StationsMoved || PreviousLayout!=Home.LayoutPreview() || PreviousPreview!=Home.DecorPreview() || PriorRow!=SelectedDecor || PreviousBay!=Home.BayInset()) Cue(Vectra::UiAdjust);
 const bool WorktopChanged=Home.DecorChanged(Home.BenchRow);
 const bool DirtyDecor=Home.SeatsChanged() || Home.Layout()!=Home.LayoutPreview() || Home.Pack()!=Home.DecorPreview() ||
@@ -677,7 +688,7 @@ const auto DecorButton=[&](float X,float Y,float W,float H,bool Hot,const TCHAR*
     BtnFill.Flush(Canvas);
     if(KeyText && KeyText[0])
     {
-        const float KW=FString(KeyText).Len()>1 ? 48.f : 30.f;
+        const float KW=FMath::Clamp(17.f+10.f*FString(KeyText).Len(),30.f,84.f);
         Round(X+11.f,Y+12.f,KW,H-24.f,4.f,Hot ? StudioInk.CopyWithNewOpacity(.18f) : Swatch(0x223033));
         Text(KeyText,X+11.f+KW*.5f,Y+13.f,18,Hot ? StudioInk : Enabled ? StudioLime : MutedUI,.5f,true,KW-4.f);
         Text(Label,X+11.f+KW+12.f,Y+13.f,20,Hot ? StudioInk : Enabled ? StudioWhite : MutedUI,0.f,true,W-KW-32.f);
@@ -687,16 +698,16 @@ const auto DecorButton=[&](float X,float Y,float W,float H,bool Hot,const TCHAR*
         Text(Label,X+W*.5f,Y+13.f,20,Hot ? StudioInk : Enabled ? StudioWhite : MutedUI,.5f,true,W-20.f);
     }
 };
-DecorButton(925,106,215,53,PotButton,PotTab ? TEXT("Tab") : TEXT("N"),Home.MoveInReady(6) ? (PotTab ? TEXT("Plants") : TEXT("Move plants")) : TEXT("Plants boxed"),Home.MoveInReady(6));
-DecorButton(692,106,219,53,ShelfButton,ShelfTab ? TEXT("Tab") : TEXT("L"),TEXT("Layouts"));
-DecorButton(485,44,198,53,SofaButton,TEXT("C"),Home.MoveInReady(0) ? (TEXT("Move sofa")) : TEXT("Sofa boxed"),Home.MoveInReady(0));
+DecorButton(925,106,215,53,PotButton,*Walker->Bindings.BuildLabel(EKeys::N),Home.MoveInReady(6) ? TEXT("Move plants") : TEXT("Plants boxed"),Home.MoveInReady(6));
+DecorButton(692,106,219,53,ShelfButton,*Walker->Bindings.BuildLabel(EKeys::L),TEXT("Layouts"));
+DecorButton(485,44,198,53,SofaButton,*Walker->Bindings.BuildLabel(EKeys::C),Home.MoveInReady(0) ? (TEXT("Move sofa")) : TEXT("Sofa boxed"),Home.MoveInReady(0));
 DecorButton(692,44,219,53,ChairButton,nullptr,Home.MoveInReady(3) ? (TEXT("Move desk chair")) : TEXT("Chair boxed"),Home.MoveInReady(3));
-DecorButton(920,44,220,53,CabinetButton,CabinetTab ? TEXT("Tab") : TEXT("V"),Home.MoveInReady(1) ? (TEXT("Move cabinet")) : TEXT("TV boxed"),Home.MoveInReady(1));
-DecorButton(1149,44,306,53,SwapButton,SwapTab ? TEXT("Tab") : TEXT("X"),TEXT("Swap desk and bench"),Home.bHasBench);
+DecorButton(920,44,220,53,CabinetButton,*Walker->Bindings.BuildLabel(EKeys::V),Home.MoveInReady(1) ? (TEXT("Move cabinet")) : TEXT("TV boxed"),Home.MoveInReady(1));
+DecorButton(1149,44,306,53,SwapButton,*Walker->Bindings.BuildLabel(EKeys::X),TEXT("Swap desk and bench"),Home.bHasBench);
 if (ShowPrinterMove)
-    DecorButton(1149,106,306,53,PrinterButton,PrinterTab ? TEXT("Tab") : TEXT("P"),TEXT("Move printer"));
+    DecorButton(1149,106,306,53,PrinterButton,*Walker->Bindings.BuildLabel(EKeys::P),TEXT("Move printer"));
 if (ShowToolMove)
-    DecorButton(1149,168,306,53,ToolButton,ToolTab ? TEXT("Tab") : TEXT("K"),TEXT("Arrange tools"));
+    DecorButton(1149,168,306,53,ToolButton,*Walker->Bindings.BuildLabel(EKeys::K),TEXT("Arrange tools"));
 {
     VectraUI::FCanvasFill PanelShadow(160);
     PanelShadow.SoftRect(Left+34.f*Scale,Top+43.f*Scale,430.f*Scale,820.f*Scale,10.f*Scale,StudioInk.CopyWithNewOpacity(.36f),8.f*Scale,10.f*Scale);
@@ -708,13 +719,19 @@ Round(46,41,406,1.2f,0.5f,StudioWhite.CopyWithNewOpacity(.11f));
 Text(TEXT("Decorate"),59,58,31,StudioWhite,0,true);
 if(DirtyDecor && ClearOver) Round(343,52,99,46,4,Hairline);
 if(Home.CanUndoDecor() && UndoOver) Round(237,52,104,46,4,Hairline);
-Text(TEXT("Z  Undo"),247,64,19,Home.CanUndoDecor() ? White : MutedUI,0,true,88);
-Text(TEXT("R  Reset"),350,64,19,DirtyDecor ? White : MutedUI,0,true,88);
-Text(StillPacked(SelectedDecor) ? TEXT("Open its box or use Move-In on your phone.") : SelectedDecor==Home.DeskRow ? TEXT("M   Move desk     Z   Undo placement") : SelectedDecor==Home.ChairRow ? TEXT("M   Move chair      C   Move sofa") : SelectedDecor==Home.BenchRow && Home.bHasBench ? TEXT("M   Move bench     Z   Undo placement") : SelectedDecor==Home.RugRow ? TEXT("Click the rug or press M to move freely.") :
-    SelectedDecor==5 ? TEXT("Click a wall hook or use the arrows") :
-    SelectedDecor==7 && !Home.MoveInReady(4) ? TEXT("Unpack lamps for both table options.") :
-    SelectedDecor==7 ? TEXT("Pick a surface or use the arrows") :
-    TEXT("Use the arrows to preview changes"),59,100,19,DecorSoft,0,false,374);
+Text((Walker->Bindings.Build(EKeys::Z)==EKeys::Z ? FString(TEXT("Ctrl+Z Undo")) : Walker->Bindings.BuildLabel(EKeys::Z)+TEXT(" Undo")),242,64,16,Home.CanUndoDecor() ? White : MutedUI,0,true,94);
+Text(Walker->Bindings.BuildLabel(EKeys::R)+TEXT("  Reset"),350,64,19,DirtyDecor ? White : MutedUI,0,true,88);
+const FString MoveKey=Walker->Bindings.BuildLabel(EKeys::M);
+const FString GroupUndo=TEXT("     ")+Walker->Bindings.BuildLabel(EKeys::Z)+TEXT("   Undo");
+const FString ChoiceHelp=StillPacked(SelectedDecor) ? FString(TEXT("Open its box or use Move-In on your phone.")) :
+    SelectedDecor==Home.DeskRow ? MoveKey+TEXT("   Move desk")+GroupUndo :
+    SelectedDecor==Home.ChairRow ? MoveKey+TEXT("   Move chair      ")+Walker->Bindings.BuildLabel(EKeys::C)+TEXT("   Move sofa") :
+    SelectedDecor==Home.BenchRow && Home.bHasBench ? MoveKey+TEXT("   Move bench")+GroupUndo :
+    SelectedDecor==Home.RugRow ? MoveKey+TEXT("   Move freely") :
+    SelectedDecor==7 && !Home.MoveInReady(4) ? FString(TEXT("Unpack lamps for both table options.")) :
+    Vectra::PlacementDirections54(Walker->Bindings)+(SelectedDecor==5 ? TEXT("   Choose a wall hook") :
+        SelectedDecor==7 ? TEXT("   Choose a surface") : TEXT("   Preview changes"));
+Text(ChoiceHelp,59,100,19,DecorSoft,0,false,374);
 Text(TEXT("FINISHES"),60,128,16,DecorSoft,0,true);
 Box(155,136,284,1,Hairline);
 Text(TEXT("FURNISHINGS"),60,401,16,DecorSoft,0,true);
@@ -785,7 +802,7 @@ Text(TEXT("Esc"),182,800,19,StudioMuted,.5f);
 Round(233,782,209,56,9,ApplyOver ? HoverLime : StudioLime);
 Text(TEXT("Apply"),256,798,23,StudioInk,0,true);
 Round(353,795,72,30,5,StudioInk.CopyWithNewOpacity(.14f));
-Text(TEXT("Enter"),389,800,19,StudioInk,.5f,true);
+Text(Walker->Bindings.BuildLabel(EKeys::Enter),389,800,19,StudioInk,.5f,true,68);
 
 if(StillPacked(SelectedDecor)) return;
 if(CanTurn)
@@ -866,7 +883,7 @@ if (Home.bHasBench && (SelectedDecor==Home.BenchRow || SelectedDecor==Home.DeskR
     Round(688,780,681,72,9,Graphite);
     Text(Rooms,710,790,21,White,0,true,637);
     Text(Home.DecorChanged(Home.DeskRow) || WorktopChanged ?
-        TEXT("Preview   /   Enter to apply   /   Z to undo") : TEXT("Move the chair separately."),
+        TEXT("Preview   /   ")+Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" to apply   /   ")+Walker->Bindings.BuildLabel(EKeys::Z)+TEXT(" to undo") : TEXT("Move the chair separately."),
         710,819,18,DecorSoft,0,false,637);
     return;
 }
@@ -879,7 +896,7 @@ if(SelectedDecor==Home.BenchRow)
         Home.BayInset() ? TEXT("30 cm out from the wall, 15 cm toward the door") : TEXT("Along the bedroom wall"),
         710,790,21,StudioWhite,0,true,637);
     Text(!Home.bHasBench ? TEXT("Placement unlocks when you own the table") :
-        WorktopChanged ? TEXT("Preview   /   Enter to apply   /   Z to undo") :
+        WorktopChanged ? TEXT("Preview   /   ")+Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" to apply   /   ")+Walker->Bindings.BuildLabel(EKeys::Z)+TEXT(" to undo") :
         TEXT("Your tools, card, monitor and lights move together"),
         710,819,18,DecorSoft,0,false,637);
     return;

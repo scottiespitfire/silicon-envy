@@ -283,13 +283,13 @@ else if (!Purchased)
     else if (!StarterJob && Vectra::BulkAddUnlocked(Sim.Tier()))
     {
         Heading=TEXT("Order the parts");
-        Instruction=TEXT("A adds all missing parts. B pays for the full kit.");
+        Instruction=Walker->Bindings.AppLabel(EKeys::A)+TEXT(" adds all missing parts. ")+Walker->Bindings.AppLabel(EKeys::B)+TEXT(" pays for the full kit.");
     }
     else
     {
         Heading=TEXT("Next    /    ")+Digits(Sim.Required(ToAdd)-Sim.CartCount(ToAdd))+
             TEXT(" x ")+UTF8_TO_TCHAR(Sim.Catalog(ToAdd).Name);
-        Instruction=TEXT("A fills one line at a time. B pays for the full kit.");
+        Instruction=Walker->Bindings.AppLabel(EKeys::A)+TEXT(" fills one line at a time. ")+Walker->Bindings.AppLabel(EKeys::B)+TEXT(" pays for the full kit.");
     }
 }
 else if (InTransit)
@@ -430,8 +430,8 @@ if(AwaitingReply40)
     const int32 Wait40=FMath::Max(1,FMath::CeilToInt32(Sim.EffectiveTransitDuration()-Sim.TransitSeconds()));
     const bool WaitHot40=Over(1089,636,340,60);
     Round(1089,636,340,60,4,WaitHot40 ? Bright : Raised);
-    Text(TEXT("T   Wait for reply   /   ")+Digits(Wait40)+TEXT(" s"),1259,654,22,WaitHot40 ? Ink : Mint,.5f,true,303);
-    if((Click && WaitHot40) || Pressed(EKeys::T))
+    Text(Walker->Bindings.AppLabel(EKeys::T)+TEXT("   Wait for reply   /   ")+Digits(Wait40)+TEXT(" s"),1259,654,22,WaitHot40 ? Ink : Mint,.5f,true,303);
+    if((Click && WaitHot40) || Pressed(Walker->Bindings.AppKey(EKeys::T)))
     {
         bWaitForReply=true;
         AllowClickAt=Clock+.52;
@@ -459,12 +459,12 @@ else if (!Purchased || CanPrint || CanBook || DeliveredToBuyer)
         // This hitbox overlaps the printer order and the supplier's add button.
         if (Click) AllowClickAt=Clock+.52;
     }
-    if (CanPrint && (FollowLink || Pressed(EKeys::P)))
+    if (CanPrint && (FollowLink || Pressed(Walker->Bindings.AppKey(EKeys::P))))
     {
         if(PaperMissing) OpenPage(8);
         else Sim.PrintLabel(Revision);
     }
-    if (CanBook && ((Click && Hot) || Pressed(EKeys::S))) Sim.SchedulePickup(Revision);
+    if (CanBook && ((Click && Hot) || Pressed(Walker->Bindings.AppKey(EKeys::S)))) Sim.SchedulePickup(Revision);
 }
 
 // Keep the physical label and the incoming history visible. Up to the

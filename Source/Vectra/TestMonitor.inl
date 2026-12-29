@@ -91,7 +91,7 @@ if (Live || GuestMat()) MicroLabel(TEXT("SIMULATED CARD TEST"),274,73,GlassMicro
 else
 {
     Round(263,59,187,40,5,ScopeHot39 ? Swatch(0x243238) : GlassWell);
-    KeyPill(TEXT("D"),273,67,23.f,false,ScopeHot39);
+    KeyPill(Walker->Bindings.MonitorLabel(EKeys::D),273,67,23.f,false,ScopeHot39);
     Text(TEXT("Instruments"),312,70,16,ScopeHot39 ? HoverLime : ReadoutWhite,0,true,131);
 }
 
@@ -103,7 +103,7 @@ Text(BoardTag,1032,70,16,ReadoutWhite,.5f,true,154);
 const bool LogsHot=Over(1128,60,192,38);
 Round(1128,60,192,38,6,LogsHot ? Swatch(0x1E252D) : GlassWell);
 Box(1134,60,180,1,LogsHot ? Signal.CopyWithNewOpacity(0.75f) : GlassSpec.CopyWithNewOpacity(0.5f));
-const float HistKW=KeyPill(TEXT("H"),1138,67,23.f,false,LogsHot);
+const float HistKW=KeyPill(Walker->Bindings.MonitorLabel(EKeys::H),1138,67,23.f,false,LogsHot);
 Text(TEXT("Test History"),1148+HistKW,70,16,LogsHot ? HoverLime : ReadoutWhite,0,true,120);
 if ((LogsHot && Click) || Pressed(EKeys::H))
 {
@@ -134,14 +134,14 @@ if(Offer40)
     Round(462,51,470,55,6,AdjustHot40 ? Swatch(0x28323C) : GlassWell);
     const auto& Profile40=*Recall40;
     Text(Same40 ? FString::Printf(TEXT("V   Best certified tuning   /   #%d   $%d net"),Profile40.Id,Profile40.Net) :
-        TEXT("V   Try the previous card's tuning"),477,58,17,AdjustHot40 ? HoverLime : Signal,0,true,442);
+        Walker->Bindings.MonitorLabel(EKeys::V)+TEXT("   Try the previous card's tuning"),477,58,17,AdjustHot40 ? HoverLime : Signal,0,true,442);
     Text(FString::Printf(TEXT("Core %+d   /   Memory %+d MHz   /   %d%% power   /   Retest"),
         Profile40.Tune.ClockOffsetMHz(),Profile40.Tune.MemClockOffsetMHz(),Profile40.Tune.PowerLimitPct),
         477,83,15,ReadoutWhite,0,false,442);
 }
 else if(Trace && !Live && CanRun && !(Run.Tune==ActiveTuning))
 {
-    Text(TEXT("Tuning edited   /   Space to test"),462,56,17,WarnAmber,0,true,469);
+    Text(FString::Printf(TEXT("Tuning edited   /   %s to test"),*RunLabel54),462,56,17,WarnAmber,0,true,469);
     Text(TEXT("The last measured result remains on record."),462,82,16,ReadoutWhite,0,false,469);
 }
 else if (CompareTrace && Complete)
@@ -580,7 +580,7 @@ else if (Live)
 else
 {
     const bool HostTune=!GuestMat();
-    const bool LeftHeld=Mouse && PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+    const bool LeftHeld=Mouse && PlayerOwner && Down54(EKeys::LeftMouseButton);
     if (!LeftHeld) TuningDragSlider=INDEX_NONE;
 
     // Spacious Dark-Glass Tuning Strip (16px padding on all sides: X=104..1024, Y=468..728)
@@ -593,7 +593,7 @@ else
 
     const bool InspectHot=Over(PX+106.f,PY+Pad,252.f,32.f);
     Round(PX+106.f,PY+Pad,252.f,32.f,5.f,InspectHot ? Swatch(0x232B34) : GlassWell);
-    const float InsKW=KeyPill(TEXT("I"),PX+114.f,PY+Pad+5.f,21.f,false,InspectHot);
+    const float InsKW=KeyPill(Walker->Bindings.MonitorLabel(EKeys::I),PX+114.f,PY+Pad+5.f,21.f,false,InspectHot);
     if ((Click && InspectHot) || Pressed(EKeys::I)) { bInspectSilicon=!bInspectSilicon; Cue(Vectra::UiAdjust);
         if(bInspectSilicon) ShowToast(TEXT("Each die has its own clock headroom. A higher grade tolerates more boost."),4.f); }
     if (bInspectSilicon)
@@ -627,7 +627,7 @@ else
     const bool ResetHot=HostTune && Over(PX+786.f,PY+Pad,118.f,32.f);
     const bool ShowReset=!ActiveTuning.IsStock();
     Round(PX+786.f,PY+Pad,118.f,32.f,5.f,ResetHot ? Signal : (ShowReset ? FMath::Lerp(GlassWell,WarnAmber,0.28f) : GlassWell));
-    const float RstKW=KeyPill(TEXT("R"),PX+794.f,PY+Pad+5.f,21.f,ResetHot,ResetHot);
+    const float RstKW=KeyPill(Walker->Bindings.MonitorLabel(EKeys::R),PX+794.f,PY+Pad+5.f,21.f,ResetHot,ResetHot);
     MicroLabel(TEXT("RESET"),PX+802.f+RstKW,PY+Pad+10.f,ResetHot ? GlassBase : (ShowReset ? WarnAmber : GlassMicro),0.f,11.5f);
     if (HostTune && ((Click && ResetHot) || Pressed(EKeys::R)))
     {
@@ -640,8 +640,8 @@ else
     Box(PX+PW*.5f,PY+72.f,1.f,PH-88.f,GlassSpec.CopyWithNewOpacity(0.45f));
 
     if (HostTune)
-        MicroLabel(TuneFocus37==INDEX_NONE ? TEXT("TAB  Tune card     /     Arrows  Change graph") :
-            TEXT("TAB  Next     /     SHIFT+TAB  Back     /     Left / Right  Adjust     /     Up / Down  Graph"),
+        MicroLabel(TuneFocus37==INDEX_NONE ? TEXT("Insert  Tune card     /     Arrows  Change graph") :
+            TEXT("Insert  Next     /     Shift+Insert  Back     /     Left / Right  Adjust     /     Up / Down  Graph"),
             PX+PW*.5f,PY+245.f,ReadoutWhite,.5f,11.5f);
     const auto TuneMarker37=[&](int32 Id,float SX,float SY,float SW){
         if (TuneFocus37!=Id) return;
@@ -766,7 +766,7 @@ const FString TurnGoal37=!Hairpin ? FString() : TurnPaid37 ? FString(TEXT("Hairp
     TEXT("Optional +")+Money(Vectra::ChallengeForJob(1).BonusUSD)+TEXT("  \u2022  Hold 60+ FPS in turn  /  Peak 115 W max");
 Round(104,776,220,48,7,HighlightBench ? (BenchHot ? HoverLime : Signal) : (BenchHot ? Swatch(0x222A33) : GlassWell));
 Box(112,776,204,1,HighlightBench ? FLinearColor(1,1,1,0.35f) : (BenchHot ? Signal.CopyWithNewOpacity(0.75f) : GlassSpec.CopyWithNewOpacity(0.6f)));
-const float BKW=KeyPill(TEXT("B"),116,788,24.f,HighlightBench,BenchHot);
+const float BKW=KeyPill(Walker->Bindings.MonitorLabel(EKeys::B),116,788,24.f,HighlightBench,BenchHot);
 Text(TEXT("Return to Bench"),126+BKW,791,17,HighlightBench ? GlassBase : (BenchHot ? HoverLime : ReadoutWhite),0,true,165);
 if (Pressed(EKeys::B) || (BenchHot && Click)) { TuningDragSlider=INDEX_NONE; Cue(Vectra::UiBack); SetView(EView::Lab); return; }
 
@@ -786,7 +786,7 @@ else if(Failed || VrmScorched)
     const bool GuideHot46=Over(872,780,148,40);
     if(Pressed(EKeys::L) || (GuideHot46 && Click)) { bRelayGuide46=!bRelayGuide46; Cue(Vectra::UiInstrument); }
     Round(872,780,148,40,6,GuideHot46 ? Swatch(0x222A33) : GlassWell);
-    Text(bRelayGuide46 ? TEXT("L  Hide help") : TEXT("L  Get help"),946,791,15,GuideHot46 ? HoverLime : ReadoutWhite,.5f,true,138);
+    Text(bRelayGuide46 ? Walker->Bindings.MonitorLabel(EKeys::L)+TEXT("  Hide help") : Walker->Bindings.MonitorLabel(EKeys::L)+TEXT("  Get help"),946,791,15,GuideHot46 ? HoverLime : ReadoutWhite,.5f,true,138);
     const FString Sensor46=BenchFailDetail.IsEmpty() ? FString(TEXT("Power rail offline")) : BenchFailDetail;
     // Offer symptom-specific advice for the actual trip, independent of cursor position.
     const bool Mount47=Symptom37==Vectra::EBenchSymptom::CoolerContact &&
@@ -802,7 +802,7 @@ else if(Failed || VrmScorched)
               Keys37.BenchLabel(EKeys::H)+TEXT("  Optional guide");
     }
     else if(Symptom37==Vectra::EBenchSymptom::MemoryHeat)
-        Tip37=!Run.Tune.IsStock() ? TEXT("R for stock, then Space to retest. D opens the thermal map.") :
+        Tip37=!Run.Tune.IsStock() ? FString(TEXT("R for stock, then Space to retest. D opens the thermal map.")) :
             TEXT("Check fan response in D. Try a faster curve or lower the power limit.");
     else if (Symptom37==Vectra::EBenchSymptom::ClockLimit)
         Tip37=TEXT("Try R for stock tuning, then Space to retest. No disassembly needed.");
@@ -811,9 +811,9 @@ else if(Failed || VrmScorched)
     const bool MemoryCheck52=Symptom37==Vectra::EBenchSymptom::MemoryContact ||
         Symptom37==Vectra::EBenchSymptom::MemoryHeat ||
         (Symptom37==Vectra::EBenchSymptom::ClockLimit && Run.Tune.MemClockSteps>0);
-    Text(bRelayGuide46 ? Tip37 : MemoryCheck52 && !CompanyVisit ?
-        FString(TEXT("D   Instruments    /    2   Memory check    /    Space   Start")) :
-        FString(TEXT("D  Instruments    /    Review the trace before you retest.")),
+    Text(bRelayGuide46 ? Tip37.Replace(TEXT("Space"),*RunLabel54).Replace(TEXT("R for stock"),*(Walker->Bindings.MonitorLabel(EKeys::R)+TEXT(" for stock"))).Replace(TEXT("D opens"),*(Walker->Bindings.MonitorLabel(EKeys::D)+TEXT(" opens"))) : MemoryCheck52 && !CompanyVisit ?
+        FString::Printf(TEXT("%s   Instruments    /    2   Memory check    /    %s   Start"),*Walker->Bindings.MonitorLabel(EKeys::D),*RunLabel54) :
+        FString(Walker->Bindings.MonitorLabel(EKeys::D)+TEXT("  Instruments    /    Review the trace before you retest.")),
         354,807,16,ReadoutWhite,0,false,505);
 }
 else if(!Complete)
@@ -862,8 +862,8 @@ else
         346,789,16,ReadoutWhite,0,false,514);
     const char* Repair40=Changes40.Repair();
     const FString Recovery40=Repair40 ? FString(ANSI_TO_TCHAR(Repair40)) :
-        Same40 && Offer40 ? FString(TEXT("V loads certified tuning. Space retests this card.")) :
-        Same40 && Best40.Tune==ActiveTuning && !(Run.Tune==ActiveTuning) ? FString(TEXT("Certified tuning loaded. Space tests it for payout.")) :
+        Same40 && Offer40 ? FString::Printf(TEXT("%s loads certified tuning. %s retests this card."),*Walker->Bindings.MonitorLabel(EKeys::V),*RunLabel54) :
+        Same40 && Best40.Tune==ActiveTuning && !(Run.Tune==ActiveTuning) ? FString::Printf(TEXT("Certified tuning loaded. %s tests it for payout."),*RunLabel54) :
         FString(TEXT("The latest pass sets your payout. Retest to replace it."));
     const bool QuietMet47=Jules47 && Run.Passed && Sim.PriorityMet(Sim.JobIndex());
     const FString GoalResult47=!Jules47 || !Run.Passed ? QuietGoal47 :
@@ -898,7 +898,7 @@ else
     {
         const bool PinHot=Over(872,780,148,40);
         Round(872,780,148,40,6,PinHot ? Swatch(0x222A33) : GlassWell);
-        const float PKW=KeyPill(TEXT("M"),882,789,22.f,false,PinHot);
+        const float PKW=KeyPill(Walker->Bindings.RelayLabel(EKeys::M),882,789,22.f,false,PinHot);
         Text(CompareTrace ? TEXT("Re-Pin") : TEXT("Pin Run"),890+PKW,791,15,PinHot ? HoverLime : ReadoutWhite,0,true,84);
         if(Pressed(EKeys::M) || (PinHot && Click))
         {
@@ -918,7 +918,7 @@ if(!Live)
     const bool PrimaryRun37=CanRun && !HighlightBench;
     Round(1044,776,264,48,7,PrimaryRun37 ? (RunHot ? HoverLime : Signal) : (RunHot ? Swatch(0x222A33) : GlassWell));
     if (PrimaryRun37) Box(1052,776,248,1,FLinearColor(1,1,1,0.35f));
-    const float SKW=KeyPill(TEXT("SPACE"),1056,788,24.f,PrimaryRun37,RunHot);
+    const float SKW=KeyPill(RunLabel54.ToUpper(),1056,788,24.f,PrimaryRun37,RunHot);
     const FString RunLbl=GuestMat() ? TEXT("Ask Host to Run") :
         !CanRun ? TEXT("Check rig") : PreTestReady ? TEXT("POWER ON") : TEXT("Re-Run Relay");
     Text(RunLbl,1066+SKW,791,17,PrimaryRun37 ? GlassBase : CanRun ? ReadoutWhite : GlassMicro,0,true,175);
@@ -942,5 +942,5 @@ Round(1324,776,172,48,7,StandHot37 ? Swatch(0x222A33) : GlassWell);
 Box(1332,776,156,1,GlassSpec.CopyWithNewOpacity(0.55f));
 const float EKW=KeyPill(TEXT("ESC"),1336,788,24.f,false,false);
 Text(TEXT("Stand Up"),1346+EKW,791,17,StandHot37 ? HoverLime : ReadoutWhite,0,true,100);
-if(Click && StandHot37) { TuningDragSlider=INDEX_NONE; SetView(EView::Walk); }
+if(Click && StandHot37) { TuningDragSlider=INDEX_NONE; if(!RequestMat(EMatOp::Stand)) SetView(EView::Walk); }
 return;

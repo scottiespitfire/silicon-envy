@@ -46,6 +46,7 @@ namespace
 
     // The built-in Win64 Reflex plugin registers a single NVAPI tick handler.
     // Decline competing providers (in particular a future Streamline install).
+#if !VECTRA_NV54_SL
     IMaxTickRateHandlerModule* ReflexHandler()
     {
         if(!FModuleManager::Get().IsModuleLoaded(TEXT("Reflex"))) return nullptr;
@@ -64,6 +65,7 @@ namespace
         return FSelfRegisteringExec::StaticExec(nullptr,Enabled ? TEXT("ReflexLatencyMarkers=1") :
             TEXT("ReflexLatencyMarkers=0"),*GLog);
     }
+#endif
 }
 
 void FRealismGraphics::Read(const FString& Filename)
@@ -76,6 +78,12 @@ void FRealismGraphics::Read(const FString& Filename)
             Value=Parsed;
     };
     ReadIndex(TEXT("Preset"),Preset,Cinematic);
+    CustomOrigin=Custom;
+    ReadIndex(TEXT("CustomOrigin"),CustomOrigin,Cinematic);
+    NV.Requested=0;
+    ReadIndex(TEXT("Reconstruction"),NV.Requested,5);
+    NV.Generation=0; // Never auto-enable interpolation on startup.
+
     ReadIndex(TEXT("Scale"),ScaleIndex,3);
     ReadIndex(TEXT("FrameLimit"),FrameLimit,4);
     ReadIndex(TEXT("Reflex"),ReflexMode,2);
@@ -96,6 +104,8 @@ void FRealismGraphics::Write(const FString& Filename) const
 {
     if(!GConfig) return;
     GConfig->SetInt(DisplaySection,TEXT("Preset"),Preset,Filename);
+    GConfig->SetInt(DisplaySection,TEXT("CustomOrigin"),Preset==Custom ? CustomOrigin : Preset,Filename);
+    GConfig->SetInt(DisplaySection,TEXT("Reconstruction"),NV.Requested,Filename);
     GConfig->SetInt(DisplaySection,TEXT("Scale"),ScaleIndex,Filename);
     GConfig->SetInt(DisplaySection,TEXT("FrameLimit"),FrameLimit,Filename);
     if(bReflexAvailable) GConfig->SetInt(DisplaySection,TEXT("Reflex"),ReflexMode,Filename);
@@ -108,6 +118,32 @@ void FRealismGraphics::Write(const FString& Filename) const
         GConfig->SetInt(DisplaySection,Option.Name,this->*Option.Member,Filename);
 }
 
+#if VECTRA_NV54_SL
+void FRealismGraphics::StopReflex()
+{
+    NV.StopFrames();
+    if(AppliedReflex) NV.SetLatency(0);
+    AppliedReflex=0;
+}
+bool FRealismGraphics::ReflexMatches(int32 Mode) const
+{
+    return AppliedReflex==Mode && NV.LatencyMode()==Mode;
+}
+float FRealismGraphics::ReflexLatencyMs() const {return NV.LatencyMs();}
+void FRealismGraphics::ConfigureReflex()
+{
+    bReflexAvailable=NV.bReflex;
+    if(!bReflexAvailable) {StopReflex();ReflexMode=0;}
+    else if(ReflexMode!=AppliedReflex || NV.LatencyMode()!=ReflexMode)
+    {
+        NV.StopFrames();
+        NV.SetLatency(ReflexMode);
+        AppliedReflex=NV.LatencyMode();
+        if(AppliedReflex!=ReflexMode) {StopReflex();ReflexMode=0;}
+    }
+    UE_LOG(LogTemp,Display,TEXT("NV54_REFLEX provider=Streamline available=%d mode=%d"),int32(bReflexAvailable),AppliedReflex);
+}
+#else
 void FRealismGraphics::StopReflex()
 {
     if(!AppliedReflex) return;
@@ -163,6 +199,7 @@ void FRealismGraphics::ConfigureReflex()
         int32(Handler!=nullptr),int32(bReflexAvailable),AppliedReflex,Handler ? Handler->GetFlags() : 0u);
 }
 
+#endif
 // NVAPI can decline a request on the next engine tick after a mode change.
 bool FRealismGraphics::VerifyReflex()
 {
@@ -271,7 +308,21 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     // Native Quality keeps geometry, shadows and output at full resolution.
     // Bound volumetric and reflection work per pixel at 100% scale. Keep full scene,
     // contact shadows, both Lumen passes, texture resolution and foliage density.
-    const bool NativeQuality=Preset==2 && Percent()==100;
+    NV.Discover(ApplyLimit);
+    if(ApplyLimit)
+    {
+        Set(TEXT("r.DynamicRes.OperationMode"),0);
+        Set(TEXT("r.SecondaryScreenPercentage.GameViewport"),100);
+        Set(TEXT("r.ScreenPercentage"),InputScale());
+        Set(TEXT("r.AntiAliasingMethod"),AAMethod());
+        Set(TEXT("r.TemporalAA.Upsampling"),1);
+        if(!NV.Commit())
+        {
+            Set(TEXT("r.ScreenPercentage"),InputScale());
+            Set(TEXT("r.AntiAliasingMethod"),AAMethod());
+        }
+    }
+    const bool NativeQuality=QualityBudget();
     const bool SparseGather=ReducedGI || NativeQuality;
     const bool ReducedReflections=Reflections==EfficientLumen;
     const bool High=Shadows==2;
@@ -282,10 +333,13 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     bSyncLocked=!Sync || (Sync->GetFlags() & ECVF_SetByMask)>uint32(ECVF_SetByGameOverride);
     if(!bSyncLocked) Set(TEXT("r.VSync"),ApplyLimit ? VSync : 0);
     Set(TEXT("r.DynamicRes.OperationMode"),0);
-    Set(TEXT("r.ScreenPercentage"),Percent());
+    Set(TEXT("r.ScreenPercentage"),InputScale());
     Set(TEXT("r.SecondaryScreenPercentage.GameViewport"),100);
     Set(TEXT("r.AntiAliasingMethod"),AAMethod());
     Set(TEXT("r.TemporalAA.Upsampling"),1);
+    NV.ApplyFrames(Sync && Sync->GetInt()!=0,AppliedReflex);
+    UE_LOG(LogTemp,Display,TEXT("NV54_RENDER effective=%d requested=%d scale=%.4f fg=%d rrCapable=%d interactive=%d"),
+        NV.Effective,NV.Requested,InputScale(),NV.AppliedGeneration,int32(NV.bRRCapable),int32(ApplyLimit));
     Set(TEXT("r.MipMapLODBias"),2-Textures);
     Set(TEXT("r.MaxAnisotropy"),2<<Filtering);
     Set(TEXT("r.Tonemapper.Sharpen"),Sharpen==2 ? .7f : Sharpen ? .38f : 0.f);
@@ -360,5 +414,5 @@ void FRealismGraphics::Configure(bool ApplyLimit)
     UE_LOG(LogTemp,Display,TEXT("REALISM_DETAIL output=%d vsync=%d aa=%d textures=%d filter=%d foliage=%d sky=%d effects=%d walkFOV=%d evolution=%d"),
         Output,Sync ? Sync->GetInt() : -1,AAMethod(),Textures,2<<Filtering,Foliage,Atmosphere,Effects,WalkingFOV(),int32(bEvolution));
     UE_LOG(LogTemp,Display,TEXT("REALISM_GRAPHICS preset=%d percent=%d limit=%d shadow=%d reflections=%d indirect=%d showFPS=%d"),
-        Preset,Percent(),ApplyLimit ? Cap() : -1,Shadows,Reflections,GI,bShowFPS);
+        Preset,FMath::RoundToInt(InputScale()),ApplyLimit ? Cap() : -1,Shadows,Reflections,GI,bShowFPS);
 }

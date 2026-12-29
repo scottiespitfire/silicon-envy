@@ -130,7 +130,7 @@ if (bSettings)
         // Only a press on the rail owns the drag. Retain that row while the
         // pointer crosses other sliders. The existing settings close path
         // flushes preferences even if Esc interrupts the gesture.
-        bool AudioHeld=PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+        bool AudioHeld=Down54(EKeys::LeftMouseButton);
 #if !UE_BUILD_SHIPPING
         if (bTestPointer) AudioHeld=bTestHeld;
 #endif
@@ -336,10 +336,21 @@ if (bSettings)
             {TEXT("Sharpening"),3,{TEXT("Off"),TEXT("Natural"),TEXT("Crisp")},
                 TEXT("Increase edge contrast in 3D."),TEXT("Use Natural to reduce halos.")},
             {TEXT("Visual progress"),2,{TEXT("Full fidelity"),TEXT("Evolution")},
-                TEXT("Evolution reveals upgrades"),TEXT("with progress. Same game rules.")}
+                TEXT("Evolution reveals upgrades"),TEXT("with progress. Same game rules.")},
+            {TEXT("DLSS / DLAA"),6,{TEXT("Engine"),TEXT("DLAA"),TEXT("Quality"),TEXT("Balanced"),TEXT("Performance"),TEXT("Ultra Perf.")},
+             TEXT("DLAA uses native resolution."),TEXT("DLSS renders fewer pixels.")},
+            {TEXT("NVIDIA Reflex"),3,{TEXT("Off"),TEXT("On"),TEXT("On + Boost")},
+             TEXT("On reduces queued work."),TEXT("Boost may draw more power.")},
+            {TEXT("Frame generation"),6,{TEXT("Off"),TEXT("2x"),TEXT("3x"),TEXT("4x"),TEXT("5x"),TEXT("6x")},
+             TEXT("Adds interpolated frames."),TEXT("Session only. Requires Reflex.")},
+            {TEXT("Ray reconstruction"),1,{TEXT("Off")},TEXT("Ray tracing is required."),TEXT("Denoising qualification pending.")},
+            {TEXT("DLSS input"),1,{TEXT("")},TEXT("Input is an estimate."),TEXT("NGX may round dimensions.")},
+            {TEXT("Presented"),1,{TEXT("")},TEXT("Reported by Streamline."),TEXT("Game FPS excludes generated frames.")},
+            {TEXT("Game to render"),1,{TEXT("")},TEXT("Reflex software timing."),TEXT("Excludes display and mouse.")},
+            {TEXT("Graphics path"),1,{TEXT("")},TEXT("Internal graphics test."),TEXT("Engine keeps native and TSR.")}
         };
         constexpr int32 Rows=8;
-        static constexpr const TCHAR* Tabs[]={TEXT("1  Rendering"),TEXT("2  Detail"),TEXT("3  Camera & world")};
+        static constexpr const TCHAR* Tabs[]={TEXT("1  Rendering"),TEXT("2  Detail"),TEXT("3  Camera & world"),TEXT("4  NVIDIA")};
         static_assert(UE_ARRAY_COUNT(Lines)==Rows*UE_ARRAY_COUNT(Tabs));
         const auto SelectedColumn=[&](int32 Index)
         {
@@ -347,15 +358,25 @@ if (bSettings)
                 Graphics.Reflections,Graphics.GI,int32(Graphics.bShowFPS),Graphics.ReflexMode,
                 Graphics.Output,Graphics.VSync,Graphics.Temporal,Graphics.Textures,Graphics.Filtering,
                 Graphics.Foliage,Graphics.Atmosphere,Graphics.Effects,Graphics.Lens,Graphics.Motion,
-                Graphics.Focus,Graphics.Grain,Graphics.Fringe,Graphics.Vignette,Graphics.Sharpen,int32(Graphics.bEvolution)};
+                Graphics.Focus,Graphics.Grain,Graphics.Fringe,Graphics.Vignette,Graphics.Sharpen,int32(Graphics.bEvolution),
+                Graphics.NV.Effective,Graphics.ReflexMode,Graphics.NV.AppliedGeneration,0,0,0,0,0};
             static_assert(UE_ARRAY_COUNT(Values)==UE_ARRAY_COUNT(Lines));
             return FRealismGraphics::ValueToChoice(Index,Values[Index]);
         };
         const auto CountFor=[&](int32 Index){return Index==8 ? Graphics.OutputChoices : Lines[Index].Count;};
         const auto Locked=[&](int32 Index)
         {
-            return (Index==7 && !Graphics.bReflexAvailable) || (Index==8 && Graphics.OutputChoices<2) ||
+            return (Index==24 && !Graphics.NV.Any()) || Index>=27 ||
+                   (Index==26 && !Graphics.NV.bFG[1] && !Graphics.NV.bFG[2] && !Graphics.NV.bFG[3] && !Graphics.NV.bFG[4] && !Graphics.NV.bFG[5]) ||
+                   ((Index==1 || Index==10) && Graphics.NV.Effective) ||
+                   ((Index==7 || Index==25) && !Graphics.bReflexAvailable) || (Index==8 && Graphics.OutputChoices<2) ||
                    (Index==9 && Graphics.bSyncLocked);
+        };
+        const auto Allowed=[&](int32 Index,int32 Column)
+        {
+            if(Index==24) return Graphics.NV.Allows(Column);
+            if(Index==26) return Graphics.NV.CanGenerate(Column);
+            return true;
         };
         const auto ChoiceEdge=[&](int32 Index,int32 Edge)
         {
@@ -370,8 +391,8 @@ if (bSettings)
             const float X=ChoiceEdge(Index,Column),Half=Index%Rows>=6 ? 18.f : 22.f;
             return Over(X,Midpoints[Index%Rows]-Half,ChoiceEdge(Index,Column+1)-X,Half*2);
         };
-        const FKey TabKeys[]={EKeys::One,EKeys::Two,EKeys::Three};
-        for(int32 I=0;I<3;++I)
+        const FKey TabKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four};
+        for(int32 I=0;I<4;++I)
             if(Pressed(TabKeys[I]) || (Click && Over(261+I*192.f,713,184,52)))
                 GraphicsRow=I*Rows;
         const int32 Page=GraphicsRow/Rows, First=Page*Rows;
@@ -388,15 +409,20 @@ if (bSettings)
             const int32 Count=CountFor(GraphicsRow),Column=SelectedColumn(GraphicsRow);
             RequestedColumn=Column==INDEX_NONE ? (Direction>0 ? 0 : Count-1) : (Column+Direction+Count)%Count;
         }
+        if(RequestedColumn!=INDEX_NONE)
+        {
+            for(int32 Step=0;Step<CountFor(GraphicsRow) && !Allowed(GraphicsRow,RequestedColumn);++Step)
+                RequestedColumn=(RequestedColumn+Direction+CountFor(GraphicsRow))%CountFor(GraphicsRow);
+        }
         if(Click)
             for(int32 I=First;I<First+Rows;++I)
                 for(int32 Column=0;Column<CountFor(I);++Column)
-                    if(ChoiceHot(I,Column)) { GraphicsRow=I; RequestedColumn=Column; }
+                    if(ChoiceHot(I,Column) && Allowed(I,Column)) { GraphicsRow=I; RequestedColumn=Column; }
         if(RequestedColumn!=INDEX_NONE && !Locked(GraphicsRow) && RequestedColumn!=SelectedColumn(GraphicsRow))
         {
             const int32 Requested=FRealismGraphics::ChoiceToValue(GraphicsRow,RequestedColumn);
             if((GraphicsRow>=3 && GraphicsRow<=5) || (GraphicsRow>=11 && GraphicsRow<=15))
-                Graphics.Preset=FRealismGraphics::Custom;
+                Graphics.BeginCustom();
             switch(GraphicsRow)
             {
             case 0: Graphics.SelectPreset(Requested); break;
@@ -412,9 +438,11 @@ if (bSettings)
                 if(Requested<2 && Graphics.Reflections>=2) Graphics.Reflections=1;
                 break;
             case 6: Graphics.bShowFPS=Requested!=0; break;
-            case 7: Graphics.ReflexMode=Requested; break;
+            case 7: case 25: Graphics.ReflexMode=Requested; if(!Requested) Graphics.NV.Generation=0; break;
+            case 24: Graphics.NV.Requested=Requested; break;
+            case 26: Graphics.NV.Generation=Requested; break;
             case 8: Graphics.ChangeOutput(Requested); break;
-            case 9: Graphics.VSync=Requested; break;
+            case 9: Graphics.VSync=Requested; if(Requested) Graphics.NV.Generation=0; break;
             case 10: Graphics.Temporal=Requested; break;
             case 11: Graphics.Textures=Requested; break;
             case 12: Graphics.Filtering=Requested; break;
@@ -459,7 +487,18 @@ if (bSettings)
             Round(458,Y-Half,W,2*Half,6,Graphite);
             if(Locked(Index))
             {
-                const TCHAR* Reason=Index==7 ? TEXT("Unavailable on this PC") :
+                const float Latency=Index==30 ? Graphics.ReflexLatencyMs() : 0.f;
+                FString Message;
+                if(Index==24) Message=Graphics.NV.Reason;
+                if(Index==26) Message=Graphics.NV.FrameReason;
+                if(Index==27) Message=Graphics.NV.bRRCapable ? TEXT("Validation pending") : TEXT("Hardware RT required");
+                if(Index==28) Message=Graphics.NV.Effective ? FString::Printf(TEXT("%.2f%% of output"),Graphics.InputScale()) : TEXT("Engine controlled");
+                if(Index==29) Message=Graphics.NV.PresentStatus();
+                if(Index==30) Message=Latency>0.f ? FString::Printf(TEXT("%.2f ms"),Latency) : TEXT("No timing data");
+                if(Index==31) Message=Graphics.NV.Any() ? TEXT("Internal NVIDIA preview") : TEXT("Native / TSR fallback");
+                const TCHAR* Reason=!Message.IsEmpty() ? *Message :
+                    Index==1 || Index==10 ? TEXT("Managed by NVIDIA (tab 4)") :
+                    Index==7 || Index==25 ? TEXT("Reflex unavailable") :
                     Index==8 ? (Graphics.OutputChoices ? TEXT("Borderless desktop") : TEXT("Output set by launcher")) :
                     ActiveSync ? TEXT("On by system override") : TEXT("Off by system override");
                 ShellUI.Body(Reason,458+W*.5f,Y,19,MutedUI,.5f);
@@ -469,11 +508,12 @@ if (bSettings)
             for(int32 Column=0;Column<CountFor(Index);++Column)
             {
                 const float X=ChoiceEdge(Index,Column),Pitch=ChoiceEdge(Index,Column+1)-X;
+                const bool Available=Allowed(Index,Column);
                 const bool Chosen=Active==Column,Hot=HotLine && ChoiceHot(Index,Column);
                 if(Hot) HoverColumn=Column;
-                if(Chosen || Hot) Round(X+2,Y-Half+2,Pitch-4,2*Half-4,5,Chosen ? Lit : Raised);
+                if(Chosen || (Hot && Available)) Round(X+2,Y-Half+2,Pitch-4,2*Half-4,5,Chosen ? Lit : Raised);
                 if(Chosen) Box(X+Pitch*.5f-12,Y+Half-5,24,2,StudioLime);
-                ShellUI.Type(Line.Choices[Column],X+Pitch*.5f,Y-1,19,Chosen ? StudioLime : Hot ? StudioWhite : MutedUI,
+                ShellUI.Type(Line.Choices[Column],X+Pitch*.5f,Y-1,Index==24?17:19,!Available ? MutedUI.CopyWithNewOpacity(.40f) : Chosen ? StudioLime : Hot ? StudioWhite : MutedUI,
                              Chosen ? 700 : 500,.5f,Pitch-12);
             }
         }
@@ -484,14 +524,15 @@ if (bSettings)
         const int32 Secondary=Actual(TEXT("r.SecondaryScreenPercentage.GameViewport"),100);
         const bool Known=Primary>0 && Secondary>0 && Actual(TEXT("r.DynamicRes.OperationMode"),0)==0;
         const int32 Percent=FMath::RoundToInt(float(Primary)*float(Secondary)*.01f);
-        const bool Override=!Known || Primary!=Graphics.Percent() || Secondary!=100 || ActiveAA!=Graphics.AAMethod();
+        const bool Override=!Known || Primary!=FMath::RoundToInt(Graphics.InputScale()) ||
+            (Graphics.NV.Effective && Actual(TEXT("r.NGX.DLSS.Enable"),0)!=1) || Secondary!=100 || ActiveAA!=Graphics.AAMethod();
         const auto PixelSize=[&](int32 Amount)
         {
             return FString::Printf(TEXT("%d x %d"),FMath::RoundToInt(Canvas->SizeX*Amount*.01f),
                                    FMath::RoundToInt(Canvas->SizeY*Amount*.01f));
         };
         const int32 Limit=Actual(TEXT("t.MaxFPS"),Graphics.Cap());
-        const TCHAR* AAName=ActiveAA==4 ? TEXT("TSR") : ActiveAA==2 ? TEXT("TAA") : TEXT("Other");
+        const TCHAR* AAName=Graphics.NV.Effective==1 ? TEXT("DLAA") : Graphics.NV.Effective>1 ? TEXT("DLSS") : ActiveAA==4 ? TEXT("TSR") : ActiveAA==2 ? TEXT("TAA") : TEXT("Other");
         ShellUI.Field(964,300,362,382,Hairline,Graphite,false);
         ShellUI.Type(TEXT("OUTPUT"),987,329,17,MutedUI,600);
         ShellUI.Type(Override ? FString(TEXT("OVERRIDE")) :
@@ -503,7 +544,9 @@ if (bSettings)
             ShellUI.Body(Label,987,Y,18,MutedUI,0,137);
             ShellUI.Type(Value,1303,Y,18,Warn ? WarnAmber : StudioWhite,600,1,176);
         };
-        Metric(411,TEXT("Estimated 3D"),Known ? PixelSize(Percent) : FString(TEXT("Variable")),Override);
+        Metric(411,TEXT("Estimated 3D"),Known ? (Graphics.NV.Effective && !Override ?
+            FString::Printf(TEXT("%d x %d"),FMath::RoundToInt(Canvas->SizeX*Graphics.InputScale()*.01f),
+                FMath::RoundToInt(Canvas->SizeY*Graphics.InputScale()*.01f)) : PixelSize(Percent)) : FString(TEXT("Variable")),Override);
         Metric(444,TEXT("Frame limit"),Limit ? FString::Printf(TEXT("%d FPS"),Limit) : FString(TEXT("Unlimited")),Limit!=Graphics.Cap());
         Metric(477,Limit>0 ? TEXT("At the limit") : TEXT("At 100 FPS"),
                FString::Printf(TEXT("%.2f ms"),1000./(Limit>0 ? Limit : 100)));
@@ -548,6 +591,18 @@ if (bSettings)
             Tip=TEXT("This launch fixes the viewport.");
             Detail=TEXT("Render scale remains adjustable.");
         }
+        else if(HelpRow==24 && HelpColumn>0)
+        {
+            HelpTitle=FocusLine.Choices[HelpColumn];
+            Tip=Graphics.NV.Allows(HelpColumn) ? (HelpColumn==1 ? TEXT("DLAA at full resolution.") : TEXT("DLSS Super Resolution.")) : *Graphics.NV.Reason;
+            Detail=TEXT("Engine restores the prior scale.");
+        }
+        else if(HelpRow==24 && Locked(24)) {Tip=*Graphics.NV.Reason;Detail=TEXT("Use TAA or TSR in Detail.");}
+        else if(HelpRow==1 || HelpRow==10)
+        {
+            if(Graphics.NV.Effective){Tip=TEXT("NVIDIA manages this setting.");Detail=TEXT("Select Engine on tab 4 to edit.");}
+            else if(HelpRow==10){Tip=TEXT("Engine anti-aliasing.");Detail=TEXT("DLAA and DLSS are on tab 4.");}
+        }
         else if(HelpRow==23 && HelpColumn==0)
         {
             Tip=TEXT("All visual upgrades are visible");
@@ -556,18 +611,19 @@ if (bSettings)
         ShellUI.Type(HelpTitle,987,569,21,StudioLime,600,0,316);
         ShellUI.Body(Tip,987,609,19,StudioWhite,0,316);
         ShellUI.Body(Detail,987,636,19,StudioWhite,0,316);
-        for(int32 I=0;I<3;++I)
+        for(int32 I=0;I<4;++I)
         {
             const float X=261+192.f*I;
             const bool Hot=Over(X,713,184,52);
             if(Page==I || Hot) Round(X,713,184,52,6,Page==I ? Lit : Raised);
             ShellUI.Type(Tabs[I],X+92,739,18,Page==I ? StudioLime : Hot ? StudioWhite : MutedUI,600,.5f,170);
         }
-        const bool ResetHot=Over(852,713,184,52);
-        Round(852,713,184,52,6,ResetHot ? Raised : Graphite);
-        ShellUI.Type(TEXT("Reset defaults"),944,739,18,ResetHot ? StudioLime : StudioWhite,600,.5f,168);
+        const bool ResetHot=Over(1053,713,184,52);
+        Round(1053,713,184,52,6,ResetHot ? Raised : Graphite);
+        ShellUI.Type(TEXT("Reset defaults"),1145,739,18,ResetHot ? StudioLime : StudioWhite,600,.5f,168);
         if (Click && ResetHot)
         {
+            Graphics.NV.Requested=Graphics.NV.Generation=0;
             Graphics.SelectPreset(1);
             Graphics.ScaleIndex=3; Graphics.FrameLimit=3;
             Graphics.VSync=0; Graphics.Temporal=0;
@@ -592,7 +648,7 @@ if (bSettings)
     const bool TrackHot=Over(397,330,474,44);
     const bool SlowHot=Over(340,330,44,44);
     const bool FastHot=Over(884,330,44,44);
-    bool Held=PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+    bool Held=Down54(EKeys::LeftMouseButton);
 #if !UE_BUILD_SHIPPING
     if (bTestPointer) Held=bTestHeld;
 #endif

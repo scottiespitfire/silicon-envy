@@ -137,7 +137,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
         {
             MailIcon=false;
             SenderName=FString::Printf(TEXT("WORKSHOP  /  %d OF %d"),Sim.Equipment().Count(),int32(Vectra::EquipmentCount));
-            NextAction=FString(DeskDestination)+TEXT("  /  W  Open Workshop");
+            NextAction=FString(DeskDestination)+TEXT("  /  ")+WalkKeys.DeskLabel(EKeys::W)+TEXT("  Open Workshop");
         }
         else
         {
@@ -242,8 +242,8 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
     const bool FirstSteps40=ShowTip && MovingDay && !bOnSofa && !Break && !Court.Held() &&
         !IsCoopGuest() && !Kitchen.Carrying() && !Neighborhood.Carrying() && PizzaState!=3 &&
         SpinPlace!=1 && !bInspectWeather && !SlidingRail && Now-ArrivedAt<30.;
-    const FString HintKey=ShowTip ? FString(TEXT("Tab")) : FString();
-    const FString UseKey=HasPrompt ? WalkKeys.Label(EKeys::E) : FString();
+    const FString HintKey=ShowTip ? WalkKeys.Label(EKeys::X) : FString();
+    const FString UseKey=HasPrompt ? (bOnSofa ? FString(TEXT("Esc")) : WalkKeys.Label(EKeys::E)) : FString();
     const float HintWidth=FMath::Max(22.f,12.f+10.f*HintKey.Len());
     const float UseWidth=FMath::Max(24.f,12.f+11.f*UseKey.Len());
     const FLinearColor KeyFill=Swatch(0x263336);
@@ -401,7 +401,7 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             WalkKeys.Label(EKeys::S)+TEXT(" ")+WalkKeys.Label(EKeys::D);
         HudUI.Body(Steps40+TEXT("  Move     Mouse  Look"),X,HudH-119,19,StudioWhite,0,289);
         HudUI.Body(WalkKeys.Label(EKeys::E)+TEXT("  Use what you aim at"),X,HudH-95,18,StudioWhite,0,289);
-        HudUI.Body(TEXT("Tab   Phone, local jobs & more"),
+        HudUI.Body(WalkKeys.Label(EKeys::X)+TEXT("   Phone, local jobs & more"),
             X,HudH-72,17,StudioMuted,0,289);
     }
     if (bWalkHints)
@@ -420,8 +420,8 @@ const auto DrawStudioWalk=[&](bool ShowControlsTip,bool NormalRoute=false)
             {Court.Held() ? FString(TEXT("Page Up")) : WalkKeys.Label(BoxItem!=INDEX_NONE && !ChooseSpot ? EKeys::R : EKeys::B),
                 Court.Held() ? TEXT("Next game") : ChooseSpot ? TEXT("Position") : BoxItem!=INDEX_NONE ? TEXT("Return box") :
                 ShowPrinterHint ? TEXT("Move printer") : TEXT("Build")},
-            {TEXT("Tab"),TEXT("Actions")},
-            {TEXT("Left click"),Court.Held() ? TEXT("Shoot") : TEXT("Select")},
+            {WalkKeys.Label(EKeys::X),TEXT("Actions")},
+            {WalkKeys.Label(EKeys::LeftMouseButton),Court.Held() ? TEXT("Shoot") : TEXT("Select")},
             {TEXT("Esc"),TEXT("Back / pause")},
             {WalkKeys.Label(EKeys::H),TEXT("Hide controls")}
         };

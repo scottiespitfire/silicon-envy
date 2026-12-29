@@ -131,7 +131,7 @@ const auto StabilityMail46=[&](int Job46)->FString
 };
 const bool ReadingHistory47=InboxRow>=4 && InboxRow<RadioBase47;
 if(!bMailOpen && ReadingHistory47) InboxRow=0;
-if(ArchiveCount40 && (Pressed(EKeys::H) || (Click && !ReadingHistory47 &&
+if(ArchiveCount40 && (Pressed(Walker->Bindings.AppKey(EKeys::H)) || (Click && !ReadingHistory47 &&
     (bMailOpen ? Over(298,615,163,48) : Over(330,126,266,58)))))
 {
     const bool Leaving40=ReadingHistory47;
@@ -237,7 +237,7 @@ if(ArchiveCount40 && !bMailOpen)
 {
     const bool HistoryHot40=Over(330,126,266,58);
     Round(330,126,266,58,5,HistoryHot40 ? Raised : Paper);
-    Text(TEXT("H   Buyer history  /  ")+Digits(ArchiveCount40),463,144,21,Sage,.5f,true,241);
+    Text(Walker->Bindings.AppLabel(EKeys::H)+TEXT("   Buyer history  /  ")+Digits(ArchiveCount40),463,144,21,Sage,.5f,true,241);
 }
 Text(Unread ? Digits(Unread)+TEXT(" unread") : FString(TEXT("All read")),Split-37,149,19,MutedUI,1);
 Box(111,197,Split-144,1,Rule);
@@ -332,7 +332,7 @@ if(ArchiveCount40)
 {
     const bool OpenHistory40=Over(298,615,163,48);
     Round(298,615,163,48,5,OpenHistory40 ? Raised : Paper);
-    Text(TEXT("H   History"),380,628,19,Sage,.5f,true,147);
+    Text(Walker->Bindings.AppLabel(EKeys::H)+TEXT("   History"),380,628,19,Sage,.5f,true,147);
 }
 for (int I=0; I<3; ++I)
 {
@@ -637,8 +637,8 @@ if(Review)
         Tile39.BlendMode=SE_BLEND_Opaque; Canvas->DrawItem(Tile39);
     }
     Text(TEXT("Setup photo   /   ")+Digits(MailRating)+TEXT(" of 5 stars"),699,680,19,White,0,true,349);
-    Text(TEXT("P   View installation photo"),699,709,17,PhotoHot39?Bright:Sage,0,false,351);
-    if((Click && PhotoHot39) || Pressed(EKeys::P))
+    Text(Walker->Bindings.AppLabel(EKeys::P)+TEXT("   View installation photo"),699,709,17,PhotoHot39?Bright:Sage,0,false,351);
+    if((Click && PhotoHot39) || Pressed(Walker->Bindings.AppKey(EKeys::P)))
     {
         bAlbum39=true; AlbumJob39=MailJob; Cue(Vectra::UiReview); return;
     }

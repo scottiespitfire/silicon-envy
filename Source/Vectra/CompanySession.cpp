@@ -1,5 +1,6 @@
 #include "VectraLab.h"
 #include "WorldClock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "AfterHoursPhoto.h"
 #include "WorkshopPawn.h"
 #include "Apartment.h"
@@ -18,6 +19,7 @@
 
 void AVectraLab::OpenTitle()
 {
+    ResolveWrite54(true);
     using namespace Vectra;
     ReturnHome44();
     ResetReturn45();
@@ -196,10 +198,20 @@ void AVectraLab::StartSlot(bool bNew)
     if (!bTitle || SelectedSlot<0 || SelectedSlot>=3) return;
     FCompanySave Record;
     const ESaveStatus Found=LoadCompany(SelectedSlot,Record);
+    if(Found==ESaveStatus::Newer)
+    {
+        OpenTitle();
+        MenuNotice=TEXT("Newer company save protected. Update the game.");
+        return;
+    }
     const bool Readable=Found==ESaveStatus::Valid || Found==ESaveStatus::Recovered;
     // Recheck on activation. Never let a stale empty row replace a file.
     if (Found!=SlotStatus[SelectedSlot] ||
-        (Readable && (Slots[SelectedSlot].Work!=Record.Work || Slots[SelectedSlot].SavedUtc!=Record.SavedUtc || Slots[SelectedSlot].HomeBits!=Record.HomeBits || Slots[SelectedSlot].Fasteners!=Record.Fasteners || Slots[SelectedSlot].State!=Record.State)))
+        (Readable && (Slots[SelectedSlot].ReadMail!=Record.ReadMail ||
+            Slots[SelectedSlot].bCartonOpen!=Record.bCartonOpen || Slots[SelectedSlot].bRigConnected!=Record.bRigConnected ||
+            Slots[SelectedSlot].bWindowOpen!=Record.bWindowOpen || Slots[SelectedSlot].bPatioOpen!=Record.bPatioOpen ||
+            Slots[SelectedSlot].bDeskVisited!=Record.bDeskVisited ||
+            Slots[SelectedSlot].Work!=Record.Work || Slots[SelectedSlot].SavedUtc!=Record.SavedUtc || Slots[SelectedSlot].HomeBits!=Record.HomeBits || Slots[SelectedSlot].Fasteners!=Record.Fasteners || Slots[SelectedSlot].State!=Record.State)))
     {
         OpenTitle();
         MenuNotice=TEXT("Saves changed. Please choose a slot again.");
@@ -475,8 +487,34 @@ bool AVectraLab::PayHome36(bool Rent)
     return false;
 }
 
+bool AVectraLab::ResolveWrite54(bool Wait)
+{
+    if (!CompanyWriter54.Busy()) return true;
+    if (!Wait && !CompanyWriter54.Ready()) return true;
+    TRACE_CPUPROFILER_EVENT_SCOPE(SE54_WriteResult);
+    auto Commit=CompanyWriter54.Finish();
+    if(!Commit || Commit->Slot!=ActiveSlot || ActiveSlot<0)
+    {
+        bSaveFailed=true;
+        if(GetWorld()) NextSaveAt=GetWorld()->GetTimeSeconds()+4.;
+        return false;
+    }
+    // Never credit the latest simulation revision for an older async snapshot.
+    Ledger36=Commit->Record.Work.Account;
+    Slots[ActiveSlot]=MoveTemp(Commit->Record);
+    SlotStatus[ActiveSlot]=Vectra::ESaveStatus::Valid;
+    LastSaveRevision=Commit->Revision;
+    bSaveFailed=false;
+    return true;
+}
+
 bool AVectraLab::SaveProgress(bool bForce)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(SE54_CaptureAndQueue);
+    // A forced call is a durability barrier. Lease purchases, replacement,
+    // explicit exits and callers with rollback cannot accept deferred success.
+    if (!ResolveWrite54(bForce)) return false;
+    if (CompanyWriter54.Busy()) return !bSaveFailed;
     using namespace Vectra;
     if (ActiveSlot<0 || !Mode || bTitle) return true;
     const double Now=GetWorld()->GetTimeSeconds();
@@ -496,23 +534,14 @@ bool AVectraLab::SaveProgress(bool bForce)
     Save.SavedUtc=FDateTime::UtcNow().ToUnixTimestamp();
     if (!bSaveFailed && !Changed && Save.State==Last.State && SlotStatus[ActiveSlot]==ESaveStatus::Valid)
         return true;
-    if (!SaveCompany(ActiveSlot,Save,&Last,SlotStatus[ActiveSlot]))
-    {
-        NextSaveAt=Now+4.;
-        bSaveFailed=true;
-        return false;
-    }
-    Ledger36=Save.Work.Account;
-    Slots[ActiveSlot]=Save;
-    SlotStatus[ActiveSlot]=ESaveStatus::Valid;
-    LastSaveRevision=Sim.Revision();
-    bSaveFailed=false;
-    return true;
+    CompanyWriter54.Begin(ActiveSlot,Sim.Revision(),MoveTemp(Save),Last,SlotStatus[ActiveSlot]);
+    return !bForce || ResolveWrite54(true);
 }
 
 void AVectraLab::FinishSession(bool bQuit)
 {
     const bool Discard=Confirmation==EPrompt::DiscardExit || Confirmation==EPrompt::DiscardMenu;
+    if (Discard) ResolveWrite54(true);
     if (ActiveSlot>=0 && !Discard && !SaveProgress(true))
     {
         Ask(bQuit ? EPrompt::FailedExit : EPrompt::FailedMenu);

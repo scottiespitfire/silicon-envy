@@ -91,7 +91,7 @@ for(int I=0;I<3;++I)
 }
 if(L.DragPart50>=0)
 {
-    const bool Holding50=Pointer50 ? bTestHeld : PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+    const bool Holding50=Pointer50 ? bTestHeld : Down54(EKeys::LeftMouseButton);
     if(!Holding50 || !Mouse)
     {
         if(Mouse && OverSocket50==L.DragPart50) Choice=L.DragPart50;

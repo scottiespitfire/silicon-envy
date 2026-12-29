@@ -41,7 +41,7 @@ const bool BenchEnter=Pressed(EKeys::Enter) &&
     !Click && !bHoldingPart && !bToolHeld &&
     !Pressed(EKeys::H) && !Pressed(EKeys::U) && !Pressed(EKeys::E) && !Pressed(EKeys::F) &&
     !Pressed(EKeys::One) && !Pressed(EKeys::Two) && !Pressed(EKeys::Three) &&
-    !PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+    !Down54(EKeys::LeftMouseButton);
 bBenchEnterDown=PlayerOwner->IsInputKeyDown(ToolInput);
 if (!bPartLatched) bBenchKeyPart=false;
 const auto OverTray = [&](FVector2D P) { return BenchZoomAlpha<.025f && InPartBay(Sim,P); };

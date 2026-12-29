@@ -14,19 +14,19 @@ const bool Fine=PlayerOwner->IsInputKeyDown(EKeys::LeftShift) || PlayerOwner->Is
 constexpr const TCHAR* Names[]={TEXT(""),TEXT("Test PC"),TEXT("ESD mat"),TEXT("Drivers"),
     TEXT("Paste"),TEXT("Iron"),TEXT("Heat gun")};
 Round(245,35,1110,68,6,Graphite);
-Text(FString(Unboxing ? TEXT("Install  /  ") : TEXT("Move  /  "))+Names[ToolItem],267,53,23,White,0,true,310);
+Text(FString(Unboxing ? TEXT("Install  /  ") : Walker->Bindings.BuildLabel(EKeys::K)+TEXT("   Next  /  "))+Names[ToolItem],267,53,23,White,0,true,310);
 const bool HandTool=ToolItem>=3;
 const bool SideHot=HandTool && Over(1098,45,245,48);
-Text(TEXT("Arrows  1 cm    Shift  0.25 cm    R  Reset"),HandTool ? 1075 : 1329,55,19,White,1.f,true,HandTool ? 510 : 705);
+Text(Vectra::PlacementDirections54(Walker->Bindings)+TEXT("  1 cm    Shift  0.25 cm    ")+Walker->Bindings.BuildLabel(EKeys::R)+TEXT("  Reset"),HandTool ? 1075 : 1329,55,19,White,1.f,true,HandTool ? 510 : 705);
 if(HandTool)
 {
     Round(1098,45,245,48,4,SideHot ? Hairline : SurfaceUI);
-    Text(ToolOffset.Y> -50. ? TEXT("L   Move to left") : TEXT("L   Move to right"),1220,55,19,HoverLime,.5f,true,224);
+    Text(ToolOffset.Y> -50. ? Walker->Bindings.BuildLabel(EKeys::L)+TEXT("   Move to left") : Walker->Bindings.BuildLabel(EKeys::L)+TEXT("   Move to right"),1220,55,19,HoverLime,.5f,true,224);
 }
 if(!Unboxing)
 {
     int32 Selected=ToolItem;
-    if(Pressed(EKeys::Tab))
+    if(Pressed(EKeys::K) || Pressed(EKeys::Tab))
         for(int I=1;I<=6;++I)
         {
             const int Index=1+(ToolItem-1+(Fine ? 6-I : I))%6;
@@ -101,6 +101,7 @@ else if(Table && Click && !bFollowTool)
         WorkGrip=Spot-Center-ToolOffset;
         bFollowTool=true;
     }
+
 }
 else if(Table && bFollowTool && (Moved || Click))
 {
@@ -114,6 +115,9 @@ else if(Table && bFollowTool && (Moved || Click))
     ToolOffset.Y=FMath::Clamp(ToolOffset.Y,-95.-Center.Y,95.-Center.Y);
     DropHere=Click;
 }
+const bool SingleDrop=!Unboxing && !Home.CanUndoDecor();
+const bool DirectDrop=SingleDrop && ((Click && AcceptHot) ||
+    (Pressed(EKeys::Enter) && (PlayerOwner->IsInputKeyDown(EKeys::LeftControl) || PlayerOwner->IsInputKeyDown(EKeys::RightControl))));
 const bool Accept=Pressed(EKeys::Enter) || (Click && AcceptHot) || DropHere;
 auto Candidate=Home.Seating();
 Candidate.ToolX[ToolItem]=ToolOffset.X;
@@ -131,7 +135,8 @@ if(Accept && WorktopWarning.IsEmpty())
     Home.PlaceSeat(Candidate);
     if(Home.PlacementIssue().IsEmpty() && Home.Seating()==Candidate)
     {
-        if(Unboxing) { CloseDecor(true); return; }
+        if(DirectDrop) Home.MarkDirectDrop54();
+        if(DirectDrop || Unboxing) { CloseDecor(true); return; }
         ToolItem=0; bFollowTool=false;
         SyncWorkshop();
         return;
@@ -158,7 +163,10 @@ if(Projected)
 Round(355,789,890,69,6,Graphite);
 Round(362,796,174,53,4,CancelHot ? Hairline : SurfaceUI);
 Text(TEXT("Esc   Cancel"),449,810,20,White,.5f,true);
-Text(Blocked ? WorktopWarning : bFollowTool ? TEXT("Click to set down") : TEXT("Click inside the outline to pick up"),
-    788,810,19,Tint,.5f,true,482);
+const FString DropHint=SingleDrop ?
+    Walker->Bindings.Label(EKeys::LeftMouseButton)+TEXT(" stages   /   Ctrl+")+
+        Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" places now") :
+    Unboxing ? TEXT("Choose a clear spot to install") : TEXT("Stage here, then Apply the group");
+Text(Blocked ? WorktopWarning : !bFollowTool && !Unboxing ? FString(TEXT("Grab the outline or nudge with keys")) : DropHint,788,810,19,Tint,.5f,true,482);
 Round(1040,796,198,53,4,Blocked ? Hairline : AcceptHot ? HoverLime : Signal);
-Text(Unboxing ? TEXT("Enter  Install") : TEXT("Enter  Place"),1139,810,20,Blocked ? MutedUI : Graphite,.5f,true,182);
+Text(Unboxing ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("  Install") : SingleDrop ? TEXT("Place now") : Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("  Stage"),1139,810,20,Blocked ? MutedUI : Graphite,.5f,true,182);

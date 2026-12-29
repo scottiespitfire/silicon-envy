@@ -509,7 +509,7 @@ if (Page==0)
 }
 Readout(DeskTime.ClockText(),1485,803,19,White,1);
 Text(DeskTime.CalendarDate(),1485,827,17,MutedUI,1,false,136);
-if (!AfterHoursOpen && Pressed(EKeys::Home)) { OpenPage(0); return; }
+if (!AfterHoursOpen && DeskPress46(EKeys::Home)) { OpenPage(0); return; }
 if (!AfterHoursOpen && (DeskPress46(EKeys::Left) || DeskPress46(EKeys::Right)))
 {
     OpenPage(Page==0 ? (DeskPress46(EKeys::Right)?1:4) : 1+(Page-1+(DeskPress46(EKeys::Right)?1:3))%4);

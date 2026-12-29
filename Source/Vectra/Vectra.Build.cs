@@ -16,7 +16,7 @@ public class Vectra : ModuleRules
             Target.Type == TargetType.Editor && File.Exists(Path.Combine(NvtxPath, "nvtx3/nvToolsExt.h"));
         if (WithNvtx) PrivateIncludePaths.Add(NvtxPath);
         PrivateDefinitions.Add("VECTRA_NVTX=" + (WithNvtx ? "1" : "0"));
-        PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "UMG", "ProceduralMeshComponent", "AudioMixer", "AudioExtensions", "Sockets", "ApplicationCore", "ImageCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "EnhancedInput", "Slate", "SlateCore", "UMG", "ProceduralMeshComponent", "AudioMixer", "AudioExtensions", "Sockets", "ApplicationCore", "ImageCore" });
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
         PrivateDependencyModuleNames.AddRange(new[] { "StateTreeModule", "SmartObjectsModule", "GameplayTags", "PropertyBindingUtils" });
         if (Target.bBuildEditor)

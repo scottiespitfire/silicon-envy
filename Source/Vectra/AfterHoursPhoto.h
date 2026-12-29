@@ -1,5 +1,6 @@
 #pragma once
 #include "Entertainment.h"
+#include "WorkshopBindings.h"
 #include "LocalNews.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "AfterHoursLens.h"
@@ -288,10 +289,17 @@ namespace Vectra::AfterHours
         void Notice(const TCHAR* Words,double Clock){Message=Words; MessageEnd=Clock+2.;}
     };
 
-    inline bool Camera(FEntertainment& App,UCanvas* Canvas,APlayerController* Player,bool Allowed,double Clock,AActor* Office,int32 ActiveSlot,const FInWorldTime& SkyTime,bool Still,bool WallReady,bool OpenCamera=false,bool OpenAlbum=false)
+    inline bool Camera(FEntertainment& App,UCanvas* Canvas,APlayerController* Player,bool Allowed,double Clock,AActor* Office,int32 ActiveSlot,const FInWorldTime& SkyTime,bool Still,bool WallReady,const Vectra::FWorkshopBindings& Keys,bool OpenCamera=false,bool OpenAlbum=false)
     {
-        const auto Hit=[&](const FKey& K){return Player->WasInputKeyJustPressed(K);};
-        const bool Switch=OpenCamera || Hit(EKeys::F8);
+        const auto Raw=[&](const FKey& K){return Player->WasInputKeyJustPressed(K);};
+        const bool Switch=OpenCamera || Raw(Keys.Key(EKeys::F8));
+        const bool AlbumSwitch=OpenAlbum || Raw(Keys.Key(EKeys::F7));
+        if(Allowed && App.CameraActive && App.CameraRoll && App.CameraRoll->Lens.RemovePending && Raw(EKeys::Escape))
+        {
+            App.CameraRoll->Lens.RemovePending=false;
+            App.CameraRoll->MessageEnd=0.;
+            return true;
+        }
         if(App.CameraActive && App.CameraRoll && App.CameraRoll->Scope.Active &&
             !App.CameraRoll->Lens.Reviewing && !FObservatory::Dark(SkyTime))
         {
@@ -299,21 +307,32 @@ namespace Vectra::AfterHours
             App.CameraActive=false;
             return true;
         }
-        if(App.CameraActive && (!Allowed || Switch || Hit(EKeys::Escape) || Hit(EKeys::F10)))
+        if(App.CameraActive && (!Allowed || Switch || Raw(EKeys::Escape) || Raw(EKeys::F10)))
         {
             if(App.CameraRoll) App.CameraRoll->Stop();
             App.CameraActive=false;
-            return Allowed && !Hit(EKeys::F10);
+            return Allowed && !Raw(EKeys::F10);
         }
         if(!Allowed) return false;
-        if(!App.CameraActive && !Switch && !OpenAlbum && !Hit(EKeys::F7)) return false;
+        if(!App.CameraActive && !Switch && !AlbumSwitch) return false;
         if(!App.CameraRoll) App.CameraRoll=MakeShared<FPhotoStudio>();
         App.CameraActive=true;
         auto& Studio=*App.CameraRoll;
         Studio.Slot=ActiveSlot;
         auto& Lens=Studio.Lens;
         auto& Scope=Studio.Scope;
-        if(OpenAlbum || Hit(EKeys::F7))
+        // A bound button can open the view, but that press cannot also
+        // expose, delete, export or adjust the first frame.
+        const bool LiveInput=!Switch && !AlbumSwitch;
+        const auto Hit=[&](const FKey& K){return LiveInput && Raw(Keys.Photo(K));};
+        const auto Pointer=[&](const FKey& K){return LiveInput && Raw(Keys.Pointer(K));};
+        const auto Caption=[&](const FKey& K){return Keys.PhotoLabel(K);};
+        const FString AlbumKey=Keys.Label(EKeys::F7);
+        const auto AlbumNotice=[&](const TCHAR* Status)
+        {
+            Studio.Notice(*FString::Printf(TEXT("%s    /    %s to review"),Status,*AlbumKey),Clock);
+        };
+        if(AlbumSwitch)
         {
             Lens.Toggle();
             Studio.MessageEnd=0.;
@@ -359,8 +378,8 @@ namespace Vectra::AfterHours
                 return true;
             }
             const auto Previous=Scope;
-            Scope.Aim(Player,Clock);
-            const bool Release=Hit(EKeys::LeftMouseButton) || Hit(EKeys::Enter);
+            if(LiveInput) Scope.Aim(Player,Clock,Keys);
+            const bool Release=Pointer(EKeys::LeftMouseButton) || Hit(EKeys::Enter);
             const bool Refresh=!Scope.Valid || !Studio.Live.IsValid() || Scope.Offset!=Previous.Offset ||
                 Scope.Zoom!=Previous.Zoom || Scope.Target!=Previous.Target ||
                 Scope.Trail!=LocalNews::Meteors(SkyTime) || (!Still && Scope.Trail && Clock>=Studio.NextRefresh);
@@ -370,25 +389,25 @@ namespace Vectra::AfterHours
             if(Refresh) Studio.NextRefresh=Clock+1./20.;
             Picture=Studio.Live.Get();
             if(!Rendered) Studio.Notice(TEXT("Telescope unavailable"),Clock);
-            else if(Release && Lens.Count>=FLens::Capacity) Studio.Notice(TEXT("Album full    /    F7 to review"),Clock);
+            else if(Release && Lens.Count>=FLens::Capacity) AlbumNotice(TEXT("Album full"));
             else if(Release)
             {
                 const int32 Before=Lens.Count;
                 Studio.Keep(Clock);
-                if(Lens.Count>Before) Studio.Notice(TEXT("Added to album    /    F7 to review"),Clock);
+                if(Lens.Count>Before) AlbumNotice(TEXT("Added to album"));
             }
         }
         else
         {
-            Lens.Adjust(int(Hit(EKeys::MouseScrollUp)||Hit(EKeys::Up))-int(Hit(EKeys::MouseScrollDown)||Hit(EKeys::Down)),
+            Lens.Adjust(int(Pointer(EKeys::MouseScrollUp)||Hit(EKeys::Up))-int(Pointer(EKeys::MouseScrollDown)||Hit(EKeys::Down)),
                 int(Hit(EKeys::Right))-int(Hit(EKeys::Left)),int(Hit(EKeys::Equals))-int(Hit(EKeys::Hyphen)));
             if(Hit(EKeys::G)) Lens.Grid=!Lens.Grid;
-            const bool Release=!Switch && (Hit(EKeys::LeftMouseButton) || Hit(EKeys::Enter));
+            const bool Release=Pointer(EKeys::LeftMouseButton) || Hit(EKeys::Enter);
             const bool Take=Release && Lens.Count<FLens::Capacity;
             const int32 Before=Lens.Count;
             if(!Studio.Expose(Player,Clock,Take)) Studio.Notice(TEXT("Camera unavailable"),Clock);
-            else if(Lens.Count>Before) Studio.Notice(TEXT("Added to album    /    F7 to review"),Clock);
-            else if(Release && !Take) Studio.Notice(TEXT("Album full    /    F7 to review"),Clock);
+            else if(Lens.Count>Before) AlbumNotice(TEXT("Added to album"));
+            else if(Release && !Take) AlbumNotice(TEXT("Album full"));
             Picture=Lens.Count>Before ? Studio.Shots.Last().Get() : Studio.Live.Get();
         }
         App.PhotoCount=Lens.Count;
@@ -398,7 +417,8 @@ namespace Vectra::AfterHours
         const VectraUI::FStudioUI UI(Canvas,Left,Top,Scale);
         UI.Rect(-Left/Scale,-Top/Scale,Canvas->SizeX/Scale,Canvas->SizeY/Scale,VectraUI::StudioInk);
         UI.Type(Lens.Reviewing?TEXT("PHOTO ALBUM"):Scope.Active ? TEXT("TELESCOPE") : TEXT("VIEWFINDER"),74,48,28,VectraUI::StudioWhite,700);
-        UI.Type(Lens.Reviewing?(ActiveSlot>=0 ? TEXT("Company album    /    F6 exports a separate copy") : TEXT("Session album    /    F6 exports a separate copy")):
+        UI.Type(Lens.Reviewing?FString::Printf(TEXT("%s album    /    %s exports a separate copy"),
+            ActiveSlot>=0 ? TEXT("Company") : TEXT("Session"),*Caption(EKeys::F6)):
             Scope.Active ? FString::Printf(TEXT("%s    /    %dx    /    %s"),FObservatory::Name(Scope.Target),
                 FMath::RoundToInt(Scope.Power()*40.f),*LocalNews::SkyGuide(SkyTime)) :
             FString::Printf(TEXT("%d mm focus     %d deg     EV %+.1f"),int(Lens.Distance()*10),int(Lens.Degrees()),Lens.Light*.5),
@@ -420,7 +440,7 @@ namespace Vectra::AfterHours
             }
         }
         else UI.Body(Lens.Reviewing ? (Lens.Count ? TEXT("Photo unavailable. Restore its file or remove this entry.") :
-            TEXT("No photos yet. Press F7 to frame a shot.")) : TEXT("Opening camera"),800,450,30,VectraUI::StudioBody,.5f);
+            FString::Printf(TEXT("No photos yet. Press %s to frame a shot."),*AlbumKey)) : TEXT("Opening camera"),800,450,30,VectraUI::StudioBody,.5f);
         if(Lens.Reviewing && Lens.Count)
         {
             UI.Type(FString::Printf(TEXT("%02d"),Lens.Selected+1),80,415,29,VectraUI::StudioWhite,700,.5f);
@@ -430,12 +450,21 @@ namespace Vectra::AfterHours
         if(Clock<Studio.MessageEnd || Lens.RemovePending)
         {
             UI.Rect(380,727,840,54,VectraUI::StudioInk);
-            UI.Body(Lens.RemovePending ? TEXT("Press Delete again to remove this photo from the album") : Studio.Message,800,754,23,VectraUI::StudioLime,.5f,804);
+            UI.Body(Lens.RemovePending ? FString::Printf(TEXT("Press %s again to remove this photo. Esc cancels."),*Caption(EKeys::Delete)) : Studio.Message,800,754,23,VectraUI::StudioLime,.5f,804);
         }
-        UI.Type(Lens.Reviewing ? TEXT("Left / Right   Browse     P   Fridge     F   Wall     F6   Export PNG     Delete   Remove     F7   Return") :
-            Scope.Active ? TEXT("1-5   Target     Arrows   Aim     Wheel   Zoom     G   Guides     Home   Center     Click   Shoot     F7   Album") :
-            TEXT("Click / Enter   Shoot     Wheel   Zoom     Left / Right   Focus     - / +   Exposure     G   Grid     F7   Album"),
-            800,852,23,VectraUI::StudioWhite,600,.5f,1500);
+        const FString Direction=Caption(EKeys::Left)+TEXT(" / ")+Caption(EKeys::Right);
+        const FString Shoot=Keys.Label(EKeys::LeftMouseButton)+TEXT(" / ")+Caption(EKeys::Enter);
+        FString Hints;
+        if(Lens.Reviewing)
+            Hints=FString::Printf(TEXT("%s   Browse     %s   Fridge     %s   Wall     %s   Export PNG     %s   Remove     %s   Return"),
+                *Direction,*Caption(EKeys::P),*Caption(EKeys::F),*Caption(EKeys::F6),*Caption(EKeys::Delete),*AlbumKey);
+        else if(Scope.Active)
+            Hints=FString::Printf(TEXT("1-5   Target     %s + Up / Down   Aim     %s   Zoom     %s   Guides     Home   Center     %s   Shoot     %s   Album"),
+                *Direction,*Keys.PointerLabel(),*Caption(EKeys::G),*Shoot,*AlbumKey);
+        else
+            Hints=FString::Printf(TEXT("%s   Shoot     %s   Zoom     %s   Focus     %s / %s   Exposure     %s   Grid     %s   Album"),
+                *Shoot,*Keys.PointerLabel(),*Direction,*Caption(EKeys::Hyphen),*Caption(EKeys::Equals),*Caption(EKeys::G),*AlbumKey);
+        UI.Type(Hints,800,852,23,VectraUI::StudioWhite,600,.5f,1500);
         return true;
     }
 }

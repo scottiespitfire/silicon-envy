@@ -1,4 +1,5 @@
 #include "WorkshopRadioProp.h"
+#include "WorkshopPawn.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -123,7 +124,7 @@ void Vectra::SetRadioVolume(AActor* Rig,int32 Volume)
 bool Vectra::AdjustRadioVolume(AActor* Rig,APlayerController* Player,int32& Volume)
 {
     if (!IsValid(Rig) || !IsValid(Player)) return false;
-    const auto Pressed=[Player](const FKey& Key){ return Player->WasInputKeyJustPressed(Key); };
+    const auto Pressed=[Player](const FKey& Key){ const auto* Owner54=Cast<AWorkshopPawn>(Player->GetPawn()); return Player->WasInputKeyJustPressed(Owner54 ? Owner54->Bindings.Pointer(Key) : Key); };
     const bool Up=Pressed(EKeys::MouseScrollUp) || Pressed(EKeys::Equals) || Pressed(EKeys::Add);
     const bool Down=Pressed(EKeys::MouseScrollDown) || Pressed(EKeys::Hyphen) || Pressed(EKeys::Subtract);
     const int32 Next=FMath::Clamp(Volume+int32(Up)-int32(Down),0,10);

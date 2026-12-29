@@ -1,4 +1,5 @@
 #include "Kitchen.h"
+#include "WorkshopPawn.h"
 #include "CarryHands.h"
 #include "CompanySimulation.h"
 #include "HomeControls.h"
@@ -1662,13 +1663,14 @@ namespace KitchenDetail
                 const auto* Player=Room->GetWorld()->GetFirstPlayerController();
                 if(Player)
                 {
-                    const auto TapKey=[Player](const FKey& Key){ return Player->WasInputKeyJustPressed(Key); };
+                    const auto TapKey=[Player](const FKey& Key){ const auto* Owner54=Cast<AWorkshopPawn>(Player->GetPawn()); return Player->WasInputKeyJustPressed(Owner54 ? Owner54->Bindings.Pointer(Key) : Key); };
                     const bool Next=TapKey(EKeys::MouseScrollUp) || TapKey(EKeys::Equals) || TapKey(EKeys::Add);
                     const bool Prev=TapKey(EKeys::MouseScrollDown) || TapKey(EKeys::Hyphen) || TapKey(EKeys::Subtract);
                     Toast.Cycle(int(Next)-int(Prev));
                 }
                 Prompt=FString::Printf(TEXT("Start %s"),DishName());
-                Status=TEXT("Wheel or - / + to choose    /    House staples");
+                const auto* Cook54=Player ? Cast<AWorkshopPawn>(Player->GetPawn()) : nullptr;
+                Status=(Cook54 ? Cook54->Bindings.PointerLabel() : FString(TEXT("Wheel")))+TEXT(" or - / + to choose    /    House staples");
                 if(Pressed && Toast.Act()) Play(ECue::PanDown,Muted,FoodDistance);
             }
             else if(WithEgg) Status=TEXT("Egg added    /    Pot to eat or chopsticks to carry");

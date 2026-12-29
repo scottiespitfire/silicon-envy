@@ -1,7 +1,6 @@
 // The working tip of a tool is the cursor. All contact points use the same
 // board projection as the chip tray, including a turned or pitched cradle.
-bool ToolDown=PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton) ||
-    (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton));
+bool ToolDown=Down54(EKeys::LeftMouseButton);
 #if !UE_BUILD_SHIPPING
 if (bTestPointer) ToolDown=bTestHeld;
 #endif
@@ -19,7 +18,7 @@ if (bToolHeld && !bBenchKeyTool && Pressed(EKeys::BackSpace))
     ToolCharge=0.f;
 }
 if ((!Mouse && !bBenchKeyTool && !ToolDown) ||
-    (bBenchKeyTool && (Click || !bBenchEnterDown || PlayerOwner->WasInputKeyJustReleased(ToolInput) ||
+    (bBenchKeyTool && (Click || (BenchBindings.bToggleTools ? Pressed(EKeys::Enter) : (!bBenchEnterDown || PlayerOwner->WasInputKeyJustReleased(ToolInput))) ||
         Pressed(EKeys::BackSpace))))
 {
     bBenchKeyTool=bToolHeld=false;
@@ -86,7 +85,7 @@ int32 PadTarget=INDEX_NONE;
 Vectra::Bench39::FPadPick PadPick39;
 const auto UseTool=[&](int Kind,FVector2D Point,const FString& Label,float Duration)
 {
-    const FString Shortcut=Duration>0.f ? TEXT("HOLD ")+ToolCaption : ToolCaption;
+    const FString Shortcut=Duration>0.f && !BenchBindings.bToggleTools ? TEXT("HOLD ")+ToolCaption : ToolCaption;
     const bool Hot=PickupBay(Kind,Label,Shortcut);
     BeginStroke(Hot && ControlClick);
     // A projected square can span two memory sites. Use the same physical

@@ -16,6 +16,7 @@
 
 void AVectraLab::TestMonitorPilot()
 {
+    const bool Remapped54=FParse::Param(FCommandLine::Get(),TEXT("VectraControls54Relay"));
     const bool Pilot=FParse::Param(FCommandLine::Get(),TEXT("VectraWidgetPilot"));
     auto At=[this](float Time,TFunction<void()> Fn)
     {
@@ -25,7 +26,11 @@ void AVectraLab::TestMonitorPilot()
     auto Verify=[this,&At](float Time,const TCHAR* Label,TFunction<bool()> Fn)
     {
         At(Time,[Label,Fn](){
-            if (Fn()) return;
+            if (Fn())
+            {
+                UE_LOG(LogTemp,Display,TEXT("Monitor54 OK %s"),Label);
+                return;
+            }
             UE_LOG(LogTemp,Error,TEXT("Monitor path failed at %s"),Label);
             FPlatformMisc::RequestExit(false);
         });
@@ -77,7 +82,7 @@ void AVectraLab::TestMonitorPilot()
     At(4.1f,[Aim](){Aim(-81.,461.);});
     Shot(5.15f,TEXT("SidePanel.png"));
     At(5.6f,[Aim](){Aim(-75.,391.);});
-    Key(6.05f,EKeys::E);
+    Key(6.05f,Remapped54 ? EKeys::ThumbMouseButton : EKeys::E);
     Verify(7.f,TEXT("enter focused screen"),[this,Pilot](){
         return View==EView::Test && Mode->Simulation.IsRunning() &&
             (!Pilot || (BenchWidget && BenchWidget->IsVisible() && BenchWidget->GetRenderTarget()));
@@ -91,7 +96,7 @@ void AVectraLab::TestMonitorPilot()
             Mode->Simulation.GetOrder().Lab.LastScore()==18450;
     });
     Shot(13.70f,TEXT("FinalPanel.png"));
-    Key(14.f,EKeys::E);
+    Key(14.f,Remapped54 ? EKeys::ThumbMouseButton : EKeys::E);
     At(15.05f,[this](){
         TestPointer=FVector2D(1224,79); // Centre of the Relay history tab.
         bTestPointer=bTestPress=true;
@@ -117,7 +122,37 @@ void AVectraLab::TestMonitorPilot()
     Verify(17.f,TEXT("return to test result"),[this](){
         return View==EView::Test && !bTestLog && Mode->Simulation.HasResult();
     });
-    At(17.35f,[](){
+    if(Remapped54)
+    {
+        Verify(17.20f,TEXT("load saved run and pin bindings"),[this](){
+            return Walker->Bindings.Relay(EKeys::SpaceBar)==EKeys::K && Walker->Bindings.Relay(EKeys::M)==EKeys::O;
+        });
+        Key(17.35f,EKeys::M);
+        Key(17.64f,EKeys::SpaceBar);
+        Verify(17.93f,TEXT("old keys are inactive"),[this](){
+            return Runs37.Pin.Id!=Runs37.Latest.Id && !Mode->Simulation.IsRunning();
+        });
+        Key(18.06f,EKeys::O);
+        Verify(18.38f,TEXT("pin saved run"),[this](){return Runs37.Pin.Id==Runs37.Latest.Id && Runs37.Pin.Id;});
+        Key(18.55f,EKeys::D);
+        Key(18.87f,EKeys::Two);
+        Key(19.20f,EKeys::K);
+        Verify(19.55f,TEXT("probe gets K exclusively"),[this](){
+            return RelayPanel39.Page==2 && RelayPanel39.Running && !Mode->Simulation.IsRunning();
+        });
+        Key(19.72f,EKeys::K);
+        Key(20.01f,EKeys::Escape);
+        Verify(20.27f,TEXT("leave probe and stay seated"),[this](){
+            return View==EView::Test && !RelayPanel39.Page && !Mode->Simulation.IsRunning();
+        });
+        Shot(20.35f,TEXT("Controls54Relay.png"));
+        Key(20.62f,EKeys::K);
+        Key(20.98f,EKeys::K);
+        Verify(21.30f,TEXT("repeat Run stays on same test"),[this](){
+            return View==EView::Test && Mode->Simulation.IsRunning() && Mode->Simulation.Progress()>0.f;
+        });
+    }
+    At(Remapped54 ? 21.55f : 17.35f,[](){
         UE_LOG(LogTemp,Display,TEXT("VECTRA_MONITOR_PASS"));
         FPlatformMisc::RequestExit(false);
     });

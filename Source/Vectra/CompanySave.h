@@ -225,7 +225,7 @@ namespace Vectra
     // Fixed-size, validated live view. Never reads or writes a guest slot.
     bool EncodeVisit(FCompanySave Value,TArray<uint8>& Bytes);
     bool DecodeVisit(const TArray<uint8>& Bytes,FCompanySave& Out);
-    enum class ESaveStatus { Empty, Valid, Recovered, Invalid };
+    enum class ESaveStatus { Empty, Valid, Recovered, Invalid, Newer };
 
     // Slots are zero-based. Only Valid and Recovered replace Out. Reading
     // the backup leaves both files untouched until the next explicit save.

@@ -2,6 +2,7 @@
 // The movement controller owns the five work zones. The visit actor owns
 // every mesh, including the technician, and hides or unloads them together.
 #include "GPUHardware.h"
+#include "SiteStreaming54.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
@@ -70,13 +71,12 @@ namespace Vectra::GarageFurniture44
 {
     // Keep the eight shipped joints independent of the furniture. The same
     // meshes, elbow pivots and work pose travel between all four handoffs.
-    inline bool Technician(GarageArt45::FMeshes& Art)
+    inline bool Technician(GarageArt45::FMeshes& Art, FSiteStreaming54& Sites)
     {
-        TArray<uint8> Data;
-        const bool Older54=!FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Sam50.sev")));
-        if(Older54 && !FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectContentDir()/TEXT("Founders/Cast3.sev"))))
-            return false;
-        FMemoryReader Stream(Data);
+        const auto& MeshData = Sites.Technician();
+        if (MeshData.Data.IsEmpty()) return false;
+        const bool Older54 = MeshData.bLegacy;
+        FMemoryReader Stream(MeshData.Data);
         uint32 Magic=0,Sections=0;
         float Height=0.f,Build=0.f;
         Stream<<Magic<<Height<<Build<<Sections;
@@ -178,7 +178,7 @@ namespace Vectra::GarageFurniture44
 
 namespace Vectra
 {
-    inline void BuildGarageFittings44(AActor* Garage,UMaterialInterface* Paint,const FCompanySimulation& Sim)
+    inline void BuildGarageFittings44(AActor* Garage,UMaterialInterface* Paint,const FCompanySimulation& Sim, FSiteStreaming54& Sites)
     {
         if(!Garage || !Garage->GetRootComponent() || !Paint) return;
         const int EquipmentMask=Sim.InGarage43() ? int(Sim.Expansion43().Mask) : 0;
@@ -489,7 +489,7 @@ namespace Vectra
                 Steel.Block({145.+S*12.7,-317.3,83.56},{2.8,8.,.26});
             Frame.Block({224.,-272.,76.7},{40.,4.,10.});
             Legend(White,{224.,-269.88,76.7},X,3.95,"SAM RIVERA");
-            if(!GarageFurniture44::Technician(Art))
+            if(!GarageFurniture44::Technician(Art,Sites))
                 UE_LOG(LogTemp,Warning,TEXT("Garage technician mesh missing or invalid: Founders/Cast3.sev"));
         }
 

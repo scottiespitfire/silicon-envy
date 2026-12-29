@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "NV54Provider.h"
 
 class AWorkshopPawn;
 class UPostProcessComponent;
@@ -9,6 +10,13 @@ struct FRealismGraphics
 {
     // IDs are persisted. Keep the original Quality (2) and Custom (3) intact.
     static constexpr int32 Custom=3, Studio=4, Ultra=5, Cinematic=6, EfficientLumen=3;
+    FNV54Provider NV;
+    // An old Custom save with no origin retains its legacy behavior.
+    int32 CustomOrigin=Custom;
+    void BeginCustom() { if(Preset!=Custom) CustomOrigin=Preset; Preset=Custom; }
+    bool QualityBudget() const {return (Preset==2 || (Preset==Custom && CustomOrigin==2)) &&
+        (ScaleIndex==3 || NV.Effective!=0);}
+    float InputScale() const {return NV.Scale(float(Percent()));}
     int32 Preset=1, ScaleIndex=3, FrameLimit=3;
     int32 Shadows=1, Reflections=1, GI=1;
     bool bShowFPS=false;
@@ -18,7 +26,7 @@ struct FRealismGraphics
     int32 OutputChoices=0;
     bool bSyncLocked=false;
     int32 WalkingFOV() const { constexpr int32 Degrees[]={70,80,87,95,105}; return Degrees[Lens]; }
-    int32 AAMethod() const { return Temporal==1 ? 2 : Temporal==2 ? 4 : Preset==2 && Percent()==100 ? 2 : GI>=2 || ScaleIndex<3 ? 4 : 2; }
+    int32 AAMethod() const { return NV.Effective ? 4 : Temporal==1 ? 2 : Temporal==2 ? 4 : QualityBudget() ? 2 : GI>=2 || ScaleIndex<3 ? 4 : 2; }
     void ApplyView(AWorkshopPawn* Walker,UPostProcessComponent* Post) const;
     void ChangeOutput(int32 Requested);
     bool bReflexAvailable=false;

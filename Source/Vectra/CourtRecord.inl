@@ -34,6 +34,8 @@ struct FRecordBoard
             Face->SetTextRenderColor(Ink);
             Face->SetWorldSize(Size);
             Face->SetText(FText::FromString(Caption));
+            // Include the scoreboard's unlit material before its first draw.
+            Face->PrecachePSOs();
             Face->RegisterComponent();
             return Face;
         };

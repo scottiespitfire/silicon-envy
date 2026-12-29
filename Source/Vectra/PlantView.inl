@@ -12,7 +12,7 @@ if(Pressed(EKeys::Z) || (Click && CancelHot))
     Cue(Vectra::UiBack);
     return;
 }
-if(Pressed(EKeys::Tab) || (Click && (PotItem ? BasilHot : SucculentHot)))
+if(Pressed(EKeys::N) || Pressed(EKeys::Tab) || (Click && (PotItem ? BasilHot : SucculentHot)))
 {
     // StartPlantMove takes a fresh copy of the draft, discarding only the
     // unplaced preview. Previously placed objects stay in the undo history.
@@ -62,6 +62,9 @@ PotPreview.X=FMath::Clamp(PotPreview.X,-38.5,38.5);
 PotPreview.Y=FMath::Clamp(PotPreview.Y,-89.,89.);
 PotPreview.Z=DeskZ;
 const bool Changed=PotPreview!=Prior;
+const bool SingleDrop=PendingCarton==INDEX_NONE && !Home.CanUndoDecor();
+const bool DirectDrop=SingleDrop && !ReturnHome && ((Click && AcceptHot) ||
+    (Pressed(EKeys::Enter) && (PlayerOwner->IsInputKeyDown(EKeys::LeftControl) || PlayerOwner->IsInputKeyDown(EKeys::RightControl))));
 const bool Accept=ReturnHome || Pressed(EKeys::Enter) || (Click && AcceptHot) || DropHere;
 auto Candidate=Home.Seating();
 Candidate.OnDesk[PotItem]=!ReturnHome;
@@ -113,7 +116,8 @@ if(Accept && !SeatBlock)
         PotItem=INDEX_NONE;
         SeatBlock=nullptr;
         Cue(Vectra::UiConfirm);
-        if(PendingCarton!=INDEX_NONE) CloseDecor(true);
+        if(DirectDrop) Home.MarkDirectDrop54();
+        if(DirectDrop || PendingCarton!=INDEX_NONE) CloseDecor(true);
         return;
     }
     SeatBlock=TEXT("Leave a clear path to the desk");
@@ -168,19 +172,23 @@ DrawReserve(-18.5,-7.8,4.4,true);
 
 Round(40,40,338,288,6,Graphite);
 Text(TEXT("Desk plants"),56,57,25,White,0,true,174);
-Text(TEXT("Tab   Switch"),361,60,17,MutedUI,1.f,true,128);
+Text(Walker->Bindings.BuildLabel(EKeys::N)+TEXT("   Switch"),361,60,17,MutedUI,1.f,true,128);
 Round(56,98,147,44,4,!PotItem ? Signal : BasilHot ? Hairline : SurfaceUI);
 Round(211,98,151,44,4,PotItem ? Signal : SucculentHot ? Hairline : SurfaceUI);
 Text(TEXT("Basil"),129,110,19,!PotItem ? Graphite : White,.5f,true);
 Text(TEXT("Succulent"),286,110,19,PotItem ? Graphite : White,.5f,true);
-Text(TEXT("Arrows   5 cm     Shift   1 cm"),56,160,18,White,0,true,304);
+Text(Vectra::PlacementDirections54(Walker->Bindings)+TEXT("   5 cm     Shift   1 cm"),56,160,18,White,0,true,304);
 Text(TEXT("Alt      Move without snap"),56,191,18,White,0,true,304);
 Text(TEXT("Dashed box   Label path"),56,227,17,PaperBlocked ? WarnAmber : MutedUI,0,true,302);
 Round(56,266,306,44,4,ReturnHot ? Hairline : SurfaceUI);
-Text(TEXT("R   Return to original spot"),209,278,18,White,.5f,true,285);
+Text(Walker->Bindings.BuildLabel(EKeys::R)+TEXT("   Return to original spot"),209,278,18,White,.5f,true,285);
 Round(355,789,890,69,6,Graphite);
 Round(362,796,174,53,4,CancelHot ? Hairline : SurfaceUI);
-Text(TEXT("Z   Cancel"),449,810,20,White,.5f,true);
-Text(SeatBlock ? SeatBlock : PendingCarton!=INDEX_NONE ? TEXT("Enter places it here") : TEXT("Place, then Apply to keep"),788,810,19,Tint,.5f,true,482);
+Text(TEXT("Esc   Cancel"),449,810,20,White,.5f,true);
+const FString DropHint=SingleDrop ?
+    Walker->Bindings.Label(EKeys::LeftMouseButton)+TEXT(" stages   /   Ctrl+")+
+        Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" places now") :
+    PendingCarton!=INDEX_NONE ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT(" places it here") : TEXT("Stage here, then Apply the group");
+Text(SeatBlock ? SeatBlock : *DropHint,788,810,19,Tint,.5f,true,482);
 Round(1040,796,198,53,4,SeatBlock ? Hairline : AcceptHot ? HoverLime : Signal);
-Text(TEXT("Enter   Place"),1139,810,20,SeatBlock ? MutedUI : Graphite,.5f,true,182);
+Text(SingleDrop ? TEXT("Place now") : PendingCarton!=INDEX_NONE ? Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("   Place") : Walker->Bindings.BuildLabel(EKeys::Enter)+TEXT("   Stage"),1139,810,20,SeatBlock ? MutedUI : Graphite,.5f,true,182);

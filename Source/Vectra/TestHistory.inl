@@ -361,7 +361,7 @@ else
     if(BestHot40) Round(496,660,971,31,5,HistoryRule);
     HistoryUI.Body(Runs37.BestCertified50() ? FString::Printf(TEXT("Best certified #%d    $%d net    /    %+d core   %+d memory   %d%% power    %s"),
         Runs37.Best40.Id,Runs37.Best40.Net,Runs37.Best40.Tune.ClockOffsetMHz(),Runs37.Best40.Tune.MemClockOffsetMHz(),
-        Runs37.Best40.Tune.PowerLimitPct,RecallBest40 ? TEXT("V   Load tuning") : TEXT("")) :
+        Runs37.Best40.Tune.PowerLimitPct,RecallBest40 ? *(Walker->Bindings.MonitorLabel(EKeys::V)+TEXT("   Load tuning")) : TEXT("")) :
         Runs37.Best40.Id ? FString(TEXT("Legacy reference only. Run Relay again for a certified comparison.")) : Requirement,500,675,19,StudioBody,0,970);
     using FHistoryBook46=Vectra::FRunBook37;
     const bool Latest46=Primary->Id==Runs37.Latest.Id;
@@ -380,7 +380,7 @@ else
         bTestLog=false; RelayPanel39={}; TuneFocus37=TuningDragSlider=INDEX_NONE;
         SaveProgress(true); Cue(Vectra::UiAdjust);
         const char* Repair40=Runs37.AwardChange40(Runs37.Best40).Repair();
-        ShowToast(Repair40 ? FString(ANSI_TO_TCHAR(Repair40)) : FString(TEXT("Best profile loaded. Space to retest before shipping.")),3.f);
+        ShowToast(Repair40 ? FString(ANSI_TO_TCHAR(Repair40)) : FString::Printf(TEXT("Best profile loaded. %s to retest before shipping."),*RunLabel54),3.f);
         return;
     }
     HistoryUI.Body(Primary->Passed && (Bits40 || !Primary->Premium) ?
@@ -410,13 +410,13 @@ else
             FString(TEXT("Score accepted. No stability award recorded.")),500,726,17,StudioMuted,0,966);
     }
     Round(530,769,344,57,5,JumpHot ? HistoryRule : Graphite);
-    HistoryUI.Type(EndA<=TurnEnd ? TEXT("F   Jump to fault") : TEXT("F   Hairpin low"),702,797,21,JumpHot?HoverLime:White,600,.5f,318);
+    HistoryUI.Type(EndA<=TurnEnd ? Walker->Bindings.MonitorLabel(EKeys::F)+TEXT("   Jump to fault") : Walker->Bindings.MonitorLabel(EKeys::F)+TEXT("   Hairpin low"),702,797,21,JumpHot?HoverLime:White,600,.5f,318);
     Round(424,769,101,57,5,ChannelHot39 ? HistoryRule : Graphite);
-    HistoryUI.Type(FString(TEXT("C   "))+Fields39[Replay39.Channel],475,797,17,
+    HistoryUI.Type(FString(Walker->Bindings.MonitorLabel(EKeys::C)+TEXT("   "))+Fields39[Replay39.Channel],475,797,17,
         ChannelHot39 ? HoverLime : White,600,.5f,91);
     Round(896,769,354,57,5,PlayHot39 ? HistoryRule : Graphite);
-    HistoryUI.Type(bReducedMotion ? TEXT("P   Step one second") : Replay39.Playing ? TEXT("P   Pause replay") :
-        TEXT("P   Play traces"),1073,797,21,PlayHot39 ? HoverLime : White,600,.5f,330);
+    HistoryUI.Type(bReducedMotion ? Walker->Bindings.MonitorLabel(EKeys::P)+TEXT("   Step one second") : Replay39.Playing ? Walker->Bindings.MonitorLabel(EKeys::P)+TEXT("   Pause replay") :
+        Walker->Bindings.MonitorLabel(EKeys::P)+TEXT("   Play traces"),1073,797,21,PlayHot39 ? HoverLime : White,600,.5f,330);
 }
 if(CanReturn)
 {

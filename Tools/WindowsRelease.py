@@ -55,6 +55,7 @@ def bundle(stage, crt, payload):
                      r"|\.(sav\w*|log|wav|mp3|flac|dmp|pdb|cpp|cs|py|key|pem|pfx|env|zip|bat|ps1)$", name):
             raise ValueError("Unexpected packaged content " + name)
     required = {"Engine/Content/EngineMaterials/UnlitText.uasset", WIN + "WorkshopAudio/Hardware.pcm",
+                "Vectra/Content/JulesBehavior/GarageDuty54.uasset", "Vectra/Content/JulesBehavior/GarageDuty54.uexp",
                 "Vectra/Content/Identity/Fonts/OFL.txt", "Vectra/Content/WorkshopAudio/Credits.txt"}
     if not required <= members:
         raise ValueError("Missing game assets " + str(required - members))

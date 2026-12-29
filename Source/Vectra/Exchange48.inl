@@ -26,7 +26,7 @@ bool AVectraLab::LocalBoard48()
     auto& L=Block48;
     auto& W=Living48;
     const auto& Sim=Mode->Simulation;
-    const auto Hit48=[&](const FKey& K){return PlayerOwner->WasInputKeyJustPressed(K);};
+    const auto Hit48=[&](const FKey& K){return Press54(K);};
     const bool Busy=bTitle || bSettings || bEntry36 || bSaveFailed || bAtGarage44 || CompanyVisit || !Walker ||
         ReturnJob45!=INDEX_NONE || View!=EView::Walk || bPhoneOpen || Home.Decorating() || Entertainment.CameraActive ||
         Entertainment.Console.IsOpen() || OpenMovingBox!=INDEX_NONE || BreakStarted>=0. || KeyPickupAt>=0. ||

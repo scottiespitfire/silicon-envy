@@ -793,7 +793,7 @@ void Vectra::FPatioCourt::Tick(float Delta,AWorkshopPawn* Walker,bool bReducedMo
         S.Position=FCourtScene::Hand(Eye,View.Vector());
         S.Rotation=View.Quaternion()*FRotator(4.,-15.,26.).Quaternion();
         const auto* PC=Cast<APlayerController>(Walker->GetController());
-        const bool Active=Eye.X>=360. && PC && PC->IsInputKeyDown(EKeys::RightMouseButton);
+        const bool Active=Eye.X>=360. && PC && !PC->bShowMouseCursor && PC->IsInputKeyDown(Walker->Bindings.Pointer(EKeys::RightMouseButton));
         S.Dribble(Dt,Active,bReducedMotion,bMuted,Walker->GetWorld());
         S.PlaceBall();
     }

@@ -1,4 +1,6 @@
 #include "CompanySave.h"
+#include "SaveCompatibility54.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "WorldClock.h"
 #include "HomeControls.h"
 #include "Kitchen.h"
@@ -28,13 +30,18 @@
 
 namespace Vectra::CompanyFiles
 {
-    constexpr uint32 Magic = 0x564E4553; // SENV in little-endian byte order.
+    constexpr uint32 Magic = SaveCompatibility54::Magic; // SENV in little-endian byte order.
     constexpr uint32 FileVersion = FCompanySave::FileVersion;
     constexpr int64 MaxBytes = 512*1024;
     FCriticalSection Access;
 
     FString SlotPath(int32 Slot)
     {
+#if WITH_DEV_AUTOMATION_TESTS
+        if(FParse::Param(FCommandLine::Get(),TEXT("UE54Scratch")))
+            return FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("UE54Scratch"),
+                FString::Printf(TEXT("Company%d.sav"), Slot+1));
+#endif
         const bool Testing = FParse::Param(FCommandLine::Get(), TEXT("VectraVisitTest")) ||
             FParse::Param(FCommandLine::Get(), TEXT("VectraSaveTest")) ||
             FParse::Param(FCommandLine::Get(), TEXT("VectraStarterTest"));
@@ -616,7 +623,7 @@ namespace Vectra::CompanyFiles
         return true;
     }
 
-    enum class ERead { Missing, Unreadable, Corrupt, Good };
+    using SaveCompatibility54::ERead;
 
     struct FRecordBytes
     {
@@ -633,10 +640,13 @@ namespace Vectra::CompanyFiles
         if (!File) return ERead::Unreadable;
         const int64 Size = File->Size();
         if (Size < 0) return ERead::Unreadable;
-        if (Size <= 4 || Size > MaxBytes) return ERead::Corrupt;
+        if (Size <= 4) return ERead::Corrupt;
         TArray<uint8> Bytes;
-        Bytes.SetNumUninitialized(static_cast<int32>(Size));
-        if (!File->Read(Bytes.GetData(), Size)) return ERead::Unreadable;
+        Bytes.SetNumUninitialized(Size > MaxBytes ? 16 : static_cast<int32>(Size));
+        if (!File->Read(Bytes.GetData(), Bytes.Num())) return ERead::Unreadable;
+        if (SaveCompatibility54::Newer(Bytes.GetData(), Bytes.Num(), FileVersion, FCompanySnapshot::CurrentFormat))
+            return ERead::Newer;
+        if (Size > MaxBytes) return ERead::Corrupt;
 
         FCompanySave Value;
         FMemoryReader Reader(Bytes, true);
@@ -776,10 +786,13 @@ Vectra::ESaveStatus Vectra::LoadCompany(int32 Slot, FCompanySave& Out)
     UE::TScopeLock<FCriticalSection> Lock(Access);
     auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
     const FString Name = SlotPath(Slot);
-    const auto Main = ReadRecord(Disk, Name, Slot, Out);
-    if (Main == ERead::Good) return ESaveStatus::Valid;
-    const auto Backup = ReadRecord(Disk, Name + TEXT(".bak"), Slot, Out);
-    if (Backup == ERead::Good) return ESaveStatus::Recovered;
+    TRACE_CPUPROFILER_EVENT_SCOPE(SE54_LoadCompany);
+    FCompanySave Primary, Recovery;
+    const auto Main = ReadRecord(Disk, Name, Slot, Primary);
+    const auto Backup = ReadRecord(Disk, Name + TEXT(".bak"), Slot, Recovery);
+    if (SaveCompatibility54::Protected(Main, Backup)) return ESaveStatus::Newer;
+    if (Main == ERead::Good) { Out = MoveTemp(Primary); return ESaveStatus::Valid; }
+    if (Backup == ERead::Good) { Out = MoveTemp(Recovery); return ESaveStatus::Recovered; }
     return Main == ERead::Missing && Backup == ERead::Missing ? ESaveStatus::Empty : ESaveStatus::Invalid;
 }
 
@@ -787,6 +800,7 @@ bool Vectra::SaveCompany(int32 Slot, const FCompanySave& Save, const FCompanySav
                          ESaveStatus ExpectedStatus)
 {
     using namespace CompanyFiles;
+    TRACE_CPUPROFILER_EVENT_SCOPE(SE54_VerifiedCommit);
     if (Slot < 0 || Slot >= 3)
     {
         UE_LOG(LogTemp, Error, TEXT("VectraSave: Invalid slot index %d"), Slot);
@@ -842,20 +856,20 @@ bool Vectra::SaveCompany(int32 Slot, const FCompanySave& Save, const FCompanySav
     FCompanySave Previous;
     FRecordBytes Source;
     const auto Main = ReadRecord(Disk, Name, Slot, Previous, &Source);
-    if (Main == ERead::Unreadable)
+    // Check both generations again under the interprocess lock. Even an
+    // explicit Replace must not retire a backup written by a newer game.
+    const FString BackupName=Name+TEXT(".bak");
+    FCompanySave OldBackup;
+    const auto Backup=ReadRecord(Disk,BackupName,Slot,OldBackup,Main==ERead::Good ? nullptr : &Source);
+    if (!SaveCompatibility54::Writable(Main, Backup))
     {
-        UE_LOG(LogTemp, Error, TEXT("VectraSave: Existing primary save unreadable at '%s'"), *AbsName);
+        UE_LOG(LogTemp, Warning, TEXT("VectraSave: slot %d protected or unavailable"), Slot);
         return false;
     }
     ESaveStatus Found=ESaveStatus::Valid;
     if (Main!=ERead::Good)
     {
-        const auto Backup=ReadRecord(Disk,Name+TEXT(".bak"),Slot,Previous,&Source);
-        if (Backup==ERead::Unreadable)
-        {
-            UE_LOG(LogTemp, Error, TEXT("VectraSave: Existing backup save unreadable at '%s.bak'"), *AbsName);
-            return false;
-        }
+        if (Backup==ERead::Good) Previous=OldBackup;
         Found=Backup==ERead::Good ? ESaveStatus::Recovered :
             Main==ERead::Missing && Backup==ERead::Missing ? ESaveStatus::Empty : ESaveStatus::Invalid;
     }
@@ -881,9 +895,7 @@ bool Vectra::SaveCompany(int32 Slot, const FCompanySave& Save, const FCompanySav
         UE_LOG(LogTemp, Error, TEXT("VectraSave: ArchiveLegacy failed for '%s.v%u'"), *AbsName, Source.Version);
         return false;
     }
-    const FString BackupName=Name+TEXT(".bak");
-    FCompanySave OldBackup;
-    const bool Retiring=Main==ERead::Good && ReadRecord(Disk,BackupName,Slot,OldBackup)==ERead::Good &&
+    const bool Retiring=Main==ERead::Good && Backup==ERead::Good &&
         OldBackup.Work.Album.Count>0;
     if (Main==ERead::Good && !Commit(Disk,BackupName,Slot,Previous))
     {

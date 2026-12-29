@@ -21,7 +21,7 @@ if(!Abort41 && !Review41)
 {
     if(!Service41.Active())
     {
-        const bool Pick41=PickupBay(1,TEXT("Lift with hot air"),TEXT("HOLD ")+ToolCaption);
+        const bool Pick41=PickupBay(1,TEXT("Lift with hot air"),BenchBindings.bToggleTools ? ToolCaption : TEXT("HOLD ")+ToolCaption);
         if(((ControlClick && Pick41) || BenchEnter) && Service41.Begin(Design,Revision,Cost41,BenchEnter))
         {
             bDragging=false;
@@ -42,7 +42,8 @@ if(!Abort41 && !Review41)
                 Aligned41=FStage41::Contact(Delta41.X,Delta41.Y);
             }
         }
-        const bool Down41=Service41.Keyboard ? bBenchEnterDown : ToolDown;
+        const bool Down41=Service41.Keyboard ?
+            (BenchBindings.bToggleTools ? (BenchEnter || !Pressed(EKeys::Enter)) : bBenchEnterDown) : ToolDown;
         const bool ReadyBefore41=Service41.Ready();
         const bool Heating41=Down41 && Aligned41 && !ReadyBefore41;
         if(Heating41 && !bReflowHeatActive && !bMuted) Vectra::PlayReflow(GetWorld(),Contact41,Home.Contacts);
@@ -70,7 +71,7 @@ if(bToolHeld)
 {
     const double BarY41=At41.Y+Size41+8.;
     Round(At41.X-64,BarY41,128,26,4,Graphite);
-    MicroLabel(Service41.Ready() ? TEXT("RELEASE") : Aligned41 ? TEXT("HOLD STEADY") : TEXT("ALIGN NOZZLE"),
+    MicroLabel(Service41.Ready() ? (BenchBindings.bToggleTools && Service41.Keyboard ? TEXT("TAP AGAIN") : TEXT("RELEASE")) : Aligned41 ? TEXT("HOLD STEADY") : TEXT("ALIGN NOZZLE"),
         At41.X,BarY41+5,Tint41,.5f,11.f);
     Box(At41.X-61,BarY41+22,122.f*ToolCharge,2,Signal);
 }
@@ -96,8 +97,10 @@ if(Service41.Active())
 if(bToolHeld)
 {
     Round(1154,494,382,46,6,GlassWell);
-    Text(Service41.Ready() ? TEXT("Release to review") : Service41.Keyboard ? TEXT("Keep holding ")+ToolCaption :
-        TEXT("Hold LMB on the target"),1345,507,17,Tint41,.5f,true,364);
+    Text(Service41.Keyboard && BenchBindings.bToggleTools ?
+        (Service41.Ready() ? ToolCaption+TEXT("   Review") : ToolCaption+TEXT("   Stop heating")) :
+        Service41.Ready() ? FString(TEXT("Release to review")) : Service41.Keyboard ? TEXT("Keep holding ")+ToolCaption :
+        TEXT("Hold ")+BenchBindings.Label(EKeys::LeftMouseButton)+TEXT(" on the target"),1345,507,17,Tint41,.5f,true,364);
 }
 if(ReviewNow41)
 {

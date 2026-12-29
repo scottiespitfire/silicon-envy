@@ -19,7 +19,7 @@ ScopeUI.Rect(80,45,1440,810,StudioInk);
 ScopeUI.Rect(80,45,1440,82,Surface39);
 ScopeUI.Type(TEXT("Relay   /   Instruments"),115,86,26,StudioWhite,700);
 ScopeUI.Type(GB(Spec.MemoryGB)+TEXT("   /   SIMULATED CARD"),1250,86,17,StudioMuted,500,1,495);
-if(Action39(1280,62,212,48,TEXT("D   Back to Relay"),FKey()))
+if(Action39(1280,62,212,48,Walker->Bindings.MonitorLabel(EKeys::D)+TEXT("   Back to Relay"),FKey()))
 {
     Panel39={}; Cue(Vectra::UiBack); return;
 }
@@ -41,7 +41,7 @@ const int Page39=Panel39.Page;
 ScopeUI.Rect(106,209,883,510,Surface39);
 ScopeUI.Rect(1008,209,484,510,Surface39);
 ScopeUI.Rect(80,740,1440,115,Surface39);
-if(Action39(108,771,193,52,TEXT("B   Workbench"),FKey()))
+if(Action39(108,771,193,52,Walker->Bindings.MonitorLabel(EKeys::B)+TEXT("   Workbench"),FKey()))
 {
     Panel39={}; SetView(EView::Lab); return;
 }
@@ -63,16 +63,16 @@ if(Curve39)
     for(const auto* Saved39 : {&Runs37.Latest,&Runs37.Previous,&Runs37.Pin})
         if(!Restore39 && Saved39->Id && Saved39->Passed && Saved39->Job==Sim.JobIndex() && Saved39->Spec==Spec)
             Restore39=&Saved39->Tune;
-    if(Action39(1015,771,214,52,TEXT("L   Last pass"),EKeys::L,false,Restore39!=nullptr)) Tune39=*Restore39;
-    if(Action39(1242,771,240,52,TEXT("R   Restore stock"),EKeys::R)) Tune39=Vectra::FGpuTuning::Stock();
-    ScopeUI.Body(TEXT("Tab selects a control. Use Left / Right or drag the three fan points."),331,785,18,StudioWhite,0,656);
+    if(Action39(1015,771,214,52,Walker->Bindings.MonitorLabel(EKeys::L)+TEXT("   Last pass"),EKeys::L,false,Restore39!=nullptr)) Tune39=*Restore39;
+    if(Action39(1242,771,240,52,Walker->Bindings.MonitorLabel(EKeys::R)+TEXT("   Restore stock"),EKeys::R)) Tune39=Vectra::FGpuTuning::Stock();
+    ScopeUI.Body(TEXT("Insert selects a control. Use Left / Right or drag the three fan points."),331,785,18,StudioWhite,0,656);
     ScopeUI.Body(TEXT("Changes apply to your next run. L recalls a passing tune for this card."),331,812,17,StudioMuted,0,656);
     ScopeUI.Type(TEXT("FAN RESPONSE"),145,250,20,StudioWhite);
     ScopeUI.Type(Tune39.Fan40 ? TEXT("CUSTOM") : TEXT("TEMPLATE   /   MOVE A POINT TO APPLY"),946,250,17,
                  Tune39.Fan40 ? Signal : StudioMuted,600,1,552);
     const auto RPMY39=[](float RPM){return 586.f-(RPM-600.f)*.087f;};
     const auto RPMX39=[](int I){return 240.f+I*320.f;};
-    const bool Holding39=Mouse && PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+    const bool Holding39=Mouse && Down54(EKeys::LeftMouseButton);
     if(!Holding39) Panel39.Drag=INDEX_NONE;
     for(int I=0;I<=5;++I)
     {
@@ -141,8 +141,8 @@ if(Curve39)
 
 const bool CanProbe39=CanRun && !VrmScorched;
 if(!CanProbe39) Panel39.Running=false;
-if(Action39(1188,771,290,52,Panel39.Running ? TEXT("Space   Stop") :
-    CanProbe39 ? TEXT("Space   Start check") : TEXT("Check rig first"),EKeys::SpaceBar,true,CanProbe39))
+if(Action39(1188,771,290,52,Panel39.Running ? RunLabel54+TEXT("   Stop") :
+    CanProbe39 ? RunLabel54+TEXT("   Start check") : TEXT("Check rig first"),EKeys::SpaceBar,true,CanProbe39))
 {
     Panel39.Running=!Panel39.Running;
     if(Panel39.Running) {Scan39={}; Panel39.Comparison52={}; Panel39.Start=Now39;}
@@ -169,8 +169,8 @@ const bool Issue39=Scan39.Stopped || Scan39.Errors || Scan39.Artifacts || Scan39
 const bool CompareReady52=!CompanyVisit && CanProbe39 && !ActiveTuning.IsStock() &&
     !Panel39.Running && (Done39 || Scan39.Stopped);
 auto& Stock52=Panel39.Comparison52;
-if(CompareReady52 && Action39(959,771,209,52,Stock52.Ticks ? TEXT("C   Hide stock") :
-    TEXT("C   Compare stock"),EKeys::C))
+if(CompareReady52 && Action39(959,771,209,52,Stock52.Ticks ? Walker->Bindings.MonitorLabel(EKeys::C)+TEXT("   Hide stock") :
+    Walker->Bindings.MonitorLabel(EKeys::C)+TEXT("   Compare stock"),EKeys::C))
 {
     Stock52=Stock52.Ticks ? Vectra::FStockProbe52{} :
         Vectra::FStockProbe52::Compare(Page39,Spec,SQ,TuneCfg,ActiveDef);

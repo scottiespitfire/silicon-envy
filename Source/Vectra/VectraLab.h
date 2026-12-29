@@ -32,6 +32,7 @@
 #include "PizzaBoxProp.h"
 #include "BenchFeel39.h"
 #include "BenchService41.h"
+#include "WorkshopRuntime54.h"
 #include "VectraLab.generated.h"
 
 class UStaticMesh;
@@ -67,6 +68,11 @@ public:
     AVectraLab();
     virtual void BeginPlay() override;
     virtual void DrawHUD() override;
+    virtual void Tick(float DeltaSeconds) override;
+    void AdvanceWorkshop54();
+    bool ResolveWrite54(bool Wait);
+    Vectra::FCompanyWriter54 CompanyWriter54;
+    Vectra::FSiteStreaming54 Sites54;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
     // Editor-tunable visual polish controls for Cherry Hill Flats & smartphone.
@@ -338,6 +344,14 @@ private:
     int32 HouseholdRow=0;
     double LastLeafSound=-10.;
     bool bMailOpen = false;
+    Vectra::FRelayInput54 RelayInput54;
+    FVector2D AssistCoords54=FVector2D::ZeroVector;
+    bool bZoomLatched54=false, bAssistPointer54=false, bChatCursor54=false;
+    bool bWaitPrimary54=false, bWaitSecondary54=false;
+    bool Press54(const FKey& K) const;
+    bool Down54(const FKey& K) const;
+    bool Undo54() const;
+    void PrepareControls54();
     bool bSettings = false;
     bool bSettingsKeys = false;
     bool bSettingsGraphics = false;

@@ -75,6 +75,16 @@ def describe(path, sha, surfaces, banks):
     scans = ("Poly Haven and ambientCG", "CC0 1.0 scans and project processing",
              "No source credit required", "Commercial use and redistribution of scans",
              "Design/SurfaceAssets.csv | Tools/Materials/PackScans.py")
+    if key == "Content/JulesBehavior/GarageDuty54.uasset":
+        graph = path.read_bytes()
+        required = (b"/Game/JulesBehavior/GarageDuty54", b"/Script/StateTreeModule",
+                    b"/Script/Vectra.GarageSchema54", b"GarageTask54",
+                    b"Garage.Staff.Available", b"Garage.Staff.Production",
+                    b"Garage.Staff.Break", b"Garage.Staff.Review")
+        if any(marker not in graph for marker in required):
+            raise ValueError("Review Sam's garage StateTree against GarageDuty54::Bake")
+        return ("StateTree", "Garage technician duties", *studio[:-1],
+                "Source/Vectra/EmployeeDuty54.cpp | GarageDuty54::Bake")
     if key == "Content/JulesBehavior/Call.uasset":
         graph = path.read_bytes()
         required = (b"/Game/JulesBehavior/Call", b"/Script/StateTreeModule",

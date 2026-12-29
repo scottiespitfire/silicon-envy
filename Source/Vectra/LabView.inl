@@ -40,7 +40,7 @@ PrevBenchZoomAlpha = BenchZoomAlpha;
 if (!bAutomated && ViewCamera)
 {
     const bool WantZoom = !bBenchGuide && !Gesture40.Peeling && PlayerOwner &&
-        PlayerOwner->IsInputKeyDown(EKeys::RightMouseButton);
+        (Walker->Bindings.bToggleZoom ? bZoomLatched54 : Down54(EKeys::RightMouseButton));
     const FRotator BaseAim(-60., Home.BayYaw(), 0.);
     const float BaseFOV=Preparing ? 37.5f : 44.f;
     const double Wide40=800./FMath::Tan(FMath::DegreesToRadians(.5*BaseFOV));
@@ -133,7 +133,7 @@ if (bBenchGuide)
         HandsOn ? TEXT("Drag the driver to any screw. Click the others. Tighten opposite corners in pairs.") : TEXT("Tighten the four captive screws. Start at any corner."),
         PowerLead ? TEXT("Drag or click to seat each lead. Fit the PCIe riser, then auxiliary power.") :
                     TEXT("Seat the PCIe riser. This board gets all its power from the slot."),
-        FString::Printf(TEXT("%s opens Relay. Space runs the test. Target %d GB and %s points."),*BenchBindings.BenchLabel(EKeys::SpaceBar),Requested.MemoryGB,*Digits(Sim.RequiredScore()))};
+        FString::Printf(TEXT("%s opens Relay. %s runs the test. Target %d GB and %s points."),*BenchBindings.BenchLabel(EKeys::SpaceBar),*BenchBindings.RelayLabel(EKeys::SpaceBar),Requested.MemoryGB,*Digits(Sim.RequiredScore()))};
     Round(246,106,1108,652,8,Graphite);
     Readout(TEXT("ASSEMBLY   /   FIELD GUIDE"),286,144,20,Signal);
     Text(FString(UTF8_TO_TCHAR(Sim.Brand().Models[Design]))+TEXT("   ")+GB(SampleSpec.MemoryGB),1310,138,26,White,1,true,450);
@@ -901,7 +901,7 @@ else if (Preparing)
         {
             const FString ToolLabel=bAlcoholEraser ? TEXT("Scrub Die (Alcohol)") :
                 (Def.bUseLiquidMetal ? TEXT("Paint Liquid Metal") : TEXT("Paint Die"));
-            const bool Hot=PickupBay(3,ToolLabel,bToolHeld ? TEXT("HOLD LMB") : TEXT("LMB / ")+ToolCaption);
+            const bool Hot=PickupBay(3,ToolLabel,bToolHeld ? TEXT("Hold ")+BenchBindings.Label(EKeys::LeftMouseButton) : BenchBindings.Label(EKeys::LeftMouseButton)+TEXT(" / ")+ToolCaption);
             BeginStroke(Hot && ControlClick);
             if (ToolDown && bOverDieCanvas)
             {
@@ -939,7 +939,7 @@ else if (Preparing)
             const bool HoldBtn=BtnHot && ToolDown;
             const bool PaintMouse=ToolDown && bOverDieCanvas;
             Round(1154,ToolBarY,382,44,6,(HoldKey || HoldBtn || PaintMouse) ? HoverLime : (BtnHot ? HoverLime : Signal));
-            const float KW=KeyPill(TEXT("LMB"),1164,ToolBarY+10,24.f,true,HoldKey || HoldBtn || PaintMouse);
+            const float KW=KeyPill(BenchBindings.Label(EKeys::LeftMouseButton),1164,ToolBarY+10,24.f,true,HoldKey || HoldBtn || PaintMouse);
             Text(bAlcoholEraser ? TEXT("Drag to Scrub Die") : TEXT("Hold to Paint Die"),1174+KW,ToolBarY+13,17,GlassBase,0,true,260);
             PaintingNow=HoldKey || HoldBtn || PaintMouse;
             if (!PaintingNow) bHadPrevPasteUV=false;
@@ -1798,7 +1798,7 @@ if ((HandsOn || PowerFault41) && Fitted>=3 && !GuestMat() && !Testing && !InHand
     }
 }
 GlassPanel(36,799,204,46,Signal,false,false,0.90f);
-Text(TEXT("LMB Orbit  \u2022  RMB Zoom"),138,813,14.5f,GlassMicro,.5f,true,190);
+Text(BenchBindings.Label(EKeys::LeftMouseButton)+TEXT(" Orbit  /  ")+BenchBindings.Label(EKeys::RightMouseButton)+TEXT(" Zoom"),138,813,14.5f,GlassMicro,.5f,true,190);
 if (BenchKey(249,799,170,EKeys::R,TEXT("Reset View"))) Turn=Tilt=0.f;
 if(bToolHeld && !GuestMat() && Pressed(EKeys::U))
     ShowToast(CancelCaption+TEXT(" to put the tool down, then ")+BenchBindings.BenchLabel(EKeys::U)+TEXT(" to undo."),2.1f);

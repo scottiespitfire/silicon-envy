@@ -1838,7 +1838,7 @@ struct FCompanyVisit
                 return false;
             }
             if(Live && Now>=SendAt) Send();
-            if(!Testing && H.PlayerOwner->WasInputKeyJustPressed(EKeys::F9))
+            if(!Testing && !H.bSettings && H.View==AVectraLab::EView::Walk && !H.bPhoneOpen && !H.Home.Decorating() && H.PlayerOwner->WasInputKeyJustPressed(EKeys::F9))
             {
                 CloseParty();
                 return false;
@@ -1867,7 +1867,10 @@ struct FCompanyVisit
         if(Now>=SendAt) Send();
         if(BenchLease)
         {
-            if(H.PlayerOwner->WasInputKeyJustPressed(EKeys::Escape) && !H.bBenchGuide) AwaitStand=true;
+            // The host owns lease release. Local help, history and gestures get Esc first.
+            const bool Nested54=H.bBenchGuide || H.bSettings || H.bTestLog || H.RelayPanel39.Page || H.bRelayGuide46 ||
+                H.bHoldingPart || H.bPartLatched || H.bDragging || H.bToolHeld || H.Gesture40.Peeling || H.Service41.Active();
+            if(H.PlayerOwner->WasInputKeyJustPressed(EKeys::Escape) && !Nested54) AwaitStand=true;
             if(AwaitStand)
             {
                 Submit(Op::Stand,0);
@@ -1884,7 +1887,7 @@ struct FCompanyVisit
         if(H.bSettings)
         {
             // Keep heartbeats alive while the guest adjusts settings instead of timing out.
-            if(H.PlayerOwner->WasInputKeyJustPressed(EKeys::Escape)) H.ToggleSettings();
+            // The normal HUD handles Esc once, including cancellation of key capture.
             return false;
         }
         if(H.PlayerOwner->WasInputKeyJustPressed(EKeys::Escape))

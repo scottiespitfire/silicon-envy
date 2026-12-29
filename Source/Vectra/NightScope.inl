@@ -22,22 +22,27 @@ struct FObservatory
         Target=LocalNews::Meteors(T) ? 3 : 0;
     }
     float Power() const {return Zoom==0 ? .65f : Zoom==1 ? 1.f : Zoom==2 ? 1.64f : 2.54f;}
-    void Aim(APlayerController* PC,double Clock)
+    void Aim(APlayerController* PC,double Clock,const Vectra::FWorkshopBindings& Bindings)
     {
         const auto Press=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
-        if(Press(EKeys::G)) Guides=!Guides;
+        if(Press(Bindings.Photo(EKeys::G))) Guides=!Guides;
         int32 Next=Target;
         const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
         for(int I=0;I<5;++I) if(Press(Keys[I])) Next=I;
         if(Press(EKeys::Tab)) Next=(Target+1)%5;
         if(Next!=Target || Press(EKeys::Home)) { Target=Next; Offset=FVector2D::ZeroVector; }
-        Zoom=FMath::Clamp(Zoom+int(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals))-
-            int(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen)),0,3);
+        Zoom=FMath::Clamp(Zoom+int(Press(Bindings.Pointer(EKeys::MouseScrollUp))||Press(Bindings.Photo(EKeys::Equals)))-
+            int(Press(Bindings.Pointer(EKeys::MouseScrollDown))||Press(Bindings.Photo(EKeys::Hyphen))),0,3);
         const double Step=FMath::Clamp(Clock-Last,0.,.05)*255./Power();
         Last=Clock;
         float DX=0.f,DY=0.f;
-        if(PC->IsInputKeyDown(EKeys::RightMouseButton)) PC->GetInputMouseDelta(DX,DY);
-        Offset.X=FMath::Clamp(Offset.X+Step*(int(PC->IsInputKeyDown(EKeys::Left))-int(PC->IsInputKeyDown(EKeys::Right)))+DX/Power(),-530.,530.);
+        if(PC->IsInputKeyDown(Bindings.Pointer(EKeys::RightMouseButton)))
+        {
+            PC->GetInputMouseDelta(DX,DY);
+            if(Bindings.bInvertX) DX=-DX;
+            if(Bindings.bInvertY) DY=-DY;
+        }
+        Offset.X=FMath::Clamp(Offset.X+Step*(int(PC->IsInputKeyDown(Bindings.Photo(EKeys::Left)))-int(PC->IsInputKeyDown(Bindings.Photo(EKeys::Right))))+DX/Power(),-530.,530.);
         Offset.Y=FMath::Clamp(Offset.Y+Step*(int(PC->IsInputKeyDown(EKeys::Up))-int(PC->IsInputKeyDown(EKeys::Down)))-DY/Power(),-305.,305.);
     }
 

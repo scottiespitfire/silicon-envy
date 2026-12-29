@@ -4,6 +4,8 @@ I'm making a first-person tycoon game where you start a graphics card company fr
 
 Order parts, assemble GPUs by hand, diagnose faults, tune and benchmark cards, and ship them to customers. As your business grows, the plan is to move into a garage, a lab, and eventually your own manufacturing campus.
 
+See the [keyboard and mouse controls](Docs/Controls.md).
+
 ## Play on Windows
 
 [Download SiliconEnvy.exe](https://github.com/scottiespitfire/silicon-envy/releases/latest/download/SiliconEnvy.exe) | [Release notes and checksum](https://github.com/scottiespitfire/silicon-envy/releases/latest)
@@ -22,7 +24,7 @@ This unsigned solo playtest is for 64-bit Windows with DirectX 12. You don't nee
 - Repair, salvage and reuse parts, enter competitions and build customer relationships.
 - Cook, play basketball, take photos, listen to radio and TV, and care for plants.
 
-The current source checkpoint is **0.21.54 - Performance, Immersion & Player Experience** on Unreal Engine 5.9. [Windows playtest 0.21.54 and patch notes](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.54). Co-op is on hold.
+The current source checkpoint is **0.21.55 - Controls, Save Protection and Garage Systems** on Unreal Engine 5.9. [Windows playtest 0.21.55 and patch notes](https://github.com/scottiespitfire/silicon-envy/releases/tag/v0.21.55). Co-op is on hold.
 
 ## Development
 

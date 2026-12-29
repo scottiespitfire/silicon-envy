@@ -1,4 +1,5 @@
 #include "HomeControls.h"
+#include "WorkshopBindings.h"
 #include "BotanicalLeaves.h"
 #include "ModularBay.h"
 #include "Worktop.h"
@@ -1327,6 +1328,7 @@ namespace Vectra
 
     void FHomeControls::SetMoveIn(uint8 Bits)
     {
+        if(MoveInBits!=(Bits & 0x7F)) LastPlacement54.Reset();
         MoveInBits = Bits & 0x7F;
         if(!Scene) return;
         Scene->MoveInMask = MoveInBits;
@@ -1775,6 +1777,9 @@ namespace Vectra
     bool FHomeControls::Restore(uint32 Bits)
     {
         if(!Valid(Bits)) return false;
+        // Restore also runs on a company switch, including identical layouts.
+        LastPlacement54.Reset();
+        bDirectDrop54=false;
         // An external company reset can interrupt an unboxing preview.
         if(Installing())
         {
@@ -2418,6 +2423,48 @@ namespace Vectra
         ShowDraft();
     }
 
+    FString PlacementDirections54(const FWorkshopBindings& Keys)
+    {
+        if(Keys.Build(EKeys::Up)==EKeys::Up && Keys.Build(EKeys::Left)==EKeys::Left &&
+           Keys.Build(EKeys::Down)==EKeys::Down && Keys.Build(EKeys::Right)==EKeys::Right)
+            return TEXT("Arrows");
+        return Keys.BuildLabel(EKeys::Up)+TEXT("/")+Keys.BuildLabel(EKeys::Left)+TEXT("/")+
+            Keys.BuildLabel(EKeys::Down)+TEXT("/")+Keys.BuildLabel(EKeys::Right);
+    }
+
+    FString PlacementDropHint54(const FWorkshopBindings& Keys)
+    {
+        const FString Stage=Keys.BuildLabel(EKeys::Enter);
+        return Keys.BuildLabel(EKeys::LeftMouseButton)+TEXT(" or Ctrl+")+Stage+TEXT(" places   /   ")+Stage+TEXT(" stages");
+    }
+
+    bool FHomeControls::BeginPlacementUndo54(FVector Person,FVector Rug)
+    {
+        if(Decorating() || !Scene) return false;
+        if(!LastPlacement54.IsSet())
+        {
+            BayIssue=TEXT("No recent placement to undo");
+            return false;
+        }
+        const FEdit& Prior=LastPlacement54.GetValue();
+        const FVector Pose=Prior.Free ? Prior.Pose : Prior.Inset ? FVector(-30.,445.,0.) : FVector(0.,460.,0.);
+        // The old footprint can now contain the player or cat. Recheck before
+        // changing any visible transform and leave the undo available on refusal.
+        if(const TCHAR* Why=LiveRoomIssue(Prior.Seating,Prior.Layout,Pose,bHasBench,&Person))
+        {
+            BayIssue=Why;
+            return false;
+        }
+        if(!BeginDecor()) return false;
+        SetBayOccupant(Person);
+        BeginRug(Rug);
+        Edits.Add(Prior);
+        UndoDecor();
+        // The HUD owns the usual pizza clearance, save, audio and collision
+        // transaction. It must now call CloseDecor(true) or cancel this draft.
+        return true;
+    }
+
     void FHomeControls::RotateDecor()
     {
         const uint8 Bit=ActiveRow==RugRow ? RotateRug : ActiveRow==6 ? RotatePot : ActiveRow==7 ? RotateBooks : 0;
@@ -2558,6 +2605,7 @@ namespace Vectra
     {
         if(!Scene || Decorating()) return false;
         Scene->RestChair();
+        bDirectDrop54=false;
         bFloatingBay=false;
         Preview=Choices;
         Edits.Reset();
@@ -2618,9 +2666,14 @@ namespace Vectra
         }
         if(Decorating())
         {
+            // Never replay an unboxing, purchase or batch as a furniture move.
+            TOptional<FEdit> KeepUndo;
+            if(!Apply) KeepUndo=LastPlacement54;
+            else if(bDirectDrop54 && Edits.Num()==1) KeepUndo=Edits[0];
             if(Apply) { Seats=DraftSeats; bBayInset=bPreviewInset; bFreeBay=bDraftFree; SavedBay=DraftBay; CommittedLayout=DraftLayout; }
             Restore(Apply ? Preview : Choices);
             RestoreLayout(CommittedLayout);
+            LastPlacement54=MoveTemp(KeepUndo);
             Edits.Reset();
             BayIssue.Reset();
         }

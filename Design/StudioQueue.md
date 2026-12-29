@@ -1,3 +1,7 @@
+# 0.21.55 | Controls, save protection and garage systems | Windows solo
+
+Review [controls](../Docs/Controls.md), disposable company reload, garage transitions and native graphics settings. Keep solo profiles isolated from older executables. Experimental graphics providers are excluded. Native 4K frame pacing remains under review.
+
 # 0.21.54 | Performance, Immersion & Player Experience | Windows solo
 
 - Improved character conversations and local broadcasts; material-specific rain and wet footsteps.

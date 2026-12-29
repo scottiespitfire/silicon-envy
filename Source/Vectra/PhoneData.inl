@@ -23,7 +23,7 @@ if(PState.Calls)
         PState.CallHint=TEXT("PC Mail   /   Open Jules's request to draft a quiet card for Night Drive.");
     else if((Clip==99 || Clip==100) && Sim.JulesLead47(Clip==99 ? 2 : 3))
         PState.CallHint=TEXT("PC Mail   /   A listener inquiry is ready. Review the offer before buying parts.");
-    else PState.CallHint=TEXT("Voice archive   /   Use the arrows to browse calls. Enter plays or ends a call.");
+    else PState.CallHint=TEXT("Voice archive   /   Arrows to browse. ")+WalkKeys.PhoneLabel(EKeys::Enter)+TEXT(" plays or ends a call.");
     if(JulesOpen)
     {
         const auto Talk=Vectra::Jules::Recall(Sim);
